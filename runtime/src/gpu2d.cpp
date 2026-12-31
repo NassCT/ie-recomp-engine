@@ -24,6 +24,9 @@
 // pixels whose outline is a step are drawn again over the enlarged picture, with the line in its place, the
 // layers and the color effects put together as the line did.
 //
+// With NTR_NATIVE_2D=1 (kept_2d.h), a line, or one of its layers, made of the same things as in the last frame is
+// not drawn again.
+//
 // The alpha byte of every presented pixel is the 3D mask: 0xFF where the 3D frame is the top
 // layer, 0 elsewhere. The host's post-processing passes only touch those pixels, so the HUD
 // and the text are left as they are. In the enlarged picture, 3D polygons drawn like 2D
@@ -36,6 +39,7 @@
 #include <chrono>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <unordered_map>
 #include <vector>
@@ -45,6 +49,7 @@
 #include "art2d.h"
 #include "frame_dump.h"
 #include "gpu3d_backend.h"
+#include "kept_2d.h"
 #include "pool.h"
 #include "runtime.h"
 
@@ -255,10 +260,21 @@ bool drawn_over(uint32_t tag) {
     return g_drawn_over[tag >> 16].load(std::memory_order_relaxed) + 1 >= g_picture_number.load(std::memory_order_relaxed);
 }
 
+void forget_kept();
+bool noting(bool engine_a);
+
+void find_letters() {
+    g_find_letters.store(text_hd_drawing() || text_hd_debug(), std::memory_order_relaxed);
+    g_over_window.store(text_hd_window(), std::memory_order_relaxed);
+}
+
+bool g_met_letters = false;  // since draw_line cleared it: what a letter shows depends on more than the memory
+
 uint32_t letter_tag(const uint8_t* src, int high_nibble, uint32_t index) {
     if (!g_find_letters.load(std::memory_order_relaxed)) return 0;
     uint32_t tag = text_tag(src, high_nibble);
     if (!tag) return 0;
+    g_met_letters = true;
     const TextGlyph& glyph = *text_glyph(tag);
     int value = text_glyph_value(glyph, tag);
     bool same = value ? index == glyph.colors[value] : index != glyph.colors[1];
@@ -533,6 +549,12 @@ void draw_3d_bg(const Regs& r, uint32_t line, Scanline& s) {
     const uint8_t* alpha = gpu3d_line_alpha(line);
     const uint8_t* sprite = gpu3d_line_sprite(line);
     const int32_t scroll = int32_t(uint32_t(r.h(kBgHofs)) << 23) >> 23;
+    if (kept2d::changes.on && scroll == 0) {  // the same, for a picture that is not moved, many dots at a time
+        for (int x = 0; x < kWidth; x++) s.bg[0][x] = uint16_t((color[x] | kDrawn) & -int(alpha[x] != 0));
+        for (int x = 0; x < kWidth; x++) s.alpha3d[x] = alpha[x] ? alpha[x] : uint8_t(31);
+        for (int x = 0; x < kWidth; x++) s.sprite3d[x] = sprite && (alpha[x] != 0) & (sprite[x] != 0);
+        return;
+    }
     for (int x = 0; x < kWidth; x++) {
         const int32_t src = x + scroll;
         s.alpha3d[x] = 31;
@@ -570,13 +592,14 @@ constexpr uint32_t kSecondOam = 0x400;
 bool of_place(uint16_t attr0, uint16_t attr2) { return (attr2 >> 10 & 3) == 1 && (attr0 & 0xFF) >= 8 && (attr0 & 0xFF) <= 11; }
 bool of_objective(uint16_t attr0, uint16_t attr2) { return (attr2 >> 10 & 3) == 1 && (attr0 & 0xFF) >= 160 && (attr0 & 0xFF) < 192; }
 
+// [shape][size] = {width, height}
+constexpr uint8_t kDims[3][4][2] = {
+    {{8, 8}, {16, 16}, {32, 32}, {64, 64}},
+    {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
+    {{8, 16}, {8, 32}, {16, 32}, {32, 64}},
+};
+
 void draw_sprites(const Engine& e, const Regs& r, uint32_t line, Scanline& s) {
-    // [shape][size] = {width, height}
-    static constexpr uint8_t kDims[3][4][2] = {
-        {{8, 8}, {16, 16}, {32, 32}, {64, 64}},
-        {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
-        {{8, 16}, {8, 32}, {16, 32}, {32, 64}},
-    };
     const uint32_t dispcnt = r.w(kDispCnt);
     const VramView& vram = vram_view(e.obj_area);
     uint32_t shift = 5 + ((dispcnt >> 20) & 3);
@@ -957,6 +980,7 @@ void capture(uint32_t line, const uint16_t* source_a) {
         dst[o] = uint8_t(value);
         dst[o + 1] = uint8_t(value >> 8);
     }
+    kept2d::changes.written(uint32_t(dst - memory().vram.data()), 0x20000);
     if (line + 1 == kCapH[size]) store32(io + kDispCapCnt, cnt & ~0x80000000u);  // done
 }
 
@@ -1091,9 +1115,14 @@ int letter_value(uint32_t tag, float fx, float fy) {
     return text_hd_value(tag, fx, fy);
 }
 
-// Writes down what the enlarged picture needs of this line (see BigLine).
-void note_line(Engine& e, const Regs& r, uint32_t y, const Scanline& s, const bool* shown, bool layered) {
-    if (e.big_lines.size() != size_t(kHeight)) e.big_lines.resize(kHeight);
+// Writes down what the enlarged picture needs of this line (see BigLine). `same`: all of it but the 3D is what it
+// was in the last frame, and is there already.
+void note_line(Engine& e, const Regs& r, uint32_t y, const Scanline& s, const bool* shown, bool layered, bool same = false) {
+    if (e.big_lines.size() != size_t(kHeight)) {
+        e.big_lines.resize(kHeight);
+        forget_kept();
+        same = false;
+    }
     BigLine& line = e.big_lines[y];
     line.with_3d = layered && s.bg0_3d && shown[0];
     line.with_text = layered && g_find_letters.load(std::memory_order_relaxed) && note_letters(e, r, s, shown, line);
@@ -1104,6 +1133,7 @@ void note_line(Engine& e, const Regs& r, uint32_t y, const Scanline& s, const bo
         return;
     }
     e.big_frame = true;
+    if (same) return;
     const uint32_t dispcnt = r.w(kDispCnt);
     e.side_window[y][0] = edge_side_window(r, dispcnt, y, 0);
     e.side_window[y][1] = edge_side_window(r, dispcnt, y, kWidth - 1);
@@ -1698,6 +1728,302 @@ bool letters_need_3d(const Regs& r, const Scanline& s, const bool* shown, uint16
     return false;
 }
 
+// --- what is kept of the last frame ------------------------------------------------------
+// (NTR_NATIVE_2D=1, kept_2d.h.) A line made of the same things as in the last frame is left where it is: in
+// Engine::screen, in the lines of the enlarged picture, in control_words.cpp. A line that changed, or shows a new
+// picture of the 3D, takes those of its layers that did not from here.
+
+// The sprite table of an engine as it was last seen, and the moment something changed in it on each line: a sprite
+// that moves changes the lines it was on and those it is on.
+struct KeptTable {
+    uint8_t held[kept2d::kTableBytes] = {};
+    uint64_t seen = 0;
+    uint32_t moment = 0, line[kHeight] = {};
+
+    uint16_t at(const uint8_t* table, uint32_t off) const { return uint16_t(table[off] | table[off + 1] << 8); }
+    void touch(const uint8_t* table, uint32_t n) {
+        const uint16_t attr0 = at(table, n * 8), attr1 = at(table, n * 8 + 2);
+        if ((attr0 & 0x300) == 0x200 || attr0 >> 14 == 3) return;
+        const int32_t box = kDims[attr0 >> 14][attr1 >> 14][1] << ((attr0 & 0x300) == 0x300);
+        for (int32_t row = 0; row < box; row++)
+            if (const uint32_t y = (attr0 + uint32_t(row)) & 0xFF; y < uint32_t(kHeight)) line[y] = moment;
+    }
+    void look(const Engine& e) {
+        const uint64_t changed = kept2d::changes.when[kept2d::kTables + (e.is_a() ? 0 : 1)];
+        if (changed == seen) return;
+        seen = changed;
+        moment++;
+        const uint8_t* now = memory().oam.data() + e.oam_base;
+        bool turned[32];
+        for (uint32_t m = 0; m < 32; m++) {
+            turned[m] = false;
+            for (uint32_t i = 6; i < 32; i += 8) turned[m] |= at(held, m * 32 + i) != at(now, m * 32 + i);
+        }
+        for (uint32_t n = 0; n < 128; n++) {
+            const uint16_t attr0 = at(now, n * 8), attr1 = at(now, n * 8 + 2);
+            if (std::memcmp(held + n * 8, now + n * 8, 6) == 0 && !((attr0 & 0x100) && turned[attr1 >> 9 & 31])) continue;
+            touch(held, n);
+            touch(now, n);
+        }
+        std::memcpy(held, now, sizeof held);
+    }
+};
+KeptTable g_table[2];  // by engine
+
+struct KeptLayer {
+    bool valid = false;
+    kept2d::Source<6> from;
+    uint16_t px[kWidth];
+};
+
+struct KeptSprites {
+    bool valid = false;
+    kept2d::Source<3> from;
+    uint16_t obj[kWidth];
+    uint8_t prio[kWidth], blend[kWidth];
+    bool window[kWidth];
+};
+
+constexpr size_t kLineWords = 30;  // line_words; the last one holds the settings of the port, noting() first
+// A line whose 2D is the same but for the picture of the 3D, that BG0 shows: what is over and under it, put
+// together once. The new picture then only has to be put in its place.
+struct Veil {
+    bool made = false;
+    uint16_t composed[kWidth], plain[kWidth];  // the line without the 3D
+    uint8_t weight[kWidth];
+    uint16_t front[kWidth];                    // all ones where a dot of the 3D would be seen just as it is
+    // For the other dots of the 3D: the two highest layers without it, where it comes (0 before them, 1 between
+    // them, 2 out of sight), and what the effects need.
+    uint16_t color[2][kWidth];
+    uint8_t layer[2][kWidth], place[kWidth], window[kWidth], obj_blend[kWidth];
+    int mixed_count = 0;
+    uint8_t mixed_at[kWidth];  // where it goes through the effects
+};
+
+struct KeptLine {
+    bool valid = false;  // `from` is what the layers and the line's settings were made of
+    bool whole = false;  // and nothing else was: without the picture of the 3D
+    bool plain = false;  // control_words_line was given one
+    kept2d::Source<kLineWords> from;
+    KeptLayer bg[4];
+    KeptSprites sprites;
+    int times = 0;  // that it was the same as in the last frame, in a row
+    Veil veil;      // while valid
+};
+struct KeptFrame {
+    KeptLine line[kHeight];
+};
+std::unique_ptr<KeptFrame> g_kept[2];  // by engine
+
+// What was drawn is not where it was left. The layers, which are here, stay.
+void forget_kept() {
+    for (auto& kept : g_kept)
+        if (kept)
+            for (KeptLine& line : kept->line) line.valid = false;
+}
+
+// NTR_NATIVE_2D=2: what would be left as it is is drawn all the same, and compared.
+void kept_checked(bool wrong, const char* what, uint32_t y) {
+    static uint64_t right = 0, bad = 0;
+    (wrong ? bad : right)++;
+    if (wrong && bad <= 20) NTR_LOG("[2d] kept %s of line %u: not what is drawn\n", what, y);
+    if ((right + bad) % 1000000 == 0) NTR_LOG("[2d] kept and drawn again: %llu right, %llu wrong\n", (unsigned long long)right, (unsigned long long)bad);
+}
+
+// Everything a line reads besides the memory: its registers but those of the screen's timing, the points the
+// rotated backgrounds start from, and the settings of the port.
+void line_words(const Engine& e, const Regs& r, uint32_t y, uint32_t (&words)[kLineWords]) {
+    int n = 0;
+    words[n++] = r.w(kDispCnt);
+    for (uint32_t at = kBgCnt; at < 0x60; at += 4) words[n++] = r.w(at);  // 22 of them
+    words[n++] = r.h(kMasterBright);
+    for (int i = 0; i < 2; i++) words[n++] = uint32_t(e.ref_x[i]), words[n++] = uint32_t(e.ref_y[i]);
+    words[n++] = words[0] & 0x1000 ? g_table[e.is_a() ? 0 : 1].line[y] : 0;
+    words[n++] = uint32_t(noting(e.is_a())) | uint32_t(g_find_letters.load(std::memory_order_relaxed)) << 1 |
+                 uint32_t(g_over_window.load(std::memory_order_relaxed)) << 2 | uint32_t(gpu3d_backend() != nullptr) << 3 |
+                 uint32_t(g_hide_map_words.load(std::memory_order_relaxed)) << 4 |
+                 uint32_t(g_hidden_layers.load(std::memory_order_relaxed)) << 8;
+    static_assert(1 + (0x60 - kBgCnt) / 4 + 1 + 4 + 1 + 1 == kLineWords);
+}
+
+// The memory a background reads on a line, at least.
+template <size_t N>
+void background_reads(const Engine& e, const Regs& r, int bg, BgType type, kept2d::Source<N>& from) {
+    const uint32_t dispcnt = r.w(kDispCnt);
+    const uint16_t cnt = r.h(kBgCnt + 2 * bg);
+    const VramView& area = vram_view(e.bg_area);
+    from.reads(0, e.bg_area);
+    from.pieces.add(kept2d::kPalettes + (e.is_a() ? 0 : 2));
+    if (dispcnt & 0x40000000) {
+        from.reads(1, e.bg_xpal_area);
+        from.pieces.add(vram_view(e.bg_xpal_area), 0, 0x8000);
+    }
+    uint32_t chars, map;
+    bg_bases(e, dispcnt, cnt, chars, map);
+    if (type == BgType::Text) {
+        from.pieces.add(area, map, 0x2000);  // at most four screens
+        from.pieces.add(area, chars, 1024 * ((cnt & 0x80) ? 64 : 32));
+    } else {
+        from.pieces.add(area, 0, area.size);  // by its size and kind, almost any of it
+    }
+}
+
+// The backgrounds and the sprites of a line, from the last frame when they are the same.
+void kept_background(const Engine& e, const Regs& r, int bg, BgType type, uint32_t y, Scanline& s, KeptLine& kept) {
+    KeptLayer& k = kept.bg[bg];
+    kept2d::Source<6> now;
+    const bool letters = g_find_letters.load(std::memory_order_relaxed);
+    now.words[0] = r.w(kDispCnt) & 0x7F000007;
+    now.words[1] = r.h(kBgCnt + 2 * bg) | uint32_t(letters) << 16;
+    if (type == BgType::Text) {
+        now.words[2] = r.w(kBgHofs + 4 * bg);
+    } else {
+        const uint32_t affine = kAffine + 0x10 * uint32_t(bg - 2);
+        now.words[2] = r.h(affine);
+        now.words[3] = r.h(affine + 4);
+        now.words[4] = uint32_t(e.ref_x[bg - 2]);
+        now.words[5] = uint32_t(e.ref_y[bg - 2]);
+    }
+    background_reads(e, r, bg, type, now);
+    const bool same = k.valid && now.same(k.from);
+    if (same && !kept2d::changes.check) {
+        std::memcpy(s.bg[bg], k.px, sizeof k.px);
+        k.from.since = kept2d::changes.now;
+    } else {
+        const bool met = std::exchange(g_met_letters, false);
+        if (type == BgType::Text) draw_text_bg(e, r, bg, y, s.bg[bg], s.letter[bg]);
+        else draw_affine_bg(e, r, bg, type, s.bg[bg], s.letter[bg]);
+        if (same) kept_checked(g_met_letters || std::memcmp(k.px, s.bg[bg], sizeof k.px) != 0, "background", y);
+        k.valid = !g_met_letters;
+        g_met_letters |= met;
+        now.since = kept2d::changes.now;
+        k.from = now;
+        if (k.valid) std::memcpy(k.px, s.bg[bg], sizeof k.px);
+    }
+    for (int i = 0; i < 2; i++) kept.from.areas[i] |= now.areas[i];
+    kept.from.pieces.add(now.pieces);
+}
+
+void kept_sprites(const Engine& e, const Regs& r, uint32_t y, Scanline& s, KeptLine& kept) {
+    KeptSprites& k = kept.sprites;
+    kept2d::Source<3> now;
+    now.words[0] = r.w(kDispCnt) & 0x80700070;
+    now.words[1] = uint32_t(g_find_letters.load(std::memory_order_relaxed)) | uint32_t(g_hide_map_words.load(std::memory_order_relaxed)) << 1;
+    now.words[2] = g_table[e.is_a() ? 0 : 1].line[y];
+    now.reads(2, e.obj_area);
+    now.pieces.add(vram_view(e.obj_area), 0, vram_view(e.obj_area).size);
+    now.pieces.add(kept2d::kPalettes + (e.is_a() ? 1 : 3));
+    if (r.w(kDispCnt) & 0x80000000) {
+        now.reads(3, e.obj_xpal_area);
+        now.pieces.add(vram_view(e.obj_xpal_area), 0, 0x2000);
+    }
+    const bool same = k.valid && now.same(k.from);
+    if (same && !kept2d::changes.check) {
+        std::memcpy(s.obj, k.obj, sizeof k.obj);
+        std::memcpy(s.obj_prio, k.prio, sizeof k.prio);
+        std::memcpy(s.obj_blend, k.blend, sizeof k.blend);
+        std::memcpy(s.obj_window, k.window, sizeof k.window);
+        k.from.since = kept2d::changes.now;
+    } else {
+        const bool met = std::exchange(g_met_letters, false);
+        draw_sprites(e, r, y, s);
+        if (same) {
+            bool prio = true;  // where there is a sprite: elsewhere it is an old one
+            for (int x = 0; x < kWidth; x++) prio &= !s.obj[x] || s.obj_prio[x] == k.prio[x];
+            kept_checked(g_met_letters || !prio || std::memcmp(k.obj, s.obj, sizeof k.obj) != 0 || std::memcmp(k.blend, s.obj_blend, sizeof k.blend) != 0 ||
+                             std::memcmp(k.window, s.obj_window, sizeof k.window) != 0, "sprites", y);
+        }
+        k.valid = !g_met_letters;
+        g_met_letters |= met;
+        now.since = kept2d::changes.now;
+        k.from = now;
+        if (k.valid) {
+            std::memcpy(k.obj, s.obj, sizeof k.obj);
+            std::memcpy(k.prio, s.obj_prio, sizeof k.prio);
+            std::memcpy(k.blend, s.obj_blend, sizeof k.blend);
+            std::memcpy(k.window, s.obj_window, sizeof k.window);
+        }
+    }
+    for (int i = 2; i < 4; i++) kept.from.areas[i] |= now.areas[i];
+    kept.from.pieces.add(now.pieces);
+}
+
+// The line in `s`, all layers drawn, taken apart. False for a fade, that looks at the whole line.
+bool make_veil(const Engine& e, const Regs& r, Scanline& s, const bool* shown, Veil& v) {
+    const Effects fx = read_effects(r);
+    if (fx.mode == 3 && fx.evy > 0 && fx.evy < 16) return false;
+    uint16_t picture[kWidth];
+    std::memcpy(picture, s.bg[0], sizeof picture);
+    std::memset(s.bg[0], 0, sizeof s.bg[0]);
+    s.mixed = false;
+    compose_line(e, r, s, shown);
+    std::memcpy(v.composed, s.composed, sizeof v.composed);
+    std::memcpy(v.plain, s.plain, sizeof v.plain);
+    std::memcpy(v.weight, s.plain_weight, sizeof v.weight);
+    std::memcpy(v.window, s.window, sizeof v.window);
+    std::memcpy(v.obj_blend, s.obj_blend, sizeof v.obj_blend);
+    uint8_t prio[4];
+    read_bg_priorities(r, prio);
+    const DrawOrder order(shown, prio, true);
+    const uint16_t backdrop = palette_at(e.pal_base) & kRgb;
+    const uint8_t bg0_key = uint8_t(prio[0] * 6 + 1);
+    v.mixed_count = 0;
+    for (int x = 0; x < kWidth; x++) {
+        uint16_t color[2];
+        int layer[2];
+        uint8_t key[2];
+        top_two(s, order, backdrop, x, color, layer, key);
+        for (int i = 0; i < 2; i++) v.color[i][x] = color[i], v.layer[i][x] = uint8_t(layer[i]);
+        const int place = !(s.window[x] & 1) ? 2 : bg0_key < key[0] ? 0 : bg0_key < key[1] ? 1 : 2;
+        const bool target = (s.window[x] & 0x20) && fx.mode && (fx.targets1 >> (place == 0 ? 0 : layer[0]) & 1);
+        const bool mixes = place == 0 ? target : place == 1 && (target || (layer[0] == kSprites && s.obj_blend[x]));
+        v.place[x] = uint8_t(place);
+        v.front[x] = place == 0 && !mixes ? 0xFFFF : 0;
+        if (mixes) v.mixed_at[v.mixed_count++] = uint8_t(x);
+    }
+    std::memcpy(s.bg[0], picture, sizeof picture);
+    s.mixed = false;
+    return true;
+}
+
+// compose_line, for a line taken apart before and the picture of the 3D in s.bg[0].
+void compose_veiled(const Regs& r, Scanline& s, const Veil& v) {
+    uint32_t clear = 0;  // some dot of the 3D lets what is under it through
+    for (int x = 0; x < kWidth; x++) {
+        const uint16_t seen = uint16_t(v.front[x] & -(s.bg[0][x] >> 15));
+        s.composed[x] = uint16_t((s.bg[0][x] & kRgb & seen) | (v.composed[x] & ~seen));
+        s.plain[x] = uint16_t((s.bg[0][x] & kRgb & seen) | (v.plain[x] & ~seen));
+        clear |= seen & uint32_t(s.alpha3d[x] < 31);
+    }
+    for (int x = 0; x < kWidth; x++) {
+        const bool seen = (s.bg[0][x] >> 15) & (v.place[x] == 0);
+        s.top3d[x] = seen & !s.sprite3d[x];
+        s.plain_weight[x] = seen ? 16 : v.weight[x];
+    }
+    if (clear || v.mixed_count) {
+        const Effects fx = read_effects(r);
+        const auto put = [&](int x) {
+            if (!(s.bg[0][x] & kDrawn)) return;
+            const bool first = v.place[x] == 0;
+            const uint16_t picture = s.bg[0][x] & kRgb;
+            const uint16_t color[2] = {first ? picture : v.color[0][x], first ? v.color[0][x] : picture};
+            const int layer[2] = {first ? 0 : v.layer[0][x], first ? v.layer[0][x] : 0};
+            s.composed[x] = apply_effects(fx, color, layer, v.window[x], true, s.alpha3d[x], v.obj_blend[x]);
+            const uint32_t weight = mix_weight(fx, layer, v.window[x], v.obj_blend[x]);
+            const bool mixed = weight > 0 && weight < 16;
+            s.plain[x] = mixed ? color[0] : s.composed[x];
+            s.plain_weight[x] = uint8_t(mixed ? weight : 16);
+        };
+        for (int x = 0; clear && x < kWidth; x++)
+            if (v.front[x] && s.alpha3d[x] < 31) put(x);
+        for (int i = 0; i < v.mixed_count; i++) put(v.mixed_at[i]);
+    }
+    uint32_t mixed = 0;
+    for (int x = 0; x < kWidth; x++) mixed |= uint32_t(s.plain_weight[x] != 16);
+    s.mixed = mixed != 0;
+    s.dimmed = 0;
+}
+
 // --- one line of one engine ---------------------------------------------------------------
 
 // Whether the lines are noted for the enlarged picture: above native 3D resolution, and for
@@ -1718,6 +2044,24 @@ int frame_margin(const Engine& e) {
     return 0;
 }
 
+// The BG2/BG3 reference points move by (PB, PD) after each line.
+void move_ref_points(Engine& e, const Regs& r) {
+    for (int i = 0; i < 2; i++) {
+        e.ref_x[i] += int16_t(r.h(kAffine + 0x10 * i + 2));
+        e.ref_y[i] += int16_t(r.h(kAffine + 0x10 * i + 6));
+    }
+}
+
+// Whether the line is made of what it was made of in the last frame, the picture of the 3D left out.
+bool line_same(const Engine& e, const KeptLine& kept, const uint32_t (&words)[kLineWords]) {
+    if (!kept.valid || std::memcmp(words, kept.from.words, sizeof words) != 0) return false;
+    const VramArea areas[4] = {e.bg_area, e.bg_xpal_area, e.obj_area, e.obj_xpal_area};
+    for (int i = 0; i < 4; i++)
+        if (kept.from.areas[i] && kept.from.areas[i] != vram_view(areas[i]).generation) return false;
+    if ((kept.from.words[kLineWords - 1] & 1) && e.big_lines.size() != size_t(kHeight)) return false;
+    return kept2d::changes.none(kept.from.pieces, kept.from.since);
+}
+
 void draw_line(Engine& e, bool engine_a, uint32_t y) {
     Scanline& s = g_scan;
     const Regs r(e);
@@ -1736,11 +2080,68 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         control_words_line(engine_a, y, s.composed, nullptr, nullptr, 0);
         emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
         if (noting(engine_a)) note_line(e, r, y, s, shown, false);
+        if (auto& frame = g_kept[engine_a ? 0 : 1]) frame->line[y].valid = false;  // drawn over, by what is not in its key
         if (g_redraw || g_keep_all) keep_layers(e, r, y, s, shown, false);
         return;
     }
 
     const uint32_t display = (dispcnt >> 16) & (engine_a ? 3u : 1u);
+    const bool capturing = engine_a && g_capture_on;
+    KeptLine* kept = nullptr;
+    bool same = false, known = false;  // known: same, but all is drawn to compare it
+    struct LineLeft {
+        bool whole, plain;
+        uint32_t screen[kWidth];
+        BigLine big;
+        std::unique_ptr<Veil> veil;
+    };
+    std::optional<LineLeft> before;
+    if (kept2d::changes.on && !text_hd_debug()) {
+        kept2d::changes.look();
+        g_table[engine_a ? 0 : 1].look(e);
+        find_letters();
+        auto& frame = g_kept[engine_a ? 0 : 1];
+        if (!frame) frame = std::make_unique<KeptFrame>();
+        kept = &frame->line[y];
+        uint32_t words[kLineWords] = {};
+        line_words(e, r, y, words);
+        same = !capturing && line_same(e, *kept, words);
+        if (same) kept->from.since = kept2d::changes.now;
+        if (same && kept2d::changes.check) {
+            before.emplace(LineLeft{kept->whole, kept->plain, {}, {}, kept->veil.made ? std::make_unique<Veil>(kept->veil) : nullptr});
+            std::memcpy(before->screen, out, sizeof before->screen);
+            if (noting(engine_a)) std::memcpy(static_cast<void*>(&before->big), &e.big_lines[y], sizeof(BigLine));
+            known = true;
+            same = false;
+        }
+        if (same && kept->whole && !g_redraw && !g_keep_all) {
+            control_words_same_line(engine_a, y, kept->plain, r.h(kMasterBright));
+            if (noting(engine_a)) e.big_frame |= e.big_lines[y].with_3d;
+            move_ref_points(e, r);
+            return;
+        }
+        if (same && kept->veil.made && !g_redraw && !g_keep_all) {
+            std::memset(s.bg[0], 0, sizeof s.bg[0]);
+            draw_3d_bg(r, y, s);
+            compose_veiled(r, s, kept->veil);
+            control_words_line(engine_a, y, s.composed, s.mixed ? s.plain : nullptr, s.plain_weight, r.h(kMasterBright), 0);
+            emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
+            if (noting(engine_a)) e.big_frame = true;
+            move_ref_points(e, r);
+            return;
+        }
+        if (!same) {
+            kept->veil.made = false;
+            if (!known) kept->times = 0;
+            kept->from = {};
+            std::memcpy(kept->from.words, words, sizeof words);
+            kept->from.pieces.add(kept2d::kPalettes + (engine_a ? 0 : 2));  // the backdrop
+        }
+        kept->valid = false;
+        g_met_letters = false;
+    }
+    bool with_3d = false;  // the line has the 3D's own picture in it
+
     if (display == 0 || (dispcnt & 0x80)) {  // display off or forced blank: white
         std::fill(std::begin(s.composed), std::end(s.composed), uint16_t(0x7FFF));
     } else if (display == 2) {  // a VRAM bank as the picture
@@ -1759,8 +2160,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         // With the native 3D renderer the 3D is not in memory; it is asked for only when needed.
         const bool without_3d = bg0_3d && gpu3d_backend() != nullptr && !g_capture_on && !text_hd_debug();
         std::memset(s.letter, 0, sizeof s.letter);
-        g_find_letters.store(text_hd_drawing() || text_hd_debug(), std::memory_order_relaxed);
-        g_over_window.store(text_hd_window(), std::memory_order_relaxed);
+        find_letters();
         for (int bg = 0; bg < 4; bg++) {
             std::memset(s.bg[bg], 0, sizeof s.bg[bg]);
             const BgType type = bg_type(dispcnt, bg);
@@ -1769,20 +2169,37 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
             if (engine_a && (g_hidden_layers.load(std::memory_order_relaxed) >> bg & 1) && !g_capture_on) continue;
             shown[bg] = true;
             if (bg == 0 && without_3d) std::memset(s.alpha3d, 31, sizeof s.alpha3d), std::memset(s.sprite3d, 0, sizeof s.sprite3d);
-            else if (bg == 0 && bg0_3d) draw_3d_bg(r, y, s);
+            else if (bg == 0 && bg0_3d) draw_3d_bg(r, y, s), with_3d = true;
+            else if (kept) kept_background(e, r, bg, type, y, s, *kept);
             else if (type == BgType::Text) draw_text_bg(e, r, bg, y, s.bg[bg], s.letter[bg]);
             else draw_affine_bg(e, r, bg, type, s.bg[bg], s.letter[bg]);
         }
         std::memset(s.obj, 0, sizeof s.obj);
         std::memset(s.obj_blend, 0, sizeof s.obj_blend);
         std::memset(s.obj_window, 0, sizeof s.obj_window);
-        if (dispcnt & 0x1000) draw_sprites(e, r, y, s);
+        if (dispcnt & 0x1000) {
+            if (kept) kept_sprites(e, r, y, s, *kept);
+            else draw_sprites(e, r, y, s);
+        }
         compute_windows(r, dispcnt, y, s);
         if (without_3d && shown[0] && g_find_letters.load(std::memory_order_relaxed) &&
             letters_need_3d(r, s, shown, palette_at(e.pal_base) & kRgb)) {
             draw_3d_bg(r, y, s);
         }
+        // The same is under and over the 3D for the third time: it may stay so. (Much of the game moves at every
+        // second frame.)
+        if (kept && (same || known) && with_3d && !g_met_letters && ++kept->times > 1) kept->veil.made = make_veil(e, r, s, shown, kept->veil);
         compose_line(e, r, s, shown);
+        if (before && before->veil) {
+            const auto drawn = std::make_unique<Scanline>(s);
+            compose_veiled(r, s, *before->veil);
+            const bool mixed = drawn->mixed || drawn->dimmed;
+            kept_checked(std::memcmp(drawn->composed, s.composed, sizeof s.composed) != 0 || std::memcmp(drawn->top3d, s.top3d, sizeof s.top3d) != 0 ||
+                             drawn->dimmed != s.dimmed || mixed != s.mixed ||
+                             (mixed && (std::memcmp(drawn->plain, s.plain, sizeof s.plain) != 0 ||
+                                        std::memcmp(drawn->plain_weight, s.plain_weight, sizeof s.plain_weight) != 0)), "2D around the 3D", y);
+            s = *drawn;
+        }
     }
 
     if (engine_a && g_capture_on) {
@@ -1800,14 +2217,20 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
     }
     control_words_line(engine_a, y, s.composed, s.mixed || s.dimmed ? s.plain : nullptr, s.plain_weight, r.h(kMasterBright), s.dimmed);
     emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
-    if (noting(engine_a)) note_line(e, r, y, s, shown, layered);
+    if (noting(engine_a)) note_line(e, r, y, s, shown, layered, same);
+    if (kept) {
+        kept->valid = !g_met_letters && !capturing && display < 2;
+        kept->whole = !with_3d;
+        kept->plain = s.mixed || s.dimmed;
+        kept->from.since = kept2d::changes.now;
+    }
+    if (before) {
+        kept_checked(g_met_letters || (before->whole && (before->plain != kept->plain || std::memcmp(before->screen, out, sizeof before->screen) != 0)) ||
+                         (noting(engine_a) && std::memcmp(static_cast<void*>(&before->big), &e.big_lines[y], sizeof(BigLine)) != 0), "picture", y);
+    }
     if (g_redraw || g_keep_all) keep_layers(e, r, y, s, shown, layered);
 
-    // The BG2/BG3 reference points move by (PB, PD) after each line.
-    for (int i = 0; i < 2; i++) {
-        e.ref_x[i] += int16_t(r.h(kAffine + 0x10 * i + 2));
-        e.ref_y[i] += int16_t(r.h(kAffine + 0x10 * i + 6));
-    }
+    move_ref_points(e, r);
 }
 
 void reload_ref_points() {
@@ -1844,6 +2267,7 @@ void (*g_frame_dump_2d)() = nullptr;
 bool g_big_at_native = false;
 
 void gpu_init() {
+    forget_kept();
     for (Engine& e : g_engines) {
         e.big_frame = false;
         std::vector<uint32_t>{}.swap(e.big);
@@ -2142,7 +2566,8 @@ void gpu_vblank() {
         // Release enlarged buffers once native 4:3 presentation is active (not on transient light frames).
         if (scale == 1 && p.margin == 0 && !light && !p.big) {
             if (!e.big.empty()) std::vector<uint32_t>{}.swap(e.big);
-            if (!e.big_lines.empty()) std::vector<BigLine>{}.swap(e.big_lines);
+            // Kept lines are left in there: not given back while they are used.
+            if (!e.big_lines.empty() && !(kept2d::changes.on && noting(e.is_a()))) std::vector<BigLine>{}.swap(e.big_lines);
         }
         e.big_frame = false;
         p = {};
@@ -2194,6 +2619,7 @@ bool gpu2d_3d_on_top() { return top_engine() == 0; }
 // The lines drawn so far in this frame, and what the enlarged picture needs of them.
 void gpu2d_state(StateIo& io) {
     io.section("GPU2");
+    if (io.loading()) forget_kept();
     for (Engine& e : g_engines) {
         io.value(e.ref_x);
         io.value(e.ref_y);
@@ -2217,6 +2643,7 @@ void gpu2d_state(StateIo& io) {
 }
 
 void gpu2d_frame_inputs(StateIo& io) {
+    if (io.loading()) forget_kept();
     for (Engine& e : g_engines) {
         io.value(e.screen);
         io.value(e.big_frame);
@@ -2227,6 +2654,7 @@ void gpu2d_frame_inputs(StateIo& io) {
         io.value(e.side_window_valid);
     }
     io.bytes(memory().palette.data(), memory().palette.size());
+    kept2d::changes.small_written();
     io.bytes(memory().io.data() + kPowCnt1, 4);
 }
 

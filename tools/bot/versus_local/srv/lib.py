@@ -37,8 +37,8 @@ def character(tok, name, team="Local Eleven", look=1, slot=1, avatar=None, game=
     s, c = call("POST", "/v1/online/characters"+q(game), {"cartridge": "BEEF" if game=="ie2" else "YEEF", "name": name, "team_name": team, "look": look, "slot": slot, **({"avatar": avatar} if avatar else {})}, tok)
     assert s in (200, 201), (s, c); return c
 def q(game): return "?game=ie2" if game=="ie2" else ""
-def ticket(tok, char=None, game="ie1"):
-    s, t = call("POST", "/v1/online/ticket" + (f"?character={char}" if char else ""), {"cartridge":"BEEF"} if game=="ie2" else {}, tok); assert s == 200, (s, t); return t["ticket"]
+def ticket(tok, char=None, game="ie1", cart="BEEF"):
+    s, t = call("POST", "/v1/online/ticket" + (f"?character={char}" if char else ""), {"cartridge":cart} if game=="ie2" else {}, tok); assert s == 200, (s, t); return t["ticket"]
 class WS:
     def __init__(self, tok, char=None, log=None):
         self.s = socket.create_connection(("127.0.0.1", 48340)); self.log = log; self.inbox = []; self.lock = threading.Lock()

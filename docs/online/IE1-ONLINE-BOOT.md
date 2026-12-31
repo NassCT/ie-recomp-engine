@@ -10,7 +10,7 @@ story mode. No button is pressed for the player and the backup chip is not read.
   `runtime/include/ntr/online_start.h` (addresses, name, the card's life; pure), the kept game in
   `runtime/src/savestate.cpp` (`fresh_state`), host wiring in `runtime/src/host.cpp`
   (`host_online_start`, `host_boot_reset_parameter`, `host_request_reset`, `tick_online_boot`).
-- On for an online session of a European IE1 cartridge or of IE2 French (`NTR_ONLINE_SERVER` +
+- On for an online session of a European IE1 cartridge or a European IE2 one (`NTR_ONLINE_SERVER` +
   `NTR_ONLINE_TICKET`; IE2 also needs `NTR_ONLINE_IE2=1`). `NTR_ONLINE_BOOT_TEST=1` turns it on
   without a server (development only), `NTR_ONLINE_BOOT_NAME` then gives a new character's name.
 

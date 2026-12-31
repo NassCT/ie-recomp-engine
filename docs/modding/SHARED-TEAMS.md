@@ -68,6 +68,8 @@ save) the team is listed, its players open, and the match starts. A save made by
 Not checked: a match played to its end, the other languages in the game.
 
 The tool refuses a save or a team file whose checksum is wrong, texts without an end and a lineup that does not match
-its players, and never keeps the two items a file asks for (always 11 and 21): a team file can come from anyone. The
-formation, the crest and the techniques are taken as they are. The launcher does the same (Saves › More › Friends'
-teams).
+its players, and never keeps the two items a file asks for (always 11 and 21): a team file can come from anyone. It
+also refuses a formation that is not one of eleven players (1 to 27 of `fmt.pkb`, for the story's and the multiplayer
+one), a crest a player cannot choose (101 to 124), and a kit, an item or a technique past the end of its table. In
+Inazuma Eleven 3, a formation or gloves of 0xFFFF stop the game and a formation of a match of four leaves the pitch
+empty; these two games were not tried with such a file. The launcher does the same (Saves › More › Friends' teams).

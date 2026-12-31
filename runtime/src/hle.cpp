@@ -519,8 +519,16 @@ void hle_name_list(Cpu& c, GuestFn orig) {
 // ---------------------------------------------------------------------------------------
 // Video
 
-// The Mobiclip decoder is hand-written ARM with computed jumps and lr-preset calls, so it
-// runs in the interpreter (r0 = decoder state in, bytes consumed by the frame out).
-void hle_mobiclip_decode(Cpu& c, GuestFn) { interpret_arm(c, NTR_MOBICLIP_BLOB); }
+// The Mobiclip decoder is hand-written ARM with computed jumps and lr-preset calls (r0 = decoder
+// state in, bytes consumed by the frame out). It runs in the interpreter; with NTR_NATIVE_VIDEO=1 it
+// runs translated ahead of time like the rest of the game ("whole blobs" in recompiler/src/translate.cpp).
+void hle_mobiclip_decode(Cpu& c, GuestFn orig) {
+    static const bool native = [] {
+        const char* env = std::getenv("NTR_NATIVE_VIDEO");
+        return env && std::strcmp(env, "1") == 0;
+    }();
+    if (native) orig(c);
+    else interpret_arm(c, NTR_MOBICLIP_BLOB);
+}
 
 }  // namespace ntr

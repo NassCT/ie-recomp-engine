@@ -1278,6 +1278,7 @@ Match with the buttons	Partita con i pulsanti
 New: our player is picked and stops by himself, a white arrow shows who gets the pass, and L stops the match to draw the runs. Before: the older way.	Nuovo: il nostro giocatore viene scelto e si ferma da solo, una freccia bianca mostra chi riceve il passaggio, e L ferma la partita per tracciare le corse. Prima: il vecchio modo.
 New (trial)	Nuovo (prova)
 Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	Impossibile scrivere il salvataggio: il disco potrebbe essere pieno. Libera spazio e lascia il gioco aperto, riprova da solo.
+Your game was not saved: your guest could not be taken out of it. Your last good save is kept.	La partita non è stata salvata: non è stato possibile togliere il tuo ospite. L'ultimo salvataggio valido è conservato.
 Your save is written now.	Ora il salvataggio è stato scritto.
 Close the game? Your last save could not be written: it will be lost.	Chiudere il gioco? L'ultimo salvataggio non è stato scritto: andrà perso.
 Go back to the title screen? Your last save could not be written: it will be lost.	Tornare alla schermata del titolo? L'ultimo salvataggio non è stato scritto: andrà perso.
@@ -1343,7 +1344,7 @@ APPEARANCE	ASPETTO
 QUALITY	QUALITÀ
 SMOOTHNESS	FLUIDITÀ
 WINDOW	FINESTRA
-Off: the game is in a window. F11 switches during the game.	Disattivo: il gioco è in una finestra. F11 cambia durante la partita.
+Play in a window or on the whole screen. F11 switches during the game.	Gioca in una finestra o a tutto schermo. F11 cambia durante la partita.
 Main volume	Volume generale
 Sound effects	Effetti sonori
 Audio output	Uscita audio
@@ -1388,3 +1389,14 @@ Left-handed controls	Comandi per mancini
 Moves movement controls to the right and action buttons to the left. Screens and stylus stay unchanged.	Sposta i comandi di movimento a destra e i pulsanti d’azione a sinistra. Schermi e stilo restano invariati.
 Distinct match markers	Indicatori di partita distinti
 A white chevron marks the controlled player; a hollow diamond marks the pass target. Only for the existing button-play indicators.	Una freccia a V bianca indica il giocatore controllato, un rombo vuoto il destinatario del passaggio. Solo per gli indicatori esistenti dei comandi a pulsanti.
+Friendly match: %s in queue	Partita amichevole: %s in coda
+Dawn	Alba
+Blizzard	Bufera
+Autumn leaves	Foglie d'autunno
+Passing clouds	Nuvole di passaggio
+Tournament: match %d of %d	Torneo: partita %d di %d
+Won %s. The next team is stronger! Hold L + R to stop here.	Vinto %s. La prossima squadra è più forte! Tieni premuto L + R per fermarti qui.
+%s: you have won the tournament!	%s: hai vinto il torneo!
+%s: the tournament ends here.	%s: il torneo finisce qui.
+The tournament is over. Your game is as you left it.	Il torneo è finito. La tua partita è come l'hai lasciata.
+The match could not start. Your game is as you left it.	L'incontro non è potuto iniziare. La tua partita è come l'hai lasciata.

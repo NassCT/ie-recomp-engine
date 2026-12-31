@@ -55,6 +55,8 @@ uint64_t control_text_fingerprint(const uint8_t* text, size_t size);
 // effects make the whole line, a fade that `plain` is without.
 void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, const uint16_t* plain, const uint8_t* weight,
                         uint16_t master_bright, uint8_t dimmed = 0);
+// Or the line is as it was in the last frame (kept_2d.h). `plain`: control_words_line was given one.
+void control_words_same_line(bool engine_a, uint32_t line, bool plain, uint16_t master_bright);
 void control_words_vblank(bool a_on_top);
 // The marks of the frame shown now: 0 the top screen, 1 the bottom one.
 const std::vector<ControlMark>& control_marks(int screen);

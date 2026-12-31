@@ -98,9 +98,12 @@ class StationTest(unittest.TestCase):
         self.assertIn("g_guest_refused.store(false", writer)
         self.assertIn("g_guest_refused.store(true", writer)
         self.assertIn("g_guest_refused.load(", writer)
+        mods = (SRC / "mods.cpp").read_text(encoding="utf-8")
+        self.assertIn("station_guest_memory()", mods)  # quick savestates: not across his coming or his leaving
         host = (SRC / "host.cpp").read_text(encoding="utf-8")
         tick = host[host.index("void refused_save_tick()"):host.index("void finish_overlay_drag()")]
-        self.assertIn("!card_save_guest_refused()", tick)
+        self.assertIn("card_save_guest_refused()", tick)  # said to the player, with its own words
+        self.assertIn("your guest could not be taken out of it", tick)
 
 
 if __name__ == "__main__":

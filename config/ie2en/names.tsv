@@ -368,6 +368,7 @@ main	0x020329d4	NNS_FndGetNextListObject	port ie2fr: same function sizes as ther
 main	0x020329ec	NNS_FndGetPrevListObject	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x0203f1dc	Input_PollTouch	calls TP_RequestSamplingAsync and TP_WaitRawResult into a ring of 3 TPData (0x020C3F00), then copies the last good one to 0x020C3EC0 for the touch listeners (BEEP: checked by hand on 2026-12-11)
 main	0x02094564	Sprites_Draw	r0: the sprite manager, r1: the pass; draws every sprite shown with 3D polygons (BEEP: found by its callers, ie2fr 0x02094564)
+main	0x02093a9c	Sprite_DrawPart	r0: the sprite manager, r1: the sprite, r2: its part, r3: the pass; returns 0 without drawing an unturned part out of 256x192 (x from 255, y from 191, or its other side below 0)
 main	0x0209e2c8	Bag_SetPlace	stores x, y (halfwords) at r0 + 0x938, 0x93A; called by the drag of the bag icon (ov000 0x021059B8) (BEEP: checked by hand on 2026-12-11)
 main	0x0209e2d8	Bag_GetPlace	reads the place stored by Bag_SetPlace into *r1, *r2, x clamped to 1..224 (0 or less: 224), y to 1..160 (BEEP: checked by hand on 2026-12-11)
 main	0x020339d0	Font_BlitLinear4	port ie2fr: same function sizes as there, 3 neighbours on each side

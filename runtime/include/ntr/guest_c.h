@@ -219,6 +219,20 @@ uint32_t mrc(Cpu* c, uint32_t cp, uint32_t op1, uint32_t crn, uint32_t crm, uint
 void call_indirect(Cpu* c, uint32_t target) NTR_CXX("_ZN3ntr13call_indirectERNS_3CpuEj");
 void poll(Cpu* c) NTR_CXX("_ZN3ntr4pollERNS_3CpuE");
 void exception_return(Cpu* c) NTR_CXX("_ZN3ntr16exception_returnERNS_3CpuE");
+void blob_interpret(Cpu* c, uint32_t pc, uint32_t stop) NTR_CXX("_ZN3ntr14blob_interpretERNS_3CpuEjj");
+#define NTR_BLOB_CODE __attribute__((flatten))
+#define NTR_BLOB_IN(c, g) \
+    Cpu c##_copy = *g;    \
+    Cpu* const c = &c##_copy
+#define NTR_BLOB_OUT(c, g) (*g = *c)
+#define NTR_BLOB_POLL(c, g)               \
+    do {                                  \
+        if (NTR_UNLIKELY(--c->budget < 0)) { \
+            *g = *c;                      \
+            poll(g);                      \
+            *c = *g;                      \
+        }                                 \
+    } while (0)
 _Noreturn void unhandled(Cpu* c, uint32_t pc, const char* what) NTR_CXX("_ZN3ntr9unhandledERNS_3CpuEjPKc");
 
 void trace_enter(uint32_t addr) NTR_CXX("_ZN3ntr11trace_enterEj");

@@ -8,6 +8,7 @@
 #include <tuple>
 #include <unordered_map>
 
+#include "kept_2d.h"
 #include "runtime.h"
 
 namespace ntr {
@@ -115,6 +116,7 @@ void memory_init() {
     // page, so their pages stay null and accesses mirror through the slow_* helpers below.
     vram_remap();  // no VRAM bank is enabled yet
     watch_unmap();
+    kept2d::changes.all();
 }
 
 // Saves the buffer contents only; the page tables are derived and rebuilt on load.
@@ -244,7 +246,12 @@ void slow_write32(uint32_t addr, uint32_t value) {
         store32(host, value);
         return;
     }
+    if (uint8_t* host = kept2d::changes.opened(addr & ~3u)) {
+        store32(host, value);
+        return;
+    }
     if (uint8_t* mem = small_region_data(addr)) {
+        kept2d::changes.small_written();
         store32(mem + ((addr & ~3u) & kSmallRegionMask), value);
         return;
     }
@@ -259,7 +266,13 @@ void slow_write16(uint32_t addr, uint16_t value) {
         host[1] = uint8_t(value >> 8);
         return;
     }
+    if (uint8_t* host = kept2d::changes.opened(addr & ~1u)) {
+        host[0] = uint8_t(value);
+        host[1] = uint8_t(value >> 8);
+        return;
+    }
     if (uint8_t* mem = small_region_data(addr)) {
+        kept2d::changes.small_written();
         const uint32_t off = (addr & ~1u) & kSmallRegionMask;
         mem[off] = uint8_t(value);
         mem[off + 1] = uint8_t(value >> 8);
@@ -276,7 +289,12 @@ void slow_write8(uint32_t addr, uint8_t value) {
         *host = value;
         return;
     }
+    if (uint8_t* host = kept2d::changes.opened(addr)) {
+        *host = value;
+        return;
+    }
     if (uint8_t* mem = small_region_data(addr)) {
+        kept2d::changes.small_written();
         mem[addr & kSmallRegionMask] = value;
         return;
     }

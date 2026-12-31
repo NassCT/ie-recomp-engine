@@ -68,15 +68,16 @@ PlayerTables make_tables() {
 }
 
 struct Layout {
-    uint32_t records, team, joined, listed, met, forms, away, recent, walkers, extra_lists;
+    uint32_t records, team, joined, listed, met, forms, away, recent;
+    std::vector<uint32_t> lists;  // from team
     const char* magic;
     const char* code;
     uint32_t data_end;
 };
 
 Layout layout(bool ie2) {
-    if (ie2) return {0x13F8, 0x3FB8, 0x72C, 0x858, 0x600, 0xBC0, 0x12A8, 0x0A0E, 0xE0, 4, "INAZUMA2_12_EU", "BEEF", 0x7F4C};
-    return {0x124C, 0x3E0C, 0x728, 0x854, 0x5FC, 0xBBC, 0, 0x0A0A, 0x80, 1, "INAZUMA_11_EU", "YEEF", 0x7E04};
+    if (ie2) return {0x13F8, 0x3FB8, 0x72C, 0x858, 0x600, 0xBC0, 0x12A8, 0x0A0E, {0x60, 0x90, 0xB0, 0xD0}, "INAZUMA2_12_EU", "BEEF", 0x7F4C};
+    return {0x124C, 0x3E0C, 0x728, 0x854, 0x5FC, 0xBBC, 0, 0x0A0A, {0x60}, "INAZUMA_11_EU", "YEEF", 0x7E04};
 }
 
 constexpr uint32_t kRecord = 0x70, kUid = 0x04, kBoots = 0x10, kAcc1 = 0x12, kAcc2 = 0x14;
@@ -109,8 +110,7 @@ Bytes make_save(bool ie2, const std::vector<uint16_t>& roster = {1, 2, 3}) {
     put16(img, at.team + kCaptain, roster.empty() ? 0 : roster[0]);
     if (!roster.empty()) put16(img, at.team + kFaces, roster[0]);
     if (roster.size() > 1) put16(img, at.team + kFaces + 2, roster[1]);
-    if (!roster.empty()) put16(img, at.team + at.walkers, roster[0]);
-    if (roster.size() > 1) put16(img, at.team + at.walkers + 2, roster[1]);
+    for (uint32_t i = 0; i < 4; i++) img[at.team + kFaces + 0x0A + i] = uint8_t(4 - i);  // the places of the four: no uids
     std::copy_n(img.begin() + std::ptrdiff_t(at.team + kFaces), 8, img.begin() + kSumFaces);
     img[kSumPlaces] = uint8_t(roster.size());
     img[kSumMembers] = uint8_t(roster.size());
@@ -130,7 +130,7 @@ void test_equipped_items_returned(bool ie2) {
     const Layout at = layout(ie2);
     const Bytes before = make_save(ie2);
     Bytes with = before;
-    const Guest g{500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(before), {}};
+    const Guest g{500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(before), {}, 1000};
     expect(guest_join(with, g, g_tables) == Joined::New, "join guest");
     const int r = find_record(with, ie2, 500);
     expect(r >= 0, "guest record exists");
@@ -153,10 +153,18 @@ void test_equipped_items_returned(bool ie2) {
     expect(out[kItems + kPlainBoots] == 0, "default plain boots not added to bag");
 
     // Round-trip: re-boarding with guest.with restores worn items without duplicating them.
-    Guest saved{500, g.from, ntr::game::image_checksum(out), with};
+    Guest saved{500, g.from, ntr::game::image_checksum(out), with, 1000};
     Bytes back = out;
     expect(guest_join(back, saved, g_tables) == Joined::Back, "re-join restores saved state");
     expect(back[kItems + 180] == 0 && back[kItems + 260] == 2, "bag counts restored without duplication");
+
+    // His plain boots, which the game put in the bag when he changed, go with him: one pair, though both his forms wear the others.
+    Bytes changed = with;
+    changed[kItems + kPlainBoots] = 46;  // 45 of the player's
+    put16(changed, at.forms + kBoots, 180);
+    fix(changed);
+    expect(guest_leave(changed, before, 500, g_tables), "leave after a change of boots");
+    expect(changed[kItems + kPlainBoots] == 45 && changed[kItems + 180] == 1, "his own plain boots leave the bag, the player's come back once");
 
     // Default plain boots on guest must not create a phantom pair in bag.
     Bytes plain = before;
@@ -167,26 +175,106 @@ void test_equipped_items_returned(bool ie2) {
     expect(plain[kItems + kPlainBoots] == 0, "plain boots never added");
 }
 
+// A full team: he took a place from the bench, whose player went to the reserve, then one of the eleven, or the first place.
+void test_full_team_and_first_place(bool ie2) {
+    const Layout at = layout(ie2);
+    for (const bool full : {true, false}) {
+        std::vector<uint16_t> roster;
+        for (uint16_t uid = 600; uid < (full ? 616 : 605); uid++) roster.push_back(uid);
+        const Bytes before = make_save(ie2, roster);
+        Bytes img = before;
+        const Guest g{500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(before), {}, 1000};
+        expect(guest_join(img, g, g_tables) == Joined::New, "join a team to be put back");
+        const auto rec = [&](uint16_t uid) { return at.records + kRecord * uint32_t(find_record(img, ie2, uid)); };
+        const auto put = [&](uint32_t place, uint16_t uid) {
+            put16(img, at.team + kLineup + 2 * place, uid);
+            img[rec(uid) + kSpot] = uint8_t(place + 1);
+        };
+        if (full) {
+            const uint8_t rank = img[rec(613) + kRank];
+            img[rec(613) + kSpot] = 0, img[rec(613) + kRank] = 0, img[rec(500) + kRank] = rank;
+            put(13, 604), put(4, 500);  // 613 is in the reserve, 604 on the bench
+        } else {
+            put(5, 600), put(0, 500);
+        }
+        fix(img);
+        expect(guest_leave(img, before, 500, g_tables), "leave a team to be put back");
+        expect(std::equal(img.begin() + at.team, img.begin() + at.team + 0x60, before.begin() + at.team), "the team is as before him");
+        for (const uint16_t uid : roster) {
+            const int a = find_record(img, ie2, uid), b = find_record(before, ie2, uid);
+            expect(a >= 0 && img[at.records + kRecord * uint32_t(a) + kSpot] == before[at.records + kRecord * uint32_t(b) + kSpot] &&
+                       img[at.records + kRecord * uint32_t(a) + kRank] == before[at.records + kRecord * uint32_t(b) + kRank],
+                   "everybody has his place and his rank");
+        }
+    }
+}
+
+// He sits on a place of the bench that was free; the player has sent somebody to the reserve: that is the player's choice.
+void test_player_choice_kept(bool ie2) {
+    const Layout at = layout(ie2);
+    std::vector<uint16_t> roster;
+    for (uint16_t uid = 600; uid < 612; uid++) roster.push_back(uid);
+    const Bytes before = make_save(ie2, roster);
+    Bytes img = before;
+    const Guest g{500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(before), {}, 1000};
+    expect(guest_join(img, g, g_tables) == Joined::New, "join before the player's choice");
+    // 611, the only one of the bench, plays instead of 604, who goes to the reserve; the guest is now the first of the bench.
+    const auto rec = [&](uint16_t uid) { return at.records + kRecord * uint32_t(find_record(img, ie2, uid)); };
+    put16(img, at.team + kLineup + 2 * 4, 611), put16(img, at.team + kLineup + 2 * 11, 0);
+    img[rec(611) + kSpot] = 5, img[rec(604) + kSpot] = 0, img[rec(604) + kRank] = 0;
+    fix(img);
+    expect(guest_leave(img, before, 500, g_tables), "leave after the player's choice");
+    for (uint32_t i = 0; i < 16; i++) expect(u16(img, at.team + kLineup + 2 * i) != 604, "who was sent to the reserve stays there");
+}
+
+// Taken out of the club by the player: the game leaves the other form, the album and his plain boots.
+void test_excluded(bool ie2) {
+    const Layout at = layout(ie2);
+    Bytes before = make_save(ie2);
+    before[kItems + kPlainBoots] = 45;
+    fix(before);
+    for (const bool changed : {false, true}) {
+        Bytes img = before;  // as the game saves once he is out
+        const size_t form = at.forms;
+        put16(img, form + kUid, 501);
+        put16(img, form + kBoots, changed ? 180 : kPlainBoots);
+        img[at.joined] |= 1 << 4, img[at.listed] |= 1 << 4;  // unit 4
+        img[kItems + kPlainBoots] = 46;
+        put16(img, at.recent, 1), put16(img, at.recent + 2, 500);
+        fix(img);
+        Bytes again = img;
+        expect(guest_excluded(img, before, 1000, 500, g_tables), "cleaned after an exclusion");
+        expect(img == before, "nothing of him is left after an exclusion");
+
+        Bytes full = again;  // the bag could not take his boots: the player's stay
+        full[kItems + kPlainBoots] = 99;
+        fix(full);
+        expect(guest_excluded(full, before, 1000, 500, g_tables) && full[kItems + kPlainBoots] == 99, "a full bag loses nothing");
+
+        Bytes other = again;  // a new game started since: its bag and its album are its own
+        std::memcpy(&other[0x5C], "Nobody", 6);
+        fix(other);
+        expect(guest_excluded(other, before, 1000, 500, g_tables) && other[kItems + kPlainBoots] == again[kItems + kPlainBoots], "another game keeps its bag");
+    }
+}
+
 // Bug 3: every team list, walker list, faces, captain, and recent-players list is scrubbed of both forms.
 void test_all_team_lists_cleaned(bool ie2) {
     const Layout at = layout(ie2);
     const Bytes before = make_save(ie2);
     Bytes img = before;
-    const Guest g{500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(before), {}};
+    const Guest g{500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(before), {}, 1000};
     expect(guest_join(img, g, g_tables) == Joined::New, "join guest for list test");
 
     // Put primary (500) and alternate form (501) in every possible list.
     put16(img, at.team + kCaptain, 500);
     put16(img, at.team + kLineup + 2 * 14, 501);  // stray duplicate in main lineup
-    for (uint32_t l = 0; l < at.extra_lists; l++) {
-        const uint32_t list = at.team + kLineupOther + 0x20 * l;
-        put16(img, list + 2 * 2, 500);
-        put16(img, list + 2 * 9, 501);
+    for (const uint32_t list : at.lists) {
+        put16(img, at.team + list + 2 * 2, 500);
+        put16(img, at.team + list + 2 * 15, 501);
     }
     put16(img, at.team + kFaces + 2 * 2, 500);
     put16(img, at.team + kFaces + 2 * 3, 501);
-    put16(img, at.team + at.walkers + 2 * 2, 500);
-    put16(img, at.team + at.walkers + 2 * 3, 501);
     put16(img, kSumFaces + 2 * 2, 500);
     put16(img, kSumFaces + 2 * 3, 501);
     // Recent: count = 5, entries = [2, 500, 3, 501, 1]
@@ -203,13 +291,12 @@ void test_all_team_lists_cleaned(bool ie2) {
     expect(!guest_present(img, 500, g_tables), "guest_present is false after guest_leave");
     expect(u16(img, at.team + kCaptain) != 500 && u16(img, at.team + kCaptain) != 501, "captain restored");
     expect(u16(img, at.team + kLineup + 2 * 14) == 0, "duplicate in main lineup cleared");
-    for (uint32_t l = 0; l < at.extra_lists; l++) {
-        const uint32_t list = at.team + kLineupOther + 0x20 * l;
-        expect(u16(img, list + 2 * 2) == 0 && u16(img, list + 2 * 9) == 0, "extra team list cleared");
-    }
+    for (const uint32_t list : at.lists)
+        expect(u16(img, at.team + list + 2 * 2) == 0 && u16(img, at.team + list + 2 * 15) == 0, "extra team list cleared");
+    expect(std::equal(img.begin() + at.team + kFaces + 8, img.begin() + at.team + kFaces + 16, before.begin() + at.team + kFaces + 8),
+           "the places of the four are left alone");
     for (uint32_t i = 0; i < 4; i++) {
         expect(u16(img, at.team + kFaces + 2 * i) != 500 && u16(img, at.team + kFaces + 2 * i) != 501, "faces cleared");
-        expect(u16(img, at.team + at.walkers + 2 * i) != 500 && u16(img, at.team + at.walkers + 2 * i) != 501, "walkers cleared");
         expect(u16(img, kSumFaces + 2 * i) != 500 && u16(img, kSumFaces + 2 * i) != 501, "summary faces cleared");
     }
     // Recent compacted to [2, 3, 1, 0, 0] with count = 3 and preserved high bits.
@@ -232,7 +319,7 @@ void test_station_guest_saved(bool ie2) {
     const std::string guest_path = save_path + ".guest";
 
     const Bytes clean = make_save(ie2);
-    const std::string text = guest_write({500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(clean), {}});
+    const std::string text = guest_write({500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(clean), {}, 1000});
     {
         std::ofstream f(guest_path, std::ios::binary);
         f << text;
@@ -242,6 +329,7 @@ void test_station_guest_saved(bool ie2) {
     g_rewind_clears = 0;
     ntr::station_guest_board(boarded, save_path);
     expect(ntr::station_guest_uid() == 500, "guest boarded");
+    expect(ntr::station_guest_memory() == (uint64_t(1000) << 32 | 500), "the memory is marked with him");
     expect(g_rewind_clears == 0, "boarding does not clear rewind");
 
     // Corrupt / bad-checksum save -> fail closed (empty vector), guest stays active.
@@ -275,6 +363,8 @@ void test_station_guest_saved(bool ie2) {
     }
 
     // Normal save while guest is aboard -> succeeds and leaves rewind alone.
+    put32(boarded, 0x50, 1800);
+    fix(boarded);
     const Bytes stripped = ntr::station_guest_saved(boarded);
     expect(!stripped.empty() && !guest_present(stripped, 500, g_tables), "normal save stripped cleanly");
     expect(ntr::station_guest_uid() == 500, "guest stays active while in team");
@@ -295,6 +385,52 @@ void test_station_guest_saved(bool ie2) {
     expect(!fs::exists(guest_path), ".guest file removed after leaving club");
     expect(g_rewind_clears == 1, "rewind cleared when guest leaves the club");
 
+    // The game's memory still has his other form: the next saves of the session are cleaned too.
+    Bytes later = clean;
+    put16(later, at.forms + kUid, 501);
+    put16(later, at.forms + kBoots, kPlainBoots);
+    later[kItems + kPlainBoots] = 1;
+    put32(later, 0x50, 2000);
+    fix(later);
+    for (int i = 0; i < 2; i++) {
+        const Bytes next = ntr::station_guest_saved(later);
+        expect(u16(next, at.forms + kUid) == 0 && next[kItems + kPlainBoots] == 0, "a later save is cleaned as well");
+    }
+    // A save written by halves goes as it is, and the next ones are still cleaned.
+    Bytes torn = later;
+    torn[at.records] ^= 0xFF;
+    expect(ntr::station_guest_saved(torn) == torn, "a torn image is not touched");
+    expect(ntr::station_guest_saved(later)[kItems + kPlainBoots] == 0, "cleaned again after a torn image");
+    // Quick saves with what he left are not for a game without him.
+    expect(ntr::station_guest_memory() == (uint64_t(1000) << 32 | 0x10000u | 500), "the memory is marked, and not as with him in the team");
+    // A moment older than the last save, not than his coming.
+    Bytes older = later;
+    put32(older, 0x50, 1500);
+    fix(older);
+    expect(ntr::station_guest_saved(older)[kItems + kPlainBoots] == 0, "an older moment is cleaned too");
+    // The same player joins this game by himself: he stays.
+    Bytes met = clean;
+    put16(met, at.records + kRecord * 3 + kUid, 500);
+    fix(met);
+    expect(ntr::station_guest_saved(met) == met, "who joined the team by himself stays");
+
+
+    // Another day: he is still there, a quick save older than this launch is loaded, then he is taken out of the club.
+    Bytes third = clean;
+    put32(third, 0x50, 3000);
+    fix(third);
+    {
+        std::ofstream f(guest_path, std::ios::binary);
+        Bytes with = third;
+        const Guest came{500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(third), {}, 1000};
+        expect(guest_join(with, came, g_tables) == Joined::New, "he is there");
+        f << guest_write({500, came.from, came.without, with, 1000});
+    }
+    Bytes again = third;
+    ntr::station_guest_board(again, save_path);
+    expect(ntr::station_guest_uid() == 500, "he is back");
+    expect(ntr::station_guest_saved(older)[kItems + kPlainBoots] == 0, "a moment older than this launch is cleaned too");
+
     fs::remove_all(dir, ec);
 }
 
@@ -305,50 +441,44 @@ void test_away_alt_form() {
     Bytes with_away = before;
     put16(with_away, at.away + kRecord * 1 + kUid, 501);  // alternate form of 500
     fix(with_away);
-    const Guest g{500, "ie1", ntr::game::image_checksum(with_away), {}};
+    const Guest g{500, "ie1", ntr::game::image_checksum(with_away), {}, 1000};
     expect(guest_join(with_away, g, g_tables) == Joined::No, "guest_join refuses when alt form is in players_away");
     expect(find_record(with_away, true, 500) < 0, "guest record not inserted when alt form is away");
 }
 
-// Item 2: replacing a guest in kFaces/walkers must never duplicate walker inside the same list
-// (on IE2, kFaces at team+0x80 overlaps extra_lists[1] at team+0x80..0x9F).
-void test_walker_no_duplicate(bool ie2) {
+// He walked with the hero and played for one of the eleven: both have their places back, and nobody is there twice.
+void test_places_given_back(bool ie2) {
     const Layout at = layout(ie2);
-    const Bytes before = make_save(ie2, {1, 2, 3});
+    std::vector<uint16_t> roster;
+    for (uint16_t uid = 1; uid <= 3; uid++) roster.push_back(uid);
+    for (uint16_t uid = 600; uid < 610; uid++) roster.push_back(uid);  // eleven, and two on the bench
+    const Bytes before = make_save(ie2, roster);
     Bytes img = before;
-    const Guest g{500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(before), {}};
-    expect(guest_join(img, g, g_tables) == Joined::New, "join guest for walker dedup test");
-    const int gr = find_record(img, ie2, 500);
-    expect(gr >= 0, "guest record present for walker dedup test");
-    // Give the guest a walk slot so guest_leave picks player 3 as walker.
-    img[at.records + kRecord * uint32_t(gr) + kWalk] = 3;
-    put16(img, at.team + kFaces + 2 * 2, 500);
-    put16(img, at.team + kFaces + 2 * 3, 501);
-    put16(img, at.team + at.walkers + 2 * 2, 500);
-    put16(img, at.team + at.walkers + 2 * 3, 501);
-    if (ie2) {
-        // Put walker candidate (3) inside extra_lists[1] beyond the kFaces 4-slot prefix.
-        put16(img, at.team + kLineupOther + 0x20 + 2 * 5, 3);
-    }
+    const Guest g{500, ie2 ? "ie1" : "ie2firestorm", ntr::game::image_checksum(before), {}, 1000};
+    expect(guest_join(img, g, g_tables) == Joined::New, "join guest for the places");
+    const auto rec = [&](uint16_t uid) { return at.records + kRecord * uint32_t(find_record(img, ie2, uid)); };
+    const auto place = [&](const Bytes& d, uint32_t i) { return u16(d, at.team + kLineup + 2 * i); };
+    // He changes places with the player of the 5th, and walks instead of player 2.
+    const uint16_t fifth = place(img, 4);
+    put16(img, at.team + kLineup + 2 * 4, 500), put16(img, at.team + kLineup + 2 * 13, fifth);
+    img[rec(500) + kSpot] = 5, img[rec(fifth) + kSpot] = 14;
+    img[rec(500) + kWalk] = 2, img[rec(2) + kWalk] = 0;
+    put16(img, at.team + kFaces + 2, 500);
     fix(img);
-
-    Bytes out = img;
-    expect(guest_leave(out, before, 500, g_tables), "guest_leave succeeds for walker dedup");
-    const uint32_t faces_span = ie2 ? 16u : 4u;
-    int count_faces = 0;
-    for (uint32_t i = 0; i < faces_span; i++) count_faces += u16(out, at.team + kFaces + 2 * i) == 3;
-    expect(count_faces == 1, "walker appears exactly once in kFaces / extra_lists[1]");
-    if (ie2) {
-        expect(u16(out, at.team + kFaces + 2 * 2) == 0 && u16(out, at.team + kFaces + 2 * 3) == 0,
-               "guest slots in IE2 overlapping kFaces cleared when walker already in extra_lists[1]");
-        expect(u16(out, at.team + kLineupOther + 0x20 + 2 * 5) == 3, "existing walker in extra_lists[1] kept");
-        int count_walkers = 0;
-        for (uint32_t i = 0; i < 4; i++) count_walkers += u16(out, at.team + at.walkers + 2 * i) == 3;
-        expect(count_walkers == 1, "walker appears once in distinct IE2 field walkers");
-    } else {
-        expect(u16(out, at.team + kFaces + 2 * 2) == 3 && u16(out, at.team + kFaces + 2 * 3) == 0,
-               "IE1 repeated guest slots place walker once and clear the second");
-    }
+    expect(guest_leave(img, before, 500, g_tables), "leave after the places");
+    expect(place(img, 4) == fifth, "who had the place in the eleven has it back");
+    expect(place(img, 11) == place(before, 11) && place(img, 12) == place(before, 12) && place(img, 13) == 0, "the bench is as before");
+    expect(u16(img, at.team + kFaces + 2) == 2 && img[rec(2) + kWalk] == 2, "who walked before him walks again");
+    // Everybody has walked: his place there stays empty rather than one player twice.
+    int threes = 0;
+    Bytes with = before;
+    expect(guest_join(with, g, g_tables) == Joined::New, "join guest again");
+    for (uint32_t i = 0; i < 4; i++) put16(with, at.team + kFaces + 2 * i, i == 3 ? 500 : i + 1);
+    with[at.records + kRecord * uint32_t(find_record(with, ie2, 500)) + kWalk] = 4;
+    fix(with);
+    expect(guest_leave(with, before, 500, g_tables), "leave as the fourth");
+    for (uint32_t i = 0; i < 4; i++) threes += u16(with, at.team + kFaces + 2 * i) == 3;
+    expect(threes == 1, "nobody is twice among the four");
 }
 
 }  // namespace
@@ -416,6 +546,7 @@ void call_original(IeHookCall*) {}
 }  // namespace modhooks
 namespace online {
 bool is_online_cartridge(std::string_view, Cartridge&, bool) noexcept { return true; }
+uint32_t ie2_bss_shift(Cartridge) noexcept { return 0; }
 int online_game_of(Cartridge) noexcept { return 1; }
 OnlineStartAddresses online_start_addresses(Cartridge) noexcept { return {}; }
 }  // namespace online
@@ -426,8 +557,11 @@ int main() {
     for (const bool ie2 : {false, true}) {
         test_equipped_items_returned(ie2);
         test_all_team_lists_cleaned(ie2);
+        test_excluded(ie2);
+        test_full_team_and_first_place(ie2);
+        test_player_choice_kept(ie2);
         test_station_guest_saved(ie2);
-        test_walker_no_duplicate(ie2);
+        test_places_given_back(ie2);
     }
     test_away_alt_form();
     if (!g_bad) std::printf("ok\n");

@@ -1278,6 +1278,7 @@ Match with the buttons	Partido con los botones
 New: our player is picked and stops by himself, a white arrow shows who gets the pass, and L stops the match to draw the runs. Before: the older way.	Nuevo: nuestro jugador se elige y se detiene solo, una flecha blanca muestra quién recibe el pase, y L detiene el partido para trazar las carreras. Antes: la forma anterior.
 New (trial)	Nuevo (prueba)
 Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	No se ha podido escribir la partida guardada: puede que el disco esté lleno. Libera espacio y deja el juego abierto, lo volverá a intentar solo.
+Your game was not saved: your guest could not be taken out of it. Your last good save is kept.	Tu partida no se ha guardado: no se ha podido quitar de ella a tu invitado. Se conserva la última partida guardada buena.
 Your save is written now.	La partida guardada ya está escrita.
 Close the game? Your last save could not be written: it will be lost.	¿Cerrar el juego? La última partida guardada no se ha podido escribir: se perderá.
 Go back to the title screen? Your last save could not be written: it will be lost.	¿Volver a la pantalla de título? La última partida guardada no se ha podido escribir: se perderá.
@@ -1343,7 +1344,7 @@ APPEARANCE	ASPECTO
 QUALITY	CALIDAD
 SMOOTHNESS	FLUIDEZ
 WINDOW	VENTANA
-Off: the game is in a window. F11 switches during the game.	Desactivado: el juego está en una ventana. F11 lo cambia durante la partida.
+Play in a window or on the whole screen. F11 switches during the game.	Juega en una ventana o a pantalla completa. F11 lo cambia durante la partida.
 Main volume	Volumen general
 Sound effects	Efectos de sonido
 Audio output	Salida de audio
@@ -1388,3 +1389,14 @@ Left-handed controls	Controles para zurdos
 Moves movement controls to the right and action buttons to the left. Screens and stylus stay unchanged.	Coloca los controles de movimiento a la derecha y los botones de acción a la izquierda. Las pantallas y el lápiz no cambian.
 Distinct match markers	Indicadores de partido distintos
 A white chevron marks the controlled player; a hollow diamond marks the pass target. Only for the existing button-play indicators.	Un chevrón blanco señala al jugador controlado y un rombo hueco al destinatario del pase. Solo para los indicadores existentes del control con botones.
+Friendly match: %s in queue	Partido amistoso: %s en cola
+Dawn	Amanecer
+Blizzard	Ventisca
+Autumn leaves	Hojas de otoño
+Passing clouds	Nubes de paso
+Tournament: match %d of %d	Torneo: partido %d de %d
+Won %s. The next team is stronger! Hold L + R to stop here.	Has ganado %s. ¡El siguiente equipo es más fuerte! Mantén L + R para dejarlo aquí.
+%s: you have won the tournament!	%s: ¡has ganado el torneo!
+%s: the tournament ends here.	%s: el torneo termina aquí.
+The tournament is over. Your game is as you left it.	El torneo ha terminado. Tu partida está como la dejaste.
+The match could not start. Your game is as you left it.	El partido no ha podido empezar. Tu partida está como la dejaste.

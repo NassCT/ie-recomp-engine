@@ -4,44 +4,52 @@ N: the pair's number (its own accounts, ports and folder run-dN), so several can
   hurry[=S]       the clock is written near the end of each period after S seconds of it (20)
   kicks           no goal kept in normal time: goals are written back to 0 - 0 before each period's end, so a shoot-out comes
   idle            nobody presses anything (the time limits answer)
+  quick           explicit private friendly queue on both clients; requires a fresh run number
   cut=T,D         player B's network is silent D seconds, T seconds after the kick-off
   quit=T          B's game is closed T seconds after the kick-off
-  exb=EXE sb=SAVE cb=CART      B's game      win      two windows on :95 and :96      time=S   at most"""
+  exb=EXE sb=SAVE cb=CART      B's game      win      two windows on :95 and :96      time=S   at most
+  ie2 ca= cb=     IE2; another language (BEEP, BEEI, BEES) needs its first save, sav/en-ie2-ch01.sav (it, es), made by chapters.copy_save"""
 import os,re,signal,subprocess,sys,threading,time
 S=os.path.dirname(os.path.abspath(__file__)); E='/home/user/ie-recomp-engine-private'; C='/home/user/chapter-saves'
 sys.path[:0]=[E+'/tools/bot',S+'/srv']; os.chdir(S+'/srv'); import drive; from lib import *
 n=int(sys.argv[1]); O=dict((a.split('=',1)+[''])[:2] for a in sys.argv[2:]); R=f'{S}/run-d{n}'
+if 'quick' in O and ('manual' in O or os.path.exists(R)):
+    raise SystemExit('Quick matchmaking needs a fresh test run number and is not a manual challenge.')
 A,B=f'd{n}-a',f'd{n}-b'; P=48400+20*n
 IE2='ie2' in O; W='Duel' if IE2 else 'Joueur'; NA,NB=f'{W}{n}A',f'{W}{n}B'; GAME='ie2' if IE2 else 'ie1'
 sa=O.get('sa',C+('/ie2-ch10-story3-sav117-ch9-fini-caravane.sav' if IE2 else '/ie1-ch09-ie1-pg00-ch9.sav')); sb=O.get('sb',C+('/ie2-ch09-story3-sav99-ch8-fini-parlez-lina.sav' if IE2 else '/ie1-ch10-ie1-pg05-ch10.sav'))
 def seed(who,name,save,cart): 
-    env=dict(os.environ,**({'FIRST':C+'/en-ch01.sav'} if cart=='YEEP' else {})); 
+    L={'P':'en','I':'it','S':'es'}.get(cart[3]); env=dict(os.environ,**({'FIRST':C+'/en-ch01.sav' if cart=='YEEP' else f'{S}/sav/{L}-ie{"12"[cart[0]=="B"]}-ch01.sav'} if L else {})); 
     print(subprocess.run([sys.executable,'seedhi.py',who,name,save,cart],capture_output=True,text=True,env=env).stdout.strip()[-60:])
 if 'noseed' not in O: seed(A,NA,sa,O.get('ca','BEEF' if IE2 else 'YEEF')); seed(B,NB,sb,O.get('cb','BEEF' if IE2 else 'YEEF'))
 def clear():  # this pair's own games, left by a run that was stopped
-    for l in subprocess.run(['pgrep','-f','ie1bin/ie1|ie2bin|/game/ie'],capture_output=True,text=True).stdout.split():
+    for l in subprocess.run(['pgrep','-f','/ie[12](en|it|es)?( |$)'],capture_output=True,text=True).stdout.split():
         try:
             if os.readlink(f'/proc/{l}/fd/1').startswith(R+'/'): os.kill(int(l),signal.SIGKILL)
         except OSError: pass
-clear(); subprocess.run(['rm','-rf',R]); os.makedirs(R); procs=[]
+if 'quick' in O: os.makedirs(R)  # fresh run only: never replace an earlier test folder
+else: clear(); subprocess.run(['rm','-rf',R]); os.makedirs(R)
+procs=[]
 for w,p,nm in ((A,P,NA),(B,P+10,NB)):
     if os.path.exists(f'cut-{w}'): os.remove(f'cut-{w}')
     procs.append(subprocess.Popen([sys.executable,'side.py',w,GAME,str(p),'1',nm],env={**os.environ,'NET':O.get('net','0,0,0')},stdout=open(f'{R}/side-{w}.log','w'),stderr=subprocess.STDOUT))
 time.sleep(2)
-def idt(w,nm,cart): t=account(w); c=next((c for c in call('GET','/v1/online/characters'+q(GAME),token=t)[1]['characters'] if c['name']==nm),None) or character(t,nm,slot=1,game=GAME); return c['id'],ticket(t,c['id'],GAME)
+def idt(w,nm,cart): t=account(w); c=next((c for c in call('GET','/v1/online/characters'+q(GAME),token=t)[1]['characters'] if c['name']==nm),None) or character(t,nm,slot=1,game=GAME); return c['id'],ticket(t,c['id'],GAME,c['cartridge'])
 ia,ta=idt(A,NA,0); ib,tb=idt(B,NB,0)
 x=[]
 for g,p,t in (('A',P,ta),('B',P+10,tb)):
     x+= [f'{g}:NTR_ONLINE_SERVER=ws://127.0.0.1:{p+1}/v1/online/ws',f'{g}:NTR_ONLINE_TICKET={t}',f'{g}:NTR_ONLINE_SOCIAL_URL=http://127.0.0.1:{p}/social',f'{g}:NTR_ONLINE_TICKET_URL=http://127.0.0.1:{p}/ticket']
     if 'win' in O: x+=[f'{g}:NTR_WINDOW=1',f'{g}:DISPLAY=:{95+(g=="B")}',f'{g}:SDL_VIDEODRIVER=x11',f'{g}:NTR_WINDOW_SIZE=1280x720',f'{g}:NTR_CONFIG={S}/srv/fr-{g.lower()}.ini']
-x+=[f'A:NTR_VERSUS=challenge:{ib}' if 'manual' not in O else 'A:NTR_VERSUS=none','B:NTR_VERSUS=accept' if 'manual' not in O else 'B:NTR_VERSUS=none',f'FREE={O.get("fps","60")}','NTR_3D_SCALE='+O.get('scale','1')]
+if 'quick' in O: x+=['A:NTR_VERSUS=quick','B:NTR_VERSUS=quick']
+else: x+=[f'A:NTR_VERSUS=challenge:{ib}' if 'manual' not in O else 'A:NTR_VERSUS=none','B:NTR_VERSUS=accept' if 'manual' not in O else 'B:NTR_VERSUS=none']
+x+=[f'FREE={O.get("fps","60")}','NTR_3D_SCALE='+O.get('scale','1')]
 if IE2: x.append('NTR_ONLINE_IE2=1')
 if 'exb' in O: x.append('B:EXE='+O['exb'])
 if 'env' in O: x+=O['env'].split(';')
 exe=O.get('exe',S+('/ie2bin/ie2' if IE2 else '/ie1bin/ie1'))
 pr=subprocess.Popen([sys.executable,E+'/tools/bot/pair.py','serve',exe,R,sa,sb,*x],env={**os.environ,'NTR_ONLINE_TICKET_KEY':'0123456789abcdef0123456789abcdef'},stdout=open(R+'/drv.log','w'),stderr=subprocess.STDOUT)
-SH={'YEEF':0,'YEEP':0x560,'YEEI':0x200,'YEES':0x120}
-at={g:(0x020CA380,0x020E8CD4,0x7f,0x7d,0x88) if IE2 else (0x020CAC40-SH[O.get(k,'YEEF')],0x020E9354-SH[O.get(k,'YEEF')],0x7e,0x7d,0x86) for g,k in (('a','ca'),('b','cb'))}
+SH={'BEEF':0,'BEEP':0x620,'BEEI':0x3C0,'BEES':0x1E0,'BEBF':0,'BEBP':0x620,'BEBI':0x3C0,'BEBS':0x1E0,'YEEF':0,'YEEP':0x560,'YEEI':0x200,'YEES':0x120}
+at={g:(0x020CA380-SH[O.get(k,'BEEF')],0x020E8CD4-SH[O.get(k,'BEEF')],0x7f,0x7d,0x88) if IE2 else (0x020CAC40-SH[O.get(k,'YEEF')],0x020E9354-SH[O.get(k,'YEEF')],0x7e,0x7d,0x86) for g,k in (('a','ca'),('b','cb'))}
 def ask(c): return drive.ask(R,c)
 def rd(g,a,k): return bytes.fromhex(re.search(r':\s*([0-9a-f ]+)$',ask(f'{g} r {a:x} {k}').split('\n')[0])[1].replace(' ',''))
 def st(g):
@@ -79,7 +87,7 @@ while time.time()-t0<float(O.get('time','1200')):
         d=cut[1]; cut=None; f=f'cut-{B}'; open(f,'w').close(); threading.Timer(d,lambda: os.path.exists(f) and os.remove(f)).start(); say(f'cut {d}')
     if q and kick and time.time()-kick>q:
         q=None; gone.add('b'); say('quit b'); 0
-        for l in subprocess.run(['pgrep','-f','ie1bin/ie1|ie2bin|/game/ie'],capture_output=True,text=True).stdout.split():
+        for l in subprocess.run(['pgrep','-f','/ie[12](en|it|es)?( |$)'],capture_output=True,text=True).stdout.split():
             try:
                 if os.readlink(f'/proc/{l}/fd/1').startswith(f'{R}/b/'): os.kill(int(l),signal.SIGTERM)
             except OSError: pass

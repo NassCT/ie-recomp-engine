@@ -25,6 +25,10 @@ struct Routine {
     std::string name;
     std::string hook;        // HLE hook id, or empty
     uint32_t slot = 0;       // index in the native mod hook table (ntr::g_mod_hook_flags)
+
+    // A hooked code blob: hand-written ARM whose parts jump to each other through tables and return
+    // addresses made by hand. It becomes one function (translate.cpp, "whole blobs"), not one per part.
+    bool whole_blob() const { return !inner && !thumb && !hook.empty() && name.rfind("blob_", 0) == 0; }
 };
 
 struct Section {

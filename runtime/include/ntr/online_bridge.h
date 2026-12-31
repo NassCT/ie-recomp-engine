@@ -68,10 +68,15 @@ enum class Cartridge : uint8_t {
     Ie1En,  // "YEEP"
     Ie1It,  // "YEEI"
     Ie1Es,  // "YEES"
-    // IE2 (private test, NTR_ONLINE_IE2=1, docs/online/IE2-HOOKS.md): the server does not issue
-    // tickets for them yet. Tempête de Feu and Tempête de Glace share one world.
+    // IE2 (private test, NTR_ONLINE_IE2=1, docs/online/IE2-HOOKS.md). Firestorm and Blizzard share one world.
     Ie2FrFire,      // "BEEF"
     Ie2FrBlizzard,  // "BEBF"
+    Ie2EnFire,      // "BEEP"
+    Ie2EnBlizzard,  // "BEBP"
+    Ie2ItFire,      // "BEEI"
+    Ie2ItBlizzard,  // "BEBI"
+    Ie2EsFire,      // "BEES"
+    Ie2EsBlizzard,  // "BEBS"
 };
 
 const char* cartridge_code(Cartridge cartridge) noexcept;

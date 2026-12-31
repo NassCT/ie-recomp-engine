@@ -117,8 +117,6 @@
 #define NTR_WIDE_BAG_ICON_X 0x104u
 #define NTR_WIDE_BAG_PLACE 0x938u
 #define NTR_WIDE_BAG_MAX_X 224
-// The dropped icon's sprite is drawn up to x 254 and hidden from 255 (seen at 16:9 and 21:9).
-#define NTR_WIDE_BAG_RIGHT 30
 // The icon's sprite: menu + NTR_WIDE_BAG_SPRITE (x at + 0xA, shown flag at + 8); Sprite_SetShown
 // (ov000 FieldIcon_Show: r0 the sprite, r1 shown) makes it again from x, y when shown.
 #define NTR_WIDE_BAG_SPRITE 0xFAu

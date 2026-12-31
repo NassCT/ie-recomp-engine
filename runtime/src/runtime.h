@@ -168,6 +168,7 @@ double gpu3d_between_shown();  // how far on the way the picture shown is (1: th
 void gpu_between_pictures(const uint32_t*& top, const uint32_t*& bottom);
 void gpu3d_set_smooth_textures(bool on);  // video.smooth_textures (overridden by NTR_SMOOTH_TEXTURES)
 int gpu3d_scale();
+int gpu3d_scale_wanted();  // the one asked for, whatever fast forward draws
 // The time spent drawing at the 3D resolution (the 3D, the enlarged pictures) since the last
 // take, and whether the 3D was drawn: the automatic 3D resolution (res_auto.h) predicts the
 // cost of other sizes from it.
@@ -197,6 +198,7 @@ struct Gpu3dPolygonView {
     float x[10] = {}, y[10] = {};  // screen position in native pixels (x includes the widescreen margin)
     float w[10] = {};              // clip w (depth)
     float u[10] = {}, v[10] = {};  // texture coordinates in texels
+    float rgb[3] = {};             // colour of its first corner, 0 to 31
     uint32_t attr = 0, teximage = 0, palette = 0;
     bool translucent = false;
     int margin = 0;  // widescreen margin baked into x
@@ -241,6 +243,15 @@ bool gpu3d_pending_polygon(size_t index, Gpu3dPolygonView& out);
 bool gpu3d_clone_pending_polygon(size_t index, const int32_t clip_delta[4], const float* u, const float* v,
                                  int uv_count, uint16_t host_tex, uint32_t teximage,
                                  int alpha = 31);
+// Adds a triangle of the host's own, in clip space (20.12), with a host texture (gpu3d_host_texture_add, for `teximage`);
+// clipped and culled like the game's, over its limit of polygons. False when nothing was added.
+struct Gpu3dHostCorner {
+    int32_t clip[4] = {};
+    float rgb[3] = {};   // 0 to 31
+    float u = 0, v = 0;  // in texels
+};
+bool gpu3d_add_host_triangle(const Gpu3dHostCorner corners[3], uint32_t attr, uint32_t teximage, uint16_t host_tex);
+void gpu3d_begin_host_object();  // the next ones are another object, for the pictures in between
 // Draws polygon `index` itself (not a copy) with a host texture and these texture coordinates
 // (uv_count must be its vertex count): the local player's online avatar. False when refused.
 bool gpu3d_retexture_pending_polygon(size_t index, const float* u, const float* v, int uv_count, uint16_t host_tex);
@@ -369,6 +380,11 @@ void sound_set_native(bool on, bool reverb);
 // For the music mods, which may replace it (music/<name>.wav).
 void sound_stream_opened(const std::string& name, bool loops);
 void sound_vblank();   // passes this frame's samples to the host
+// The weather's own sound, over the game's (weather_sound.h): how much rain and storm there is, 0 to 1, how much
+// wind, 1 with a quiet snow and 1.5 in a blizzard, and a
+// thunder `delay` seconds from now, `closeness` 1 overhead, 0 far away.
+void sound_weather(float rain, float storm, float wind);
+void sound_thunder(float delay, float closeness);
 
 // A music track brought by a mod (mod_music.cpp): music/<name>.wav, played by the sound
 // driver in place of the game's track <name> (docs/modding/MODS.md, "Music").
@@ -534,7 +550,8 @@ void text_hd_window(bool on);
 bool text_hd_window();
 void text_hd_window_font(bool sharp);  // that text in our own font instead of the game's, drawn as lines
 bool text_hd_traces();                 // that text is in the game's font drawn as lines, so its pictures' words are too
-const struct TracedLetter* text_game_letter(char32_t c);  // of the game's large font; null: not known, or our font is asked for
+const struct TracedLetter* text_game_letter(char32_t c, bool always = false);  // of the game's large font; null: not known, or our font is asked for and not `always`
+const struct TracedLetter* text_mod_letter(char32_t c);   // one a mod drew over the game's, our font asked for or not (game_letters_redrawn)
 bool text_window_glyph(const TextGlyph& g, WindowGlyph& out);  // all but its place and colours; false: it stays in the picture
 bool text_window_ink(const TextGlyph& g, int column, int row);
 // A word as wide as the game's (`width`, for its ink) with capitals `cap` tall, in pixels: how much of each pixel its

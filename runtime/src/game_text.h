@@ -2,14 +2,76 @@
 // one-byte letters (NTR_CHARSET_HIGH, game_<game>.h) and the Shift-JIS full-width forms some names use.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "game.h"
+
+namespace ntr {
+
+// What the letters of the game show when a translation drew its own in their place in the game's fonts, as the mod's
+// letters.txt says ("à = ą"): everything written in another font has to know. Filled before the game starts.
+using ShownLetters = std::unordered_map<char32_t, char32_t>;
+inline ShownLetters& shown_letters() {
+    static ShownLetters letters;
+    return letters;
+}
+inline char32_t shown_letter(char32_t c) {
+    const auto at = shown_letters().find(c);
+    return at == shown_letters().end() ? c : at->second;
+}
+
+// The next character of a text in UTF-8, `at` moved past it; 0 at the end or on something else.
+inline char32_t utf8_next(const std::string& text, size_t& at) {
+    if (at >= text.size()) return 0;
+    const uint8_t b = uint8_t(text[at]);
+    const size_t length = b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : (b & 0xF8) == 0xF0 ? 4 : 0;
+    if (!length || at + length > text.size()) return 0;
+    char32_t c = length == 1 ? b : b & (0x7F >> length);
+    for (size_t i = 1; i < length; ++i) {
+        if ((uint8_t(text[at + i]) & 0xC0) != 0x80) return 0;
+        c = c << 6 | (uint8_t(text[at + i]) & 0x3F);
+    }
+    if (c > 0xFFFF) return 0;  // none in the fonts
+    at += length;
+    return c;
+}
+
+inline void utf8_append(std::string& out, char32_t c) {
+    if (c < 0x80) out += char(c);
+    else if (c < 0x800) out += {char(0xC0 | c >> 6), char(0x80 | (c & 0x3F))};
+    else out += {char(0xE0 | c >> 12), char(0x80 | (c >> 6 & 0x3F)), char(0x80 | (c & 0x3F))};
+}
+
+// letters.txt: a letter of the game, "=", the one drawn in its place; a line each. A line with a # and more is a remark.
+// Returns the numbers of the lines it cannot read.
+inline std::vector<int> read_letters(const std::string& text, ShownLetters& out) {
+    std::vector<int> bad;
+    int number = 0;
+    for (size_t from = text.rfind("\xEF\xBB\xBF", 0) == 0 ? 3 : 0; from < text.size();) {
+        const size_t end = std::min(text.find('\n', from), text.size());
+        std::string line;
+        for (size_t i = from; i < end; ++i)
+            if (!std::strchr(" \t\r", text[i])) line += text[i];
+        from = end + 1, ++number;
+        size_t at = 0;
+        const char32_t game = utf8_next(line, at);
+        const bool pair = game > ' ' && at < line.size() && line[at] == '=';
+        const char32_t shown = pair ? utf8_next(line, ++at) : 0;
+        if (shown > ' ' && at == line.size()) out[game] = shown;
+        else if (!line.empty() && line[0] != '#') bad.push_back(number);
+    }
+    return bad;
+}
+
+}  // namespace ntr
 
 #ifdef NTR_CHARSET_HIGH
 namespace ntr {
@@ -23,8 +85,8 @@ inline char32_t added_letter(uint16_t code) {
     return i < 0x80 ? char32_t(0x100 + i) : i - 0x80 < std::size(kAfter) - 1 ? kAfter[i - 0x80] : 0;
 }
 
-// The character at `at`: its length in bytes, 0 at the end or on a character this does not know.
-inline size_t game_char(const uint8_t* at, size_t left, char32_t& out) {
+// The character of the cartridge at `at`: its length in bytes, 0 at the end or on a character this does not know.
+inline size_t cartridge_char(const uint8_t* at, size_t left, char32_t& out) {
     static const char* const kHigh[] = {NTR_CHARSET_HIGH};
     const uint8_t b = at[0];
     if (b >= 0x20 && b < 0x7F) {
@@ -58,6 +120,13 @@ inline size_t game_char(const uint8_t* at, size_t left, char32_t& out) {
     return 2;
 }
 
+// The same as the player reads it (shown_letters).
+inline size_t game_char(const uint8_t* at, size_t left, char32_t& out) {
+    const size_t used = cartridge_char(at, left, out);
+    if (used) out = shown_letter(out);
+    return used;
+}
+
 // A text of at most `size` bytes, up to its 0, in UTF-8; line breaks become spaces, an unknown character is left out.
 inline std::string game_text(const uint8_t* at, size_t size) {
     std::string out;
@@ -68,10 +137,7 @@ inline std::string game_text(const uint8_t* at, size_t size) {
         else if (const size_t n = game_char(at + i, size - i, c)) used = n;
         else if (at[i] >= 0x81 && (at[i] <= 0x9F || at[i] >= 0xE0)) used = 2;
         i += used;
-        if (!c) continue;
-        if (c < 0x80) out += char(c);
-        else if (c < 0x800) out += {char(0xC0 | c >> 6), char(0x80 | (c & 0x3F))};
-        else out += {char(0xE0 | c >> 12), char(0x80 | (c >> 6 & 0x3F)), char(0x80 | (c & 0x3F))};
+        if (c) utf8_append(out, c);
     }
     while (!out.empty() && out.back() == ' ') out.pop_back();
     return out;
@@ -106,6 +172,15 @@ inline std::optional<std::string> game_text_encode(const std::string& utf8) {
         }
         size_t code = 0;
 #ifdef NTR_CHARSET_HIGH
+        size_t place = 0;
+        const char32_t c = utf8_next(letter, place);
+        for (const auto& [game, shown] : shown_letters())
+            if (shown == c && game >= 0x20 && game < 0x7F) code = game;
+        for (size_t k = 0; k < sizeof kHigh / sizeof *kHigh && !code; ++k) {  // the letter drawn over, before the game's own
+            place = 0;
+            const char32_t game = utf8_next(kHigh[k], place);
+            if (game != c && shown_letter(game) == c) code = 0xA1 + k;
+        }
         for (size_t k = 0; k < sizeof kHigh / sizeof *kHigh && !code; ++k) {
             if (letter == kHigh[k]) code = 0xA1 + k;
         }

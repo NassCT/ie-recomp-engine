@@ -44,6 +44,9 @@ std::vector<StationTraveller> station_guest_choices();     // who may come to th
 void station_guest_send(uint16_t uid);                     // this one, 0 for nobody: noted beside the other game's save
 void station_guest_board(std::vector<uint8_t>& image, const std::string& save_path);  // the save was read: he comes in
 uint16_t station_guest_uid();                              // who is here, 0 for nobody
+// Whose traces the game's memory holds: the guest, or (bit 16 set) who was one since the game was opened: a moment with him
+// is not for after he left, where he would stay for good. The high half tells one of his visits from another. 0: nobody.
+uint64_t station_guest_memory();
 std::vector<uint8_t> station_guest_without(const std::vector<uint8_t>& image);        // the same save without him
 std::vector<uint8_t> station_guest_saved(const std::vector<uint8_t>& image);          // the game saved: what goes to the disk
 void station_guest_home();                                 // the train takes him back

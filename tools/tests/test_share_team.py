@@ -81,7 +81,7 @@ class ShareTeam(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<H", multi, 0x7D4 + T.FORMATION)[0], 8)
 
     def test_a_team_without_a_crest_gets_one(self):
-        self.assertEqual(T.make_card(made_up_save("ie2"))[1][0x801], T.FIRST_CREST)
+        self.assertEqual(T.make_card(made_up_save("ie2"))[1][0x801], T.CRESTS[0])
 
     def test_ten_places(self):
         layout, card = T.make_card(made_up_save("ie2"))
@@ -126,6 +126,20 @@ class ShareTeam(unittest.TestCase):
         struct.pack_into("<H", no_starter, 0x814 + 2 * 12, 12)
         for bad in (twice, too_strong, no_starter):
             with self.assertRaisesRegex(T.SaveError, "lineup"):
+                T.unpack(T.pack(layout, bytes(bad)))
+        # No such formation, one of four players, none for the wireless modes; no such crest.
+        for at, value, what in ((T.FORMATION, 0xFFFF, "formation"), (T.FORMATION, 0, "formation"), (T.FORMATION, 28, "formation"),
+                                (T.MULTI_FORMATION, 0xFFFF, "formation"), (T.CREST, 100, "crest"), (T.CREST, 125, "crest")):
+            bad = bytearray(card)
+            struct.pack_into("<H" if what == "formation" else "<B", bad, 0x7D4 + at, value)
+            with self.subTest(at=at, value=value), self.assertRaisesRegex(T.SaveError, what):
+                T.unpack(T.pack(layout, bytes(bad)))
+        # Past the end of the tables: kit, gloves, a player's boots, partner and technique.
+        for at, value in ((0x7D4 + 0x26, T.KITS), (0x7D4 + 0x34, T.ITEMS), (0xD4 + 0x10, T.ITEMS), (0xD4 + T.PARTNERS + 22, T.UIDS),
+                          (0xD4 + 0x38 + 10, T.MOVES)):
+            bad = bytearray(card)
+            struct.pack_into("<H", bad, at, value)
+            with self.subTest(at=at), self.assertRaisesRegex(T.SaveError, "tables"):
                 T.unpack(T.pack(layout, bytes(bad)))
         broken = bytearray(made_up_save("ie1"))
         broken[0x4D4] ^= 1

@@ -29,6 +29,7 @@
 #include "known_dumps.h"  // NTR_DISCORD_APP
 #include "game.h"         // NTR_PRESENCE_SCREENS
 #include "runtime.h"
+#include "game_text.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -284,10 +285,11 @@ std::string guest_text(uint32_t addr, size_t limit) {
     for (char c : guest_string(addr, limit)) {
         const uint8_t b = uint8_t(c);
         if (b >= 0x20 && b < 0x7F) {
-            utf8.push_back(c);
+            utf8_append(utf8, shown_letter(b));
 #ifdef NTR_CHARSET_HIGH
         } else if (b >= 0xA1 && b <= 0xDF) {
-            utf8 += kHigh[b - 0xA1];
+            size_t at = 0;
+            utf8_append(utf8, shown_letter(utf8_next(kHigh[b - 0xA1], at)));
 #endif
         } else {
             return "";

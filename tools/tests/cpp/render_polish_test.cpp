@@ -232,8 +232,10 @@ void test_r14_wide_touch_lifted_beyond_and_reset() {
     wr16(kMenu + NTR_WIDE_BAG_ICON_X, 224);
     wr16(kMenu + NTR_WIDE_BAG_ICON_X + 2, 4);
     wr8(kMenu + NTR_WIDE_BAG_SPRITE + 8, 1);
+    wr16(kMenu + NTR_WIDE_BAG_SPRITE, 0x18);  // the bag's touch area and button
+    wr16(kMenu + NTR_WIDE_BAG_SPRITE + 2, 0x400);
 
-    // Drag bag into right margin -> lands at x = 254.
+    // Drag bag into right margin -> lands at x = 304.
     g_test_touch_down = true;
     g_test_touch_x = 320;
     g_test_touch_y = 20;
@@ -245,17 +247,17 @@ void test_r14_wide_touch_lifted_beyond_and_reset() {
     c.r[10] = kMenu;
     c.r[14] = NTR_WIDE_BAG_DRAG_RET;
     hle_wide_bag_set(c, noop);
-    expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 254, "R-14: bag dragged into right margin stops at 254");
+    expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 304, "R-14: bag dragged into right margin follows the stylus");
 
-    // Lift at the 4:3 border (touch copy drops to 254): lifted_beyond preserves x = 254.
+    // Lift at the 4:3 border (touch copy drops to 254): lifted_beyond preserves x = 304.
     g_test_touch_down = false;
     set_tp(254, 20, 0);
     wr16(kMenuTouchCopy, 254);
     c.r[1] = 224;
     hle_wide_bag_set(c, noop);
-    expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 254, "R-14: lifted_beyond preserves 254 on stylus release");
+    expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 304, "R-14: lifted_beyond preserves 304 on stylus release");
 
-    // Actively drag bag BACK LEFT across every column of the 255..248 zone (previously stuck at 254).
+    // Actively drag bag BACK LEFT across every column of the 255..248 zone (previously stuck).
     g_test_touch_down = true;
     for (int tx : {255, 254, 252, 250, 248, 240}) {
         g_test_touch_x = tx;
@@ -264,7 +266,7 @@ void test_r14_wide_touch_lifted_beyond_and_reset() {
         c.r[1] = 224;
         hle_wide_bag_set(c, noop);
         expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == tx - 16,
-               "R-14: active left drag moves smoothly through 248..255 without sticking at 254");
+               "R-14: active left drag moves smoothly through 248..255 without sticking");
     }
 
     // Re-drag to 254 and prime active wide touch + bag touch state, then simulate savestate load via wide_touch_reset().

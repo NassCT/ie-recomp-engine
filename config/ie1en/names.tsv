@@ -376,6 +376,7 @@ main	0x02035230	Font2_BlitLinear4	port ie1: same function sizes as there, 3 neig
 main	0x02035410	Font2_BlitLinear8	port ie1: same function sizes as there, 3 neighbours on each side
 main	0x02040358	Fonts_Load	port ie1: same function sizes as there, 3 neighbours on each side
 main	0x02091d74	Sprites_Draw	r0: the sprite manager, r1: the pass; draws every sprite shown with 3D polygons (YEEP: found by its callers, ie1 0x02091d74)
+main	0x020912ac	Sprite_DrawPart	r0: the sprite manager, r1: the sprite, r2: its part, r3: the pass; returns 0 without drawing an unturned part out of 256x192 (x from 255, y from 191, or its other side below 0)
 main	0x0209d240	Task_ClearEntries	port ie1: same function sizes as there, 3 neighbours on each side
 main	0x0209d264	Task_Exit	port ie1: same function sizes as there, 3 neighbours on each side
 main	0x0209d2a0	Task_SwitchToScheduler	port ie1: same function sizes as there, 3 neighbours on each side

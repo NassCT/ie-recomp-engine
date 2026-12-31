@@ -145,7 +145,7 @@ void dialogue_game_letter(const DialogueSharp& s, SDL_Renderer* renderer, const 
 
 // Text in the game's own font (text_game_letter), its first letter's bitmap at x, y, in DS pixels `size` times larger.
 // False when a letter is not known. The width goes to `wide`; without a colour nothing is drawn.
-bool dialogue_game_text(const DialogueSharp& s, SDL_Renderer* renderer, const std::string& text, float x, float y, float size, float bold, ImU32 c, float* wide = nullptr) {
+bool dialogue_game_text(const DialogueSharp& s, SDL_Renderer* renderer, const std::string& text, float x, float y, float size, float bold, ImU32 c, float* wide = nullptr, bool always = false) {
     float pen = 0;
     for (const char *at = text.c_str(), *end = at + text.size(); at < end;) {
         unsigned int code = 0;
@@ -154,7 +154,7 @@ bool dialogue_game_text(const DialogueSharp& s, SDL_Renderer* renderer, const st
             pen += 4 * size;
             continue;
         }
-        const TracedLetter* letter = text_game_letter(code);
+        const TracedLetter* letter = text_game_letter(code, always);
         if (!letter) return false;
         if (c) dialogue_game_letter(s, renderer, *letter, x + pen - float(letter->left) * size, y, size, bold, c);
         pen += (float(letter->right - letter->left + 2) + bold) * size;
@@ -233,7 +233,10 @@ void dialogue_words(const DialogueSharp& s, SDL_Renderer* renderer, const Dialog
             size_t end = i;
             float natural = 0;
             char text[5] = {};
-            const auto width = [&](char32_t c) { return ImTextCharToUtf8(text, c), font->CalcTextSizeA(px, FLT_MAX, 0, text).x; };
+            const auto width = [&](char32_t c) {
+                if (const TracedLetter* own = text_mod_letter(c)) return float(own->right - own->left + 2) * s.k;
+                return ImTextCharToUtf8(text, c), font->CalcTextSizeA(px, FLT_MAX, 0, text).x;
+            };
             while (end < row.size() && row[end].c != ' ') natural += width(row[end++].c);
             if (end > i) {
                 const float room = (row[end - 1].x + row[end - 1].w - row[i].x + 0.4f) * s.k;
@@ -242,7 +245,9 @@ void dialogue_words(const DialogueSharp& s, SDL_Renderer* renderer, const Dialog
                 float x = at.x;
                 for (; i < end; i++) {
                     const float w = width(row[i].c);
-                    if (before + int(i) < view.shown) {
+                    if (const TracedLetter* own = before + int(i) < view.shown ? text_mod_letter(row[i].c) : nullptr) {
+                        dialogue_game_letter(s, renderer, *own, (x - s.at.x) / s.k - float(own->left) + 0.5f, view.text_y + row[i].y + 1, 1, 0, dialogue_ink(row[i].rgb));
+                    } else if (before + int(i) < view.shown) {
                         const int from = s.dl->VtxBuffer.Size;
                         s.dl->AddText(font, px, ImVec2(x, at.y), dialogue_ink(row[i].rgb), text);
                         for (int v = from; v < s.dl->VtxBuffer.Size; v++) s.dl->VtxBuffer[v].pos.x = x + (s.dl->VtxBuffer[v].pos.x - x) * fit;
@@ -268,6 +273,12 @@ void dialogue_sharp(Config& config, SDL_Renderer* renderer, const DialogueView& 
     const float narrow = screen.w * g_overlay_scale / (256 * s.k);
     dl->PushClipRect(s.at, ImVec2(s.at.x + 256 * s.k * narrow, s.to(0, 192).y));
     bool words = false, buttons = false;
+    bool mod_name = false;  // a letter of a mod's own in the name: all of it in the game's font
+    for (const char *at = view.name.c_str(), *end = at + view.name.size(); at < end;) {
+        unsigned int code = 0;
+        at += std::max(1, ImTextCharFromUtf8(&code, at, end));
+        mod_name = mod_name || text_mod_letter(code);
+    }
     for (const DialoguePiece::Kind kind : {DialoguePiece::Face, DialoguePiece::Frame, DialoguePiece::Tab, DialoguePiece::Name,
                                            DialoguePiece::Letters, DialoguePiece::Arrow, DialoguePiece::Answers}) {
         if (kind == DialoguePiece::Frame) {
@@ -279,8 +290,8 @@ void dialogue_sharp(Config& config, SDL_Renderer* renderer, const DialogueView& 
             if (kind == DialoguePiece::Letters) {
                 if (!std::exchange(words, true)) dialogue_words(s, renderer, view);
             } else if (kind == DialoguePiece::Name && !view.name.empty() &&
-                       dialogue_game_text(s, renderer, view.name, 0, 0, 0.82f, 0.18f, 0) &&  // every letter known
-                       dialogue_game_text(s, renderer, view.name, p.x0 + 0.4f, p.y0 + 4.6f - 6 * 0.82f, 0.82f, 0.18f, IM_COL32_WHITE)) {
+                       dialogue_game_text(s, renderer, view.name, 0, 0, 0.82f, 0.18f, 0, nullptr, mod_name) &&  // every letter known
+                       dialogue_game_text(s, renderer, view.name, p.x0 + 0.4f, p.y0 + 4.6f - 6 * 0.82f, 0.82f, 0.18f, IM_COL32_WHITE, nullptr, mod_name)) {
                 continue;
             } else if (kind == DialoguePiece::Name && !view.name.empty()) {
                 kit_text(dl, g_fonts.bold, 7.6f * s.k / g_u, s.to(p.x0, 0).x, s.to(0, p.y0 + 4.6f).y, IM_COL32_WHITE, view.name.c_str(), 48 * s.k);

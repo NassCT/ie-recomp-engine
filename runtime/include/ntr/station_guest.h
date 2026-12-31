@@ -1,5 +1,5 @@
 // The guest of the station (docs/features/STATION.md): one player of the other game, in the team until the train goes
-// back. Off unless [game] station_guest = true (or NTR_STATION_GUEST=1).
+// back. Off unless NTR_STATION_GUEST=1.
 //
 // He is only ever in the save the game has in memory. The pure part, here: he is put in the 64 KiB image when it is read
 // (join) and taken out of each image the game writes before it goes to the disk (leave). No file of the player's ever holds him.
@@ -33,7 +33,9 @@ struct Guest {
     std::string from;        // the other game's file stem
     uint32_t without = 0;    // the checksum of the save he goes to, as it was last written, without him
     Bytes with;              // the same save as the game had it, with him; empty before his first save
+    uint32_t since = 0;      // how long the game had been played (play_frames) when he came
 };
+uint32_t play_frames(const Bytes& image);
 std::string guest_write(const Guest& guest);
 bool guest_read(const std::string& text, Guest& guest);
 // Whether a guest's file is of this save: the one it was written with, or the same game later on.
@@ -52,9 +54,9 @@ bool guest_leave(Bytes& image, const Bytes& before, uint16_t uid, const PlayerTa
 // Whether the guest (or his other form) still appears anywhere in the save image (players, away slots, team lists,
 // captain, faces, walkers, summary faces, or recent-players list).
 bool guest_present(const Bytes& image, uint16_t uid, const PlayerTables& tables);
-// Removes the guest (or his other form) from the recent-players history list if present and updates checksums.
-// Returns true if the image was modified.
-bool guest_clean_recent(Bytes& image, uint16_t uid, const PlayerTables& tables);
+// The player took him out of the club himself: what the game leaves of him goes too (his plain boots in the bag, his
+// other form, the album, the last players shown). `before`: the save without him, `since`: Guest::since. False: not a save one can read.
+bool guest_excluded(Bytes& image, const Bytes& before, uint32_t since, uint16_t uid, const PlayerTables& tables);
 int unit_of(const PlayerTables& tables, uint16_t uid);
 
 }  // namespace ntr::station

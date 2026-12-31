@@ -2,8 +2,10 @@
 #include <ntr/game_font.h>
 
 #include <algorithm>
+#include <iterator>
 #include <vector>
 
+#include "game_files.h"
 #include "game_text.h"
 #include "native_game.h"
 
@@ -73,7 +75,32 @@ GameFont read(const std::vector<uint8_t>& file) {
     return out;
 }
 
+std::unordered_set<char32_t> redrawn(const std::string& font) {
+    std::unordered_set<char32_t> out;
+    const NitroFile* const file = game_file_find("/data_iz/font/" + font + ".NFTR");
+    if (!file || game_file_origin(file->id).empty()) return out;
+    const GameFont game = read(game_file_original(*file)), now = read(game_file_read(file->id));
+    int plain = 0, plain_changed = 0;
+    for (const auto& [c, letter] : now.letters) {
+        const auto before = game.letters.find(c);
+        if (before == game.letters.end()) continue;
+        const bool changed = !std::equal(std::begin(letter.rows), std::end(letter.rows), before->second.rows);
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) plain++, plain_changed += changed;
+        if (changed) out.insert(c);
+    }
+    if (plain_changed * 2 > plain) out.clear();
+    for (const auto& [letter, shown] : shown_letters()) out.erase(shown);
+    return out;
+}
+
 }  // namespace
+
+const std::unordered_set<char32_t>& game_letters_redrawn(const std::string& font) {
+    static std::unordered_map<std::string, std::unordered_set<char32_t>> known;
+    const auto [at, added] = known.try_emplace(font);
+    if (added) at->second = redrawn(font);
+    return at->second;
+}
 
 const GameFont* game_font(GameFace face) {
     static const char* const kPaths[3] = {"/data_iz/font/FONT12.NFTR", "/data_iz/font/FONT12T.NFTR", "/data_iz/font/FONT8.NFTR"};
@@ -87,6 +114,10 @@ const GameFont* game_font(GameFace face) {
 #else
 
 const GameFont* game_font(GameFace) { return nullptr; }
+const std::unordered_set<char32_t>& game_letters_redrawn(const std::string&) {
+    static const std::unordered_set<char32_t> none;
+    return none;
+}
 
 #endif
 

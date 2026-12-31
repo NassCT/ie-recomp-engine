@@ -44,30 +44,45 @@ took the train back, 75 asks to be started again, any other code ends both. The 
 
 ## The guest
 
-A second option, off by default: `[game] station_guest = true` with the train on (or `NTR_STATION_GUEST=1`). Before the
-train leaves, a card asks who comes along: one player of this game, or nobody.
+Behind a test switch: `NTR_STATION_GUEST=1`, with the train on. Before the train leaves, a card asks who comes along: one
+player of this game, or nobody.
 
 - He plays at the level of the other team, with the techniques he learns by levelling up. Players of the other game's
   story, and those it already has, are not offered. In the other team he sits on the bench when a place is free, else in
   the reserve.
 - **The save on disk never holds him.** He is put in its image when it is read and taken out of every image before it
-  is written; whoever he stood in for comes back. He is kept beside it, in `<save>.sav.guest`. The first time, the save is
-  copied to `<save>.sav.before-guest`.
+  is written. He is kept beside it, in `<save>.sav.guest`. The first time, the save is copied to `<save>.sav.before-guest`.
 - He goes home when the player takes the train back. His progress there is lost.
 - A player with two forms (Shawn Froste) needs the record of his other form too (`guest_players` in the save), or the
   game shows him at level 0.
 
-Seen in the game (French IE1 and Firestorm, Linux): Shawn in IE1's eleven, a match and his Dribble rafale; the return,
-after which nothing of him is left in the save; Jim Wraith taken to IE2, up to the arrival. 20 pairs of saves: in, then
-out, gives the same bytes.
+What going away takes care of (`guest_leave`, and `guest_excluded` when the player takes him out of the club himself):
 
-Still to do before it is offered to players: a review by someone who did not write it, its own automatic test, a match in
-IE2 with a guest, quick saves with a guest, Windows, Blizzard and the other languages.
+- What he wears goes back to the bag, and one pair of plain boots (item 151, his own) leaves it if he wears others.
+  Only one: the game adds a pair each time a boots list is opened on other boots, for any player, and never takes one back.
+  A bag with 99 of them is left alone, it may not have taken his.
+- Who had his place in the eleven, or walked with the hero before him, has it back, also after several exchanges. Whom the
+  player has sent to the reserve stays there.
+- The other lists: `lineup_other`, and IE2's "multi 1" to "multi 3" (16 uids each, from the team + 0x90, 0xB0 and 0xD0;
+  0xB0 is deduced from the two others). After the four of the "Défi" (+ 0x80) come their places, which are no uids.
+- After an exclusion the game's memory still has his other form and the boots: every save is cleaned until it is closed.
+- Quick saves are not shared between with him, after he left, and without him (`station_guest_memory`): the slot says it is
+  empty. The rewind is cleared when he leaves the club.
+- If he cannot be taken out, nothing is written, and the player is told that the last good save is kept.
+
+Seen in the game (French IE1 and Firestorm, Linux): Shawn in IE1's eleven, a match and his Dribble rafale; the return;
+an exclusion, then saves, the rewind and quick saves; boots and a bracelet lent and given back; a save refused on purpose.
+Jim Wraith in IE2's eleven and "Défi", with the ball in a match.
+
+Known and rare: the same player joining by himself between the exclusion and the next save is taken for the guest; quick
+saves made after he left say they are empty at the next launch.
+
+Still to do before it is offered to players: Windows, Blizzard, the other languages, a guest's technique in IE2.
 
 ## Limits
 
-- European IE1 (four languages) and French IE2 (both versions). The other IE2 cartridges have no known addresses for
-  the direct start. Not online, not on Android.
+- European IE1 (four languages) and French IE2 (both versions). The other IE2 cartridges have the
+  addresses of the direct start, but the train was never tried there and stays off (`station.cpp`). Not online, not on Android.
 - With both versions of IE2 beside IE1, the one with the latest save is taken (or the one the player came from).
 - Checked in the game with French IE1 and Firestorm only: both ways, there and back, 22 saves of all chapters; once
   there and back with the Windows games under Wine, not on a real Windows PC.

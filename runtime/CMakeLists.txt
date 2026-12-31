@@ -142,6 +142,8 @@ add_library(ntr-runtime STATIC
     src/control_words.cpp
     src/dialogue_view.cpp
     src/field_map.cpp
+    src/field_figures.cpp
+    src/figure3d.cpp
     src/field_menu.cpp
     src/game_font.cpp
     src/game_settings.cpp
@@ -169,6 +171,8 @@ add_library(ntr-runtime STATIC
     src/station.cpp
     src/station_guest.cpp
     src/station_script.cpp
+    src/tournament.cpp
+    src/tournament_draw.cpp
     src/ie1_sprite_sheet.cpp
     src/online_bridge.cpp
     src/pool.cpp

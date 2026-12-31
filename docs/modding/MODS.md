@@ -60,6 +60,7 @@ share it as patches (**Patches** below, `tools/mod.py patch`).
 | Some rows, texts or entries of a file, new ones included, beside the other mods' changes | `data.json`: see **`data.json`** below |
 | A new special technique with its own scene (IE2) | `tools/technique.py`: see [`TECHNIQUES.md`](TECHNIQUES.md) |
 | A new map, from a model made in Blender (IE2) | `tools/map.py`: see [`MAPS.md`](MAPS.md) |
+| A building of a place taken away or added, a shop with its seller | `tools/place.py`: see [`PLACES.md`](PLACES.md) |
 | Overlay data (text and tables kept inside the code, like the menus) | `overlays/ovNNN.bin`, the overlay as it sits in RAM (decompressed) |
 | The main program's data: the text of the main menu, the status screen, many messages | `arm9.bin.bps`, only as a patch: see **Main program** below |
 | The 3D textures, at a higher resolution | `hd/textures/<name>.png`: see **HD textures** below |
@@ -89,6 +90,7 @@ mods/
     data.json                            changes row by row, that add up with the other mods'
     data/                                the files data.json names
     arm9.bin.bps                         patch over the decompressed main program (data only)
+    letters.txt                          the letters its fonts draw in the place of the game's
     hd/
       fonts.json                         HD text: the TrueType fonts the mod offers
       MyFont.ttf                         the font (under a free licence)
@@ -173,6 +175,20 @@ original, never over another mod's file (the last mod in the list that replaces 
 
 The patches are applied when the game opens, in the background, like the compressed files of a `.zip`: hundreds
 of patched files cost about 0.1 s more at start.
+
+**Letters drawn over the game's.** A translation often draws its letters in the place of some the game has: `ą` where the
+fonts have `à`. The game's own letters then look right, but text written in another font (« Game font: Barlow », our
+screens, Discord) still says `à`. `letters.txt`, next to `mod.ini` and in UTF-8, tells what each one shows, a line each:
+
+```
+# the game's letter = the letter drawn in its place
+à = ą
+è = ę
+ê = ć
+```
+
+Without the file, a letter whose drawing changed keeps the mod's own drawing with « Barlow », smoothed, in the middle of the
+other text. A font drawn again from A to Z is taken for the same letters in another style.
 
 **Mod options.** A `settings.json` next to `mod.ini` lists what the player can choose in the mod. The options show
 in the game's pause menu (the Esc key), Settings → **Mods**: the list of the mods that have options and, when one is

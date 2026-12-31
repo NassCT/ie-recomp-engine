@@ -153,7 +153,6 @@
 #define NTR_WIDE_BAG_ICON_X 0x104u
 #define NTR_WIDE_BAG_PLACE 0x938u
 #define NTR_WIDE_BAG_MAX_X 224
-#define NTR_WIDE_BAG_RIGHT 30
 // The icon's sprite: menu + NTR_WIDE_BAG_SPRITE (x at + 0xA, shown flag at + 8); Sprite_SetShown
 // (ov000 0x02100898: r0 the sprite, r1 shown) rebuilds it from x, y when shown.
 #define NTR_WIDE_BAG_SPRITE 0xFAu

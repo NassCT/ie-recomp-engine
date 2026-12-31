@@ -682,6 +682,14 @@ Environment variables:
     the rivals' decisions (off by default), `NTR_MATCH_SHOTS` and `NTR_MATCH_PASSES` tune them, `NTR_MATCH_LOG=1` logs each one;
   - `NTR_POKE=first-last:address=byte;...` (hex address and byte) writes that byte every frame of the range, to test a
     hypothesis without recompiling;
+  - `NTR_NATIVE_VIDEO=1` plays the Mobiclip videos of IE1 and IE2 with the decoder translated ahead of time (a whole
+    code blob in one function, `recompiler/src/translate.cpp`) instead of the interpreter (`interp.cpp`), about ten times
+    faster for the same pictures. Off by default. `[blob] no translation at <address>` in the log: a jump the translator
+    did not foresee, that went on in the interpreter (none in the videos of the French cartridges). What reads the
+    registers from outside while it runs (`lr` of a memory watch, a crash report) sees them as of its last wait: leave it off for that;
+  - `NTR_NATIVE_2D=1` leaves the 2D that did not change since the last frame as it is instead of drawing it again
+    (`runtime/src/kept_2d.h`, [`PERFORMANCE.md`](../graphics/PERFORMANCE.md)). Off by default, and with `NTR_WATCH`. `=2`
+    draws all and compares: `[2d] kept ...: not what is drawn` in the log is a bug;
   - `NTR_PROFILE=start-end` (only in the `--trace` build) counts the functions called in those frames.
   - `NTR_TRACE_AT=address` (hex, only in the `--trace` build) prints, the first time that guest function is entered,
     the 256 functions entered before it, the registers and the top of the stack; with `NTR_TRACE_FROM=frame`, the first

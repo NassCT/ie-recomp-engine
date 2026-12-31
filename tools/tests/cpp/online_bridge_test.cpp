@@ -491,8 +491,14 @@ void test_protocol_codec_all_variants() {
            "proto: cartridge BEEF (IE2 private test)");
     expect(parse_cartridge("BEBF", cart) && cart == Cartridge::Ie2FrBlizzard && std::string(cartridge_language(cart)) == "fr",
            "proto: cartridge BEBF (IE2 private test)");
-    expect(!parse_cartridge("YEEJ", cart) && !parse_cartridge("BEEP", cart) && !parse_cartridge("ie2fr", cart),
-           "proto: reject YEEJ, BEEP, build IDs");
+    const std::pair<const char*, const char*> others[] = {{"BEEP", "en"}, {"BEBP", "en"}, {"BEEI", "it"},
+                                                          {"BEBI", "it"}, {"BEES", "es"}, {"BEBS", "es"}};
+    for (const auto& [code, language] : others) {
+        expect(parse_cartridge(code, cart) && std::string(cartridge_code(cart)) == code &&
+                   std::string(cartridge_language(cart)) == language, "proto: IE2 in another language");
+    }
+    expect(!parse_cartridge("YEEJ", cart) && !parse_cartridge("BEEJ", cart) && !parse_cartridge("ie2fr", cart),
+           "proto: reject YEEJ, BEEJ, build IDs");
 
     expect(valid_position(12, 10.5f, 0.0f, -42.25f), "proto: valid position");
     expect(!valid_position(kMaxMapId + 1, 0, 0, 0), "proto: reject map_id > MAX_MAP_ID");

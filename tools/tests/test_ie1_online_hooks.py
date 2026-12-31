@@ -589,10 +589,13 @@ class Ie1OnlineHooksTest(unittest.TestCase):
             return m.group(1)
 
         # The hook is installed only by the online start, after its own checks.
-        # The station's train (docs/features/STATION.md) has its own, in Solo: never in an online session.
+        # The station's train (docs/features/STATION.md) has the other, in Solo: never in an online session.
         self.assertEqual(host_src.count("set_task_frame_hook("), 2)
-        ride = body(host_src, "void start_ride()")
-        self.assertLess(ride.index("if (!station_on() && !station_arrives()) return;"), ride.index("set_task_frame_hook(ride_guest_hook);"))
+        # The offline tournament (NTR_TOURNAMENT) shares it, with the same rule.
+        solo = body(host_src, "void start_tournament()")
+        self.assertIn("if (tournament_ready() || station_on() || station_arrives()) set_task_frame_hook(solo_guest_hook);", solo)
+        tournament_src = (ROOT / "runtime" / "src" / "tournament.cpp").read_text(encoding="utf-8")
+        self.assertRegex(tournament_src, r"g\.ready = [^;]*!host_online_session\(\)")
         station = body((ROOT / "runtime" / "src" / "station.cpp").read_text(encoding="utf-8"), "void station_install_hooks()")
         self.assertLess(station.index("host_online_session()"), station.index("g.on = true;"))
         param = body(host_src, "uint32_t host_boot_reset_parameter()")

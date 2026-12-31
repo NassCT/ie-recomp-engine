@@ -42,6 +42,7 @@
 #include "match_brain.h"
 #include "pxi.h"
 #include "runtime.h"
+#include "tournament.h"
 
 namespace ntr {
 
@@ -669,7 +670,7 @@ std::vector<uint64_t> rewind_tags() {
 uint64_t rewind_newest_tag() { return g_rw.newest_tag; }
 
 bool goal_replay_request_begin(uint64_t start_tag, int checkpoint_every) {
-    if (g_goal.active || g_rw.newest.empty() || g_request == Request::Save || g_request == Request::Load) return false;
+    if (g_goal.active || g_rw.newest.empty() || g_request == Request::Save || g_request == Request::Load || g_request == Request::MomentKeep || g_request == Request::MomentLoad) return false;
     g_goal.start_tag = start_tag;
     g_goal.every = std::max(1, checkpoint_every);
     post_request(Request::GoalReplayBegin);  // replaces a pending rewind capture
@@ -703,11 +704,13 @@ void rewind_log() {
 }
 
 void savestate_request_save(int slot) {
+    if (tournament_away()) return;  // a match that is not in the player's game
     g_request_slot = slot;
     post_request(Request::Save);
 }
 
 void savestate_request_load(int slot) {
+    if (tournament_away()) return;
     g_request_slot = slot;
     post_request(Request::Load);
 }
@@ -838,14 +841,14 @@ void moment_load() {
 }  // namespace
 
 bool moment_request_keep(std::function<void(std::vector<uint8_t>&&)> kept) {
-    if (g_request != Request::None) return false;
+    if (g_request != Request::None || g_goal.active) return false;
     g_moment_kept = std::move(kept);
     post_request(Request::MomentKeep);
     return true;
 }
 
 bool moment_request_load(std::vector<uint8_t> moment, std::function<void(bool)> done) {
-    if (g_request != Request::None) return false;
+    if (g_request != Request::None || g_goal.active) return false;  // the end of a goal's replay would take its place
     g_moment = std::move(moment);
     g_moment_done = std::move(done);
     post_request(Request::MomentLoad);

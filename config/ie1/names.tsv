@@ -604,6 +604,7 @@ ov000	0x020ff9a4	FieldMenu_CloseList	closes the last list opened
 ov000	0x02110670	ListWindow_Choose	r0: the window of a list, r1: the line to choose
 ov000	0x02100898	FieldIcon_Show	r0: an icon of the field (the bag...), r1: shown or not
 main	0x02091d74	Sprites_Draw	r0: the sprite manager, r1: the pass; draws every sprite shown with 3D polygons
+main	0x020912ac	Sprite_DrawPart	r0: the sprite manager, r1: the sprite, r2: its part, r3: the pass; returns 0 without drawing an unturned part out of 256x192 (x from 255, y from 191, or its other side below 0)
 ov001	0x02100088	MatchPlay_SetState	same code as ie2fr 0x0210060c (docs/online/VERSUS.md)
 ov001	0x02100600	MatchPlay_FilmOver	same code as ie2fr 0x02100b84 but its « already done » test (docs/online/VERSUS.md): back to the state kept before a goal's film
 ov001	0x02113d90	MatchPlay_GuestReceive	same code as ie2fr 0x021143f8 (docs/online/VERSUS.md): the guest follows the host's orders

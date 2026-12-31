@@ -11,6 +11,7 @@
 #include "native_game.h"
 #include "runtime.h"
 #include "sky_look.h"
+#include "sky_places.h"
 
 namespace ntr {
 
@@ -24,6 +25,17 @@ bool place_is_outside() {
     return rd8(NTR_PLACE_MAP) == 'm' && rd8(NTR_PLACE_MAP + 4) == 'b';
 #else
     return false;
+#endif
+}
+
+// What the game itself shows there.
+OwnSky own_sky() {
+#if defined(NTR_PLACE_MAP) && defined(NTR_EUROPEAN)
+    char place[8] = {};
+    for (uint32_t k = 0; k < 7; k++) place[k] = char(rd8(NTR_PLACE_MAP + k));
+    return own_sky_of(place, !native::kIe1, native::kIe1 ? 0 : rd32(native::per_game(0, 0x020DBED0u)));
+#else
+    return {};
 #endif
 }
 
@@ -78,6 +90,25 @@ ground::Moment moment() {
 }
 #endif
 
+// What is heard of the weather that is shown: nothing without a picture of it (at the DS's size), nor in a film.
+// `own_snow`: how hard the game's own snow falls there, which has no sound in the game.
+void hear(const sky::Look& look, float own_snow = 0) {
+    bool heard = gpu3d_scale_wanted() > 1;
+#ifdef NTR_PRESENCE_MOVIE_AREA
+    if (overlay_at(NTR_PRESENCE_MOVIE_AREA) == NTR_PRESENCE_MOVIE_OVERLAY) heard = false;
+#endif
+    if (!heard) return sound_weather(0, 0, 0);
+    sound_weather(look.rain, look.storm, std::max({look.snow * (1 + look.blizzard * 0.5f), look.leaves * 0.6f, own_snow * 1.5f}));
+    // The thunder comes after its lightning, later and lower from further away. A weak storm, or one lightning in three, has none.
+    static bool lit = false;
+    const float time = gpu3d_sky_time(), since = look.storm > 0.5f ? sky::since_lightning(time) : -1;
+    const bool was = std::exchange(lit, since >= 0 && since < 60);
+    if (!lit || was) return;
+    const uint32_t which = uint32_t(time / 420);
+    const float away = sky::chance(which + 7201u) * 1.5f;
+    if (away < 1) sound_thunder(0.25f + away * 2.2f, 1 - away);
+}
+
 }  // namespace
 
 void sky_set(const SkyChoice& choice) { g_choice = choice; }
@@ -97,16 +128,19 @@ void sky_frame(bool replay) {
     const uint32_t before = std::exchange(last_place, 0);
     const int screen = overlay_at(NTR_PRESENCE_AREA);  // 0: the towns, 1: a match (NTR_PRESENCE_SCREENS)
     const bool match = screen == 1;
-    if (!match && !(screen == 0 && place_is_outside())) return gpu3d_set_sky({}, false, 0);
+    if (!match && !(screen == 0 && place_is_outside())) return hear({}), gpu3d_set_sky({}, false, 0);
     last_place = match ? 1 : place_number();
     if (last_place != before) last = {};
-    if (!g_choice.on() && !last.any()) return gpu3d_set_sky({}, false, 0);
-    static const char* const at = std::getenv("NTR_SKY_AT");  // seconds since 1970, for tests
-    const std::time_t now = at ? std::time_t(std::atoll(at)) : std::time(nullptr);
+    if (!g_choice.on() && !last.any()) return hear({}), gpu3d_set_sky({}, false, 0);
+    static const char* const at = std::getenv("NTR_SKY_AT");  // seconds since 1970, for tests: goes on with the frames
+    static uint32_t tested = 0;
+    const std::time_t now = at ? std::time_t(std::atoll(at) + tested++ / 60) : std::time(nullptr);
     int minutes = 0, month = 1;
     if (const std::tm* local = std::localtime(&now)) minutes = local->tm_hour * 60 + local->tm_min, month = local->tm_mon + 1;
     if (g_choice.hour == SkyChoice::Hour::Cycle) minutes = int(now % 1440);
     sky::Look look = sky_look_at(g_choice, minutes, month, int64_t(now));
+    if (!match) look = fit_look(look, own_sky(), g_choice.weather == SkyChoice::Weather::Changing);
+    if (match) look.fog *= 1 - look.blizzard * 0.55f;  // the techniques and the ball are to be seen
     // Another hour, light or weather, in the same place: it comes little by little.
     if (last_place == before) ease_look(look, last);
     last = look;
@@ -123,6 +157,7 @@ void sky_frame(bool replay) {
     }
 #endif
     gpu3d_set_sky(look, match, last_place, ready);
+    hear(look, !match && g_choice.weather != SkyChoice::Weather::Game ? own_sky().snow : 0);
 #endif
 }
 

@@ -40,11 +40,13 @@
 #include <unordered_map>
 
 #include <ntr/nitro.h>
+#include <ntr/game_font.h>
 #include <ntr/package.h>
 
 #include "game.h"
 #include "game_files.h"
 #include "game_text.h"
+#include "kept_2d.h"
 #include "runtime.h"
 #include "traced_letter.h"
 #include "../ui/fonts_embedded.h"
@@ -90,7 +92,7 @@ uint32_t make_tag(uint32_t id, int row, int column) { return id << 16 | uint32_t
 
 // Position of a guest address in the tag space, or -1 outside main RAM and VRAM.
 int64_t tag_index(uint32_t addr) {
-    const uint8_t* host = g_write_pages[addr >> 12];
+    const uint8_t* host = g_read_pages[addr >> 12];  // the one of the writes can be missing (kept_2d.h)
     if (!host) return -1;
     return text_space_of(host + (addr & 0xFFF));
 }
@@ -104,12 +106,18 @@ uint32_t* tag_page(uint32_t index, bool create) {
     return slot.get();
 }
 
+// The letters changed there: what the 2D keeps of that memory is not right any more.
+void tags_changed(int64_t index, uint32_t bytes) {
+    if (index >= kMainRamSize) kept2d::changes.written(uint32_t(index - kMainRamSize), bytes);
+}
+
 uint32_t* tag_slot(uint32_t* page, int64_t index) { return page + (index % kPageBytes) * 2; }
 
 void set_tag(uint32_t addr, int nibble, uint32_t tag) {
     const int64_t index = tag_index(addr);
     if (index < 0) return;
     tag_slot(tag_page(uint32_t(index), true), index)[nibble] = tag;
+    tags_changed(index, 1);
 }
 
 // Which game font a font object is, by its entry in the game's font table (NTR_FONT_TABLE).
@@ -267,6 +275,7 @@ struct HdGlyph {
 // A letter of the game's font as smooth strokes, and what the window's text needs of it.
 struct StrokeGlyph : HdGlyph {
     char32_t c = 0;       // 0: not known, or a picture
+    bool redrawn = false;  // a mod's own letter, not known: as lines even beside our font
     bool bold = false;    // of a font of thick strokes
     bool plain = false;   // strokes too thick: the game's own pixels
     uint8_t left = 1, right = 0, top = 0, bottom = 0, cap = 0, base = 0;
@@ -592,13 +601,14 @@ TracedLetter trace_glyph(const TextGlyph& g) {
 
 std::unique_ptr<StrokeGlyph> stroke_letter(const TextGlyph& g, char32_t c, const FontMap& map) {
     auto out = std::make_unique<StrokeGlyph>();
+    out->redrawn = c && game_letters_redrawn(kFontNames[int(g.font)]).count(c);
     if (HdGlyph* strokes = own_strokes(g)) {
         static_cast<HdGlyph&>(*out) = std::move(*strokes);
         delete strokes;
     } else {
         out->plain = true;
     }
-    if (c && map.cap && g.cell_w <= WindowGlyph::kCell && g.cell_h <= WindowGlyph::kCell && window_font(map.bold) &&
+    if (c && !out->redrawn && map.cap && g.cell_w <= WindowGlyph::kCell && g.cell_h <= WindowGlyph::kCell && window_font(map.bold) &&
         (c == ' ' || stbtt_FindGlyphIndex(window_font(map.bold), int(c)))) {
         const InkBox ink = measure_ink(g);
         out->c = c, out->cap = map.cap, out->base = map.base, out->bold = map.bold;
@@ -608,7 +618,9 @@ std::unique_ptr<StrokeGlyph> stroke_letter(const TextGlyph& g, char32_t c, const
                 if (bitmap_value(g.bitmap, g.cell_w, g.bpp, x, y) == 1) out->ink[y] |= uint16_t(1u << x);
     }
     if (!out->plain) {
-        const TextGlyph large = g.cell_h < kLargeCell ? large_glyph(c) : TextGlyph{};
+        // Its own shape when the mod drew it in the small font alone.
+        const bool alone = out->redrawn && !game_letters_redrawn("FONT12").count(c);
+        const TextGlyph large = g.cell_h < kLargeCell && !alone ? large_glyph(c) : TextGlyph{};
         out->traced = trace_glyph(large.bitmap ? large : g);
         if (large.bitmap) {
             const InkBox ink = measure_ink(g);
@@ -1108,6 +1120,7 @@ void text_tags_copy(uint32_t dst, uint32_t src, uint32_t size) {
                 } else {
                     std::memset(out, 0, bytes);
                 }
+                tags_changed(to, chunk);
             }
         }
         dst += chunk;
@@ -1122,7 +1135,10 @@ void text_tags_clear(uint32_t dst, uint32_t size) {
         const uint32_t chunk = std::min(size, kPageBytes - (dst & 0xFFF));
         const int64_t to = tag_index(dst);
         uint32_t* page = to >= 0 ? tag_page(uint32_t(to), false) : nullptr;
-        if (page) std::memset(tag_slot(page, to), 0, chunk * 2 * sizeof(uint32_t));
+        if (page) {
+            std::memset(tag_slot(page, to), 0, chunk * 2 * sizeof(uint32_t));
+            tags_changed(to, chunk);
+        }
         dst += chunk;
         size -= chunk;
     }
@@ -1209,9 +1225,11 @@ void text_hd_window_font(bool sharp) {
 
 bool text_hd_traces() { return g_window.load(std::memory_order_relaxed) && !g_window_sharp.load(std::memory_order_relaxed); }
 
-const TracedLetter* text_game_letter(char32_t c) {
+namespace {
+
+const TracedLetter* large_letter(char32_t c) {
     static std::unordered_map<char32_t, TracedLetter> letters;
-    if (g_window_sharp.load(std::memory_order_relaxed) || !g_large_font) return nullptr;
+    if (!g_large_font) return nullptr;
     const auto [known, added] = letters.try_emplace(c);
     if (added) {
         const TextGlyph g = large_glyph(c);
@@ -1220,6 +1238,12 @@ const TracedLetter* text_game_letter(char32_t c) {
     return known->second.lines.empty() ? nullptr : &known->second;
 }
 
+}  // namespace
+
+const TracedLetter* text_game_letter(char32_t c, bool always) { return g_window_sharp.load(std::memory_order_relaxed) && !always ? nullptr : large_letter(c); }
+
+const TracedLetter* text_mod_letter(char32_t c) { return game_letters_redrawn("FONT12").count(c) ? large_letter(c) : nullptr; }
+
 bool text_hd_window() { return g_window.load(std::memory_order_relaxed) && on(); }
 
 const StrokeGlyph* window_letter(const TextGlyph& g) {
@@ -1227,7 +1251,7 @@ const StrokeGlyph* window_letter(const TextGlyph& g) {
     if (slot <= 0 || slot >= kFontSlots || !text_hd_window()) return nullptr;
     const HdFont* font = g_font_for[slot].load(std::memory_order_acquire);
     const auto* letter = font && font->own_shape ? static_cast<const StrokeGlyph*>(g.strokes) : nullptr;
-    const bool drawn = letter && (g_window_sharp.load(std::memory_order_relaxed) ? letter->c != 0 : !letter->traced.lines.empty());
+    const bool drawn = letter && (g_window_sharp.load(std::memory_order_relaxed) ? letter->c != 0 || (letter->redrawn && !letter->traced.lines.empty()) : !letter->traced.lines.empty());
     return drawn && letter->bottom < WindowGlyph::kCell && letter->right < WindowGlyph::kCell ? letter : nullptr;
 }
 
@@ -1237,7 +1261,7 @@ bool text_window_glyph(const TextGlyph& g, WindowGlyph& out) {
     out.c = letter->c;
     out.left = letter->left, out.right = letter->right, out.top = letter->top, out.bottom = letter->bottom;
     out.columns = g.columns, out.cap = letter->cap, out.base = letter->base;
-    out.traced = g_window_sharp.load(std::memory_order_relaxed) ? nullptr : &letter->traced;
+    out.traced = g_window_sharp.load(std::memory_order_relaxed) && letter->c ? nullptr : &letter->traced;
     out.edged = g.bpp == 2, out.bold = letter->bold;
     return true;
 }

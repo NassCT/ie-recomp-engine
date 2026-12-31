@@ -1278,6 +1278,7 @@ Match with the buttons	Match mit den Tasten
 New: our player is picked and stops by himself, a white arrow shows who gets the pass, and L stops the match to draw the runs. Before: the older way.	Neu: Unser Spieler wird automatisch gewählt und hält von selbst an, ein weißer Pfeil zeigt den Passempfänger, und L hält das Match an, um Laufwege zu zeichnen. Vorher: die alte Art.
 New (trial)	Neu (Test)
 Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	Dein Spielstand konnte nicht geschrieben werden: Der Datenträger ist vielleicht voll. Schaffe Platz und lass das Spiel offen, es versucht es von selbst erneut.
+Your game was not saved: your guest could not be taken out of it. Your last good save is kept.	Dein Spiel wurde nicht gespeichert: Dein Gast konnte nicht daraus entfernt werden. Dein letzter guter Spielstand bleibt erhalten.
 Your save is written now.	Dein Spielstand ist jetzt geschrieben.
 Close the game? Your last save could not be written: it will be lost.	Spiel schließen? Dein letzter Spielstand konnte nicht geschrieben werden: Er geht verloren.
 Go back to the title screen? Your last save could not be written: it will be lost.	Zum Titelbildschirm zurück? Dein letzter Spielstand konnte nicht geschrieben werden: Er geht verloren.
@@ -1343,7 +1344,7 @@ APPEARANCE	AUSSEHEN
 QUALITY	QUALITÄT
 SMOOTHNESS	FLÜSSIGKEIT
 WINDOW	FENSTER
-Off: the game is in a window. F11 switches during the game.	Aus: Das Spiel läuft in einem Fenster. F11 schaltet während des Spiels um.
+Play in a window or on the whole screen. F11 switches during the game.	Spiele im Fenster oder auf dem ganzen Bildschirm. F11 schaltet während des Spiels um.
 Main volume	Gesamtlautstärke
 Sound effects	Soundeffekte
 Audio output	Audioausgabe
@@ -1388,3 +1389,14 @@ Left-handed controls	Steuerung für Linkshänder
 Moves movement controls to the right and action buttons to the left. Screens and stylus stay unchanged.	Verschiebt die Bewegungssteuerung nach rechts und die Aktionstasten nach links. Bildschirme und Stift bleiben unverändert.
 Distinct match markers	Unterscheidbare Spielmarkierungen
 A white chevron marks the controlled player; a hollow diamond marks the pass target. Only for the existing button-play indicators.	Ein weißer Winkel markiert den gesteuerten Spieler, eine hohle Raute das Passziel. Nur für die vorhandenen Markierungen der Tastensteuerung.
+Friendly match: %s in queue	Freundschaftsspiel: %s in der Warteschlange
+Dawn	Morgendämmerung
+Blizzard	Schneesturm
+Autumn leaves	Herbstlaub
+Passing clouds	Ziehende Wolken
+Tournament: match %d of %d	Turnier: Spiel %d von %d
+Won %s. The next team is stronger! Hold L + R to stop here.	%s gewonnen. Die nächste Mannschaft ist stärker! Halte L + R, um hier aufzuhören.
+%s: you have won the tournament!	%s: Du hast das Turnier gewonnen!
+%s: the tournament ends here.	%s: Das Turnier endet hier.
+The tournament is over. Your game is as you left it.	Das Turnier ist vorbei. Dein Spielstand ist, wie du ihn verlassen hast.
+The match could not start. Your game is as you left it.	Das Spiel konnte nicht beginnen. Dein Spielstand ist, wie du ihn verlassen hast.

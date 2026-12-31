@@ -16,6 +16,7 @@
 //   data.json            changes row by row, line by line, entry by entry inside the game's tables,
 //                        texts and packs, which add up with the other mods' (mod_data.h)
 //   data/                the files data.json names
+//   letters.txt          the letters of the game it drew over in the fonts, and what they show now (game_text.h)
 //   hd/fonts.json        TrueType fonts used to draw the game's letters above native
 //                        resolution (text_hd.cpp), grouped in font sets:
 //                        {"atkinson": {"name": "Atkinson", "fonts": {"FONT12": {"file":
@@ -97,6 +98,7 @@ constexpr unsigned kProtectedOverlay = NTR_PROTECTED_OVERLAY;
 #else
 constexpr unsigned kProtectedOverlay = ~0u;
 #endif
+constexpr const char* kLettersFile = "letters.txt";
 
 // A NitroFS file replaced by a mod.
 struct ModFile {
@@ -132,6 +134,7 @@ struct Mod {
     std::string name;      // [mod] name from mod.ini, else the folder
     ModKey key;            // keys its options: the folder, then the names they had before
     std::vector<ModSetting> settings;  // from settings.json
+    ShownLetters letters;              // from letters.txt
     bool data_used = false;            // its data.json changed the game's files
     bool native = false;   // has a mod.json: a native mod (mods_native.h)
     NativeManifest manifest;
@@ -516,7 +519,10 @@ void scan_data(Mod& mod, const ModPackage::Entry& e, bool verify, std::string& e
     source.current = source.original;
     ModDataOwners owners;
     std::map<std::string, ModBytes> out;
-    if (!mod_data_apply(mod.data, mod.folder, source, owners, out, mod.warnings, error)) {
+    const ShownLetters others = std::exchange(shown_letters(), mod.letters);  // alone, as the rest here
+    const bool applied = mod_data_apply(mod.data, mod.folder, source, owners, out, mod.warnings, error);
+    shown_letters() = others;
+    if (!applied) {
         mod.errors.push_back(e.path + ": " + error);
     }
 }
@@ -577,6 +583,13 @@ Mod scan_mod(const std::string& folder, const std::map<std::string, const NitroF
         if (!mod_settings_parse(std::string(bytes.begin(), bytes.end()), mod.settings, problem)) {
             mod.warnings.push_back(std::string(kModSettingsFile) + ": " + problem + L(" (options ignored)"));
         }
+    }
+
+    // letters.txt: what the letters it drew over in the game's fonts show
+    if (const ModPackage::Entry* e = pkg.find(kLettersFile); e && pkg.read(*e, bytes, error)) {
+        std::vector<int> bad = read_letters(std::string(bytes.begin(), bytes.end()), mod.letters);
+        if (bad.size() > 8) bad.resize(8);  // another encoding: every line
+        for (const int line : bad) mod.warnings.push_back(std::string(kLettersFile) + ": line " + std::to_string(line) + " is not \"\u00E0 = \u0105\"");
     }
 
     // mod.json: a native mod (code in a shared library, mods_native.h). It must be a folder:
@@ -1149,6 +1162,7 @@ AppliedMods apply_mods() {
     session_info("mods", summary.empty() ? "none" : summary);
     for (const Mod& mod : g_mods) {
         if (!mod.errors.empty()) continue;
+        for (const auto& [letter, shown] : mod.letters) shown_letters()[letter] = shown;
         g_active_mods.push_back({mod.name, mod.version, mod.description, mod.key, mod.settings, load_hd_fonts(mod)});
         if (const size_t added = register_hd_textures(mod)) {
             NTR_LOG("[mods] %s: %zu HD textures\n", mod.folder.c_str(), added);
@@ -1407,7 +1421,7 @@ uint64_t mods_fingerprint() {
         files = fnv(files, &open, 1);
         if (files == 0) files = 1;
     }
-    if (const uint16_t guest = station_guest_uid()) {  // a quick save with him in the team is not for a game without him
+    if (const uint64_t guest = station_guest_memory()) {  // a quick save with him, or what he left, is not for a game without him
         files = fnv(files == 0 ? kFnvOffset : files, &guest, sizeof guest);
         if (files == 0) files = 1;
     }
@@ -1459,6 +1473,10 @@ int mods_check(const std::string& pak_path) {
     // Two data.json that change the same thing: each over the ones before it, as in the game.
     std::map<std::string, ModBytes> now;
     ModDataOwners owners;
+    for (const Mod& mod : enabled_mods) {
+        if (!mod.errors.empty()) continue;
+        for (const auto& [letter, shown] : mod.letters) shown_letters()[letter] = shown;
+    }
     for (Mod& mod : enabled_mods) {
         if (!mod.errors.empty() || mod.data.is_null()) continue;
         ModDataSource source = data_source(mod);

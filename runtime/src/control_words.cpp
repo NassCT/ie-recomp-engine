@@ -230,6 +230,13 @@ void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, co
     s.bright = master_bright;
 }
 
+void control_words_same_line(bool engine_a, uint32_t line, bool plain, uint16_t master_bright) {
+    Screen& s = g_screens[engine_a ? 0 : 1];
+    if (line == 0) s.mixed = false;
+    s.mixed |= plain;
+    s.bright = master_bright;
+}
+
 void control_words_vblank(bool a_on_top) {
     const bool on = g_control_words_on && g_control_words_on();
     for (int i = 0; i < 2; i++) {
@@ -249,10 +256,13 @@ void control_words_vblank(bool a_on_top) {
             if (s.found.size() == 1 && s.found[0].w == kW && s.found[0].h == kH) {
                 s.found[0].light *= float(16 - s.dimmed[kH / 2]) / 16;
             } else {  // the rest as the screen shows it, darker or not
-                for (int y = 0; y < kH; y++)
-                    if (s.dimmed[y]) std::memcpy(s.plain + y * kW, s.now + y * kW, kW * sizeof *s.now);
                 // A message that appears or goes is mixed with the picture under it: it is looked for as it was drawn.
-                control_marks_in(s.mixed ? s.plain : s.now, s.found);
+                // Not in s.plain: the lines that stay the same are not given again (control_words_same_line).
+                static uint16_t whole[kW * kH];
+                std::memcpy(whole, s.plain, sizeof whole);
+                for (int y = 0; y < kH; y++)
+                    if (s.dimmed[y]) std::memcpy(whole + y * kW, s.now + y * kW, kW * sizeof *s.now);
+                control_marks_in(s.mixed ? whole : s.now, s.found);
                 if (s.mixed) {
                     for (ControlMark& m : s.found) m.shown = float(s.weight[(m.y + m.h / 2) * kW + m.x + m.w / 2]) / 16;
                 }

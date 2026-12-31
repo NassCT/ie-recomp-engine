@@ -1394,6 +1394,10 @@ void test_realtime_pvp_hooks_and_ram_checkpoint() {
     busy.code = "player_busy";
     ctrl.apply_server_message(busy, sim_ms);
     expect(ctrl.take_challenge_refusal() == "player_busy", "pvp_hooks: the server's refusal is the answer");
+    expect(ctrl.challenge_player("char-away"), "pvp_hooks: challenged again");
+    busy.code = "rate_limited";
+    ctrl.apply_server_message(busy, sim_ms);
+    expect(ctrl.take_challenge_refusal() == "rate_limited", "pvp_hooks: asked too often is an answer too");
     expect(ctrl.hud_state(sim_ms).notice_line.empty(), "pvp_hooks: and not a notice of the badge as well");
 
     // Verify all 6 language channel tags (en, fr, it, es, de, ja).

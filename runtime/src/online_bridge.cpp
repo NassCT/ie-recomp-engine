@@ -1290,6 +1290,12 @@ const char* cartridge_code(Cartridge cartridge) noexcept {
         case Cartridge::Ie1Es: return "YEES";
         case Cartridge::Ie2FrFire: return "BEEF";
         case Cartridge::Ie2FrBlizzard: return "BEBF";
+        case Cartridge::Ie2EnFire: return "BEEP";
+        case Cartridge::Ie2EnBlizzard: return "BEBP";
+        case Cartridge::Ie2ItFire: return "BEEI";
+        case Cartridge::Ie2ItBlizzard: return "BEBI";
+        case Cartridge::Ie2EsFire: return "BEES";
+        case Cartridge::Ie2EsBlizzard: return "BEBS";
     }
     return "YEEF";
 }
@@ -1302,6 +1308,12 @@ const char* cartridge_language(Cartridge cartridge) noexcept {
         case Cartridge::Ie1Es: return "es";
         case Cartridge::Ie2FrFire:
         case Cartridge::Ie2FrBlizzard: return "fr";
+        case Cartridge::Ie2EnFire:
+        case Cartridge::Ie2EnBlizzard: return "en";
+        case Cartridge::Ie2ItFire:
+        case Cartridge::Ie2ItBlizzard: return "it";
+        case Cartridge::Ie2EsFire:
+        case Cartridge::Ie2EsBlizzard: return "es";
     }
     return "fr";
 }
@@ -1330,6 +1342,13 @@ bool parse_cartridge(std::string_view code, Cartridge& out) noexcept {
     if (code == "BEBF") {
         out = Cartridge::Ie2FrBlizzard;
         return true;
+    }
+    for (Cartridge c : {Cartridge::Ie2EnFire, Cartridge::Ie2EnBlizzard, Cartridge::Ie2ItFire, Cartridge::Ie2ItBlizzard,
+                        Cartridge::Ie2EsFire, Cartridge::Ie2EsBlizzard}) {
+        if (code == cartridge_code(c)) {
+            out = c;
+            return true;
+        }
     }
     return false;
 }
@@ -5301,7 +5320,7 @@ bool OnlineBridge::send_ping(uint64_t seq) {
 }
 
 bool OnlineBridge::send_join_matchmaking(MatchMode mode) {
-    if (!impl_ || !is_active()) return false;
+    if (!impl_ || state() != OnlineState::Connected) return false;
     return send(ClientJoinMatchmaking{mode});
 }
 

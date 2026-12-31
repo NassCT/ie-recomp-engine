@@ -3,6 +3,8 @@
 // loading lr with an address further on and then jumping. Such code is stepped one
 // instruction at a time until it reaches the address lr held on entry.
 #include <bit>
+#include <cstdio>
+#include <set>
 
 #include "runtime.h"
 
@@ -69,8 +71,8 @@ class ArmInterpreter {
 public:
     explicit ArmInterpreter(Cpu& cpu) : cpu_(cpu) {}
 
-    void run(uint32_t entry) {
-        const uint32_t stop_lr = cpu_.r[14];
+    // Runs from `entry` until the address `stop_lr`, the one lr held when the code was called.
+    void run(uint32_t entry, uint32_t stop_lr) {
         stop_at_ = stop_lr & ~1u;
         stop_thumb_ = (stop_lr & 1u) != 0;
         done_ = false;
@@ -483,7 +485,15 @@ private:
 
 void interpret_arm(Cpu& c, uint32_t entry) {
     if (entry & 1) unhandled(c, entry, "interpreter: Thumb entry");
-    ArmInterpreter(c).run(entry);
+    ArmInterpreter(c).run(entry, c.r[14]);
+}
+
+// A code blob translated whole reached an address its translation does not have. The outcome is
+// the same, only slower: each address is told once, so that the search for them can be completed.
+void blob_interpret(Cpu& c, uint32_t pc, uint32_t stop) {
+    static std::set<uint32_t> told;
+    if (told.insert(pc).second) std::fprintf(stderr, "[blob] no translation at %08x: interpreted from there\n", pc);
+    ArmInterpreter(c).run(pc, stop);
 }
 
 }  // namespace ntr

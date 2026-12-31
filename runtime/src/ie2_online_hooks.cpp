@@ -8,7 +8,7 @@ namespace ntr::online {
 
 namespace {
 
-// BEEF / BEBF (one executable, the same BSS). Main-module code addresses of IE2 are those of
+// BEEF / BEBF (one executable, the same BSS; the other languages: ie2_bss_shift). Main-module code addresses of IE2 are those of
 // IE1 FR moved by the code that differs; each BSS root comes from the literal pool of the IE2
 // function that matches the IE1 one named in the comment (docs/online/IE2-HOOKS.md, section 2).
 constexpr uint32_t kBeefPresenceOverlayArea = 0x020FCE40u;  // game_ie2fr.h NTR_PRESENCE_AREA
@@ -43,9 +43,27 @@ int online_game_of(Cartridge cartridge) noexcept {
         case Cartridge::Ie1It:
         case Cartridge::Ie1Es: return 1;
         case Cartridge::Ie2FrFire:
-        case Cartridge::Ie2FrBlizzard: return 2;
+        case Cartridge::Ie2FrBlizzard:
+        case Cartridge::Ie2EnFire:
+        case Cartridge::Ie2EnBlizzard:
+        case Cartridge::Ie2ItFire:
+        case Cartridge::Ie2ItBlizzard:
+        case Cartridge::Ie2EsFire:
+        case Cartridge::Ie2EsBlizzard: return 2;
     }
     return 0;
+}
+
+uint32_t ie2_bss_shift(Cartridge cartridge) noexcept {
+    switch (cartridge) {
+        case Cartridge::Ie2EnFire:
+        case Cartridge::Ie2EnBlizzard: return 0x620;
+        case Cartridge::Ie2ItFire:
+        case Cartridge::Ie2ItBlizzard: return 0x3C0;
+        case Cartridge::Ie2EsFire:
+        case Cartridge::Ie2EsBlizzard: return 0x1E0;
+        default: return 0;
+    }
 }
 
 bool online_ie2_enabled() noexcept {
@@ -57,15 +75,14 @@ bool online_ie2_enabled() noexcept {
 }
 
 bool is_ie2_online_cartridge(std::string_view game_code_or_id, Cartridge& out) noexcept {
-    if (game_code_or_id == "BEEF" || game_code_or_id == "ie2fr") {
-        out = Cartridge::Ie2FrFire;
-        return true;
-    }
-    if (game_code_or_id == "BEBF") {
-        out = Cartridge::Ie2FrBlizzard;
-        return true;
-    }
-    return false;
+    if (game_code_or_id == "ie2fr") game_code_or_id = "BEEF";
+    if (game_code_or_id == "ie2en") game_code_or_id = "BEEP";
+    if (game_code_or_id == "ie2it") game_code_or_id = "BEEI";
+    if (game_code_or_id == "ie2es") game_code_or_id = "BEES";
+    Cartridge c{};
+    if (!parse_cartridge(game_code_or_id, c) || online_game_of(c) != 2) return false;
+    out = c;
+    return true;
 }
 
 bool is_online_cartridge(std::string_view game_code_or_id, Cartridge& out, bool allow_ie2) noexcept {
@@ -84,23 +101,24 @@ bool is_online_cartridge(std::string_view game_code_or_id, Cartridge& out) noexc
 
 Ie1OverworldAddresses ie2_overworld_addresses(Cartridge cartridge) noexcept {
     Ie1OverworldAddresses a;
+    const uint32_t shift = ie2_bss_shift(cartridge);
     a.cartridge = cartridge;
-    a.bss_shift = 0;
-    a.presence_overlay_area = kBeefPresenceOverlayArea;
-    a.movie_overlay_area = kBeefMovieOverlayArea;
+    a.bss_shift = -int32_t(shift);
+    a.presence_overlay_area = kBeefPresenceOverlayArea - shift;
+    a.movie_overlay_area = kBeefMovieOverlayArea - shift;
     a.story_overlay_id = kIe2StoryOverlay;
     a.title_overlay_id = kIe2TitleOverlay;
     a.movie_overlay_id = kIe2MovieOverlay;
     // IE2's save mirror is not mapped here: the map comes from its name, never from an area byte.
     a.save_ram_base = a.player_name_addr = a.area_id_addr = a.chapter_addr = 0;
-    a.place_map_str_addr = kBeefPlaceMapStrAddr;
-    a.char_mgr_ptr_addr = kBeefCharMgrPtrAddr;
-    a.event_running_addr = kBeefEventScriptMgr + kIe2EventRunningOffset;
-    a.event_state_addr = kBeefEventScriptMgr + kIe2EventStateOffset;
-    a.scene_mgr_ptr_addr = kBeefSceneMgrPtrAddr;
+    a.place_map_str_addr = kBeefPlaceMapStrAddr - shift;
+    a.char_mgr_ptr_addr = kBeefCharMgrPtrAddr - shift;
+    a.event_running_addr = kBeefEventScriptMgr + kIe2EventRunningOffset - shift;
+    a.event_state_addr = kBeefEventScriptMgr + kIe2EventStateOffset - shift;
+    a.scene_mgr_ptr_addr = kBeefSceneMgrPtrAddr - shift;
     a.field_hud_scene_id = kIe1FieldHudSceneId;  // the same scene ID on IE2's free overworld
     a.field_alt_scene_id = kIe2FieldAltSceneId;
-    a.g3d_glb_addr = kBeefG3dGlbAddr;
+    a.g3d_glb_addr = kBeefG3dGlbAddr - shift;
     a.char_mgr_party_handles_offset = kIe2CharMgrPartyHandlesOffset;
     a.char_mgr_party_count_offset = kIe2CharMgrPartyCountOffset;
     a.char_mgr_entities_offset = kIe2CharMgrEntitiesOffset;
@@ -108,9 +126,9 @@ Ie1OverworldAddresses ie2_overworld_addresses(Cartridge cartridge) noexcept {
     return a;
 }
 
-Ie1BootAddresses ie2_boot_addresses(Cartridge) noexcept {
+Ie1BootAddresses ie2_boot_addresses(Cartridge cartridge) noexcept {
     Ie1BootAddresses a;
-    a.app_addr = kBeefAppAddr;
+    a.app_addr = kBeefAppAddr - ie2_bss_shift(cartridge);
     return a;
 }
 

@@ -1,7 +1,7 @@
 """Widescreen touch in IE2's field (roadmap 1.7.c-15, wide_touch.cpp).
 
 With widescreen on, the game hooks of config/ie2fr/hle.tsv hand the stylus's wide x to the
-bag icon: dragged into the right widened columns, it stays there (up to x 254, the DS stopping
+bag icon: dragged into the widened columns, it stays there (up to x 320 at 21:9, the DS stopping
 at 224). Any other touch keeps the nearest point of the 4:3 edge: the field's walk reads x as
 8 bits, so a drag from the middle of the screen into the widened columns, given the wide x,
 turned Mark around (-4 read as 252); he now keeps walking the same way. The game's place of the bag (0x020D3B60 + 0x938, kept in the save) stays 224, so
@@ -98,7 +98,7 @@ def play(widescreen: str) -> tuple[int, str]:
 class WidescreenTouchTest(unittest.TestCase):
     def test_bag_and_touch_reach_the_widened_columns(self):
         place, log = play("21:9")
-        self.assertIn("[wide] bag at 254 (place 224)", log)
+        self.assertIn("[wide] bag at 314 (place 224)", log)
         self.assertEqual(place, 224, "the game's place (the save) left the DS's range")
         self.assertIn("[wide] touch -60", log)
 
@@ -122,10 +122,10 @@ class WidescreenTouchTest(unittest.TestCase):
 
     def test_a_tap_after_a_drag_past_the_bag_opens_the_menu(self):
         # Owner's test of 2026-12-17: the bag dragged to the right with the stylus let go past the
-        # icon (x 330, the icon stopped at 254) left the game's drag flag set, and the next tap on
+        # icon (the icon stopped before it) left the game's drag flag set, and the next tap on
         # the bag did nothing (a second one opened the menu). The stylus is kept on the icon.
-        self.assertGreater(menu_shown("21:9", BOOT + ";drag 247 21 330 30 20 40;w 20;t 268 22 6 60"), 1000)
-        self.assertLess(menu_shown("21:9", BOOT + ";drag 247 21 330 30 20 40;w 80"), 1000)
+        self.assertGreater(menu_shown("21:9", BOOT + ";drag 247 21 351 30 20 40;w 20;t 336 22 6 60"), 1000)
+        self.assertLess(menu_shown("21:9", BOOT + ";drag 247 21 351 30 20 40;w 80"), 1000)
 
     def test_off_keeps_the_ds_limits(self):
         place, log = play("off")

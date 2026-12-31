@@ -22,6 +22,7 @@
 
 #include "game.h"
 #include "runtime.h"
+#include "tournament.h"
 #include "versus.h"
 #include "wm_link.h"
 
@@ -52,6 +53,7 @@ struct Game {
     bool in_match = false;
     bool have_match = false;
     bool training_solo = false;
+    bool tournament = false;  // not a match of the player's game (tournament.h)
     bool training_interrupted = false;
     MatchStatsTracker stats;
     // What the pause menu's page shows during the match: `stats`, held from the moment the game decides
@@ -146,6 +148,7 @@ void match_started() {
     g.have_match = true;
     g.training_solo = !versus_on() && wm_link() == nullptr;
     g.training_interrupted = false;
+    g.tournament = tournament_away();
     g.stats.reset();
     g.page.reset();
     g.held = 0;
@@ -173,7 +176,7 @@ void match_ended() {
 #else
     const bool full = true;  // the teams are not read on this cartridge: every match counts
 #endif
-    if (g.goals[0] > g.goals[1] && full && g.timer.running()) {
+    if (g.goals[0] > g.goals[1] && full && !g.tournament && g.timer.running()) {
         ++g.wins;
         // A rival the story has not named yet ("???") is known by the number of the win.
         const std::string rival = g.away.empty() ? "#" + std::to_string(g.wins) : g.away;

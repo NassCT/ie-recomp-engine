@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "sky_look.h"
+#include "sky_places.h"
 
 using namespace ntr;
 
@@ -68,6 +68,8 @@ int main() {
     check(sky_choice_of("cycle+storm").hour == SkyChoice::Hour::Cycle && sky_choice_of("cycle+storm").weather == SkyChoice::Weather::Storm, "cycle and storm");
     check(sky_look_at(sky_choice_of("storm"), 0).rain == 1, "a storm has rain");
     check(!sky_look_at(sky_choice_of("sun"), 0).petals && sky_look_at(sky_choice_of("sun"), 0).any(), "the sun alone draws");
+    check(sky_look_at(clock, 7 * 60).dawn == 0 && sky_look_at(sky_choice_of("clock+trials"), 7 * 60).dawn == 1 && sky_look_at(sky_choice_of("clock+trials"), 18 * 60 + 45).dawn == 0 && sky_look_at(clock, 18 * 60 + 45).dawn == 0, "the morning is not an evening");
+    check(sky_look_at(sky_choice_of("blizzard"), 0).snow == 1 && sky_look_at(sky_choice_of("leaves"), 0).any() && sky_look_at(sky_choice_of("clouds"), 0).any(), "the weathers under trial");
     // The weather that changes: never a step, never more than one at full; by the season, the snow in winter only.
     {
         const SkyChoice changing = sky_choice_of("changing+season");
@@ -75,10 +77,19 @@ int main() {
         float snow[2] = {}, clear = 0;
         for (int summer = 0; summer < 2; summer++) {
             sky::Look last = sky_look_at(changing, 0, summer ? 7 : 1, 1'800'000'000);
+            const auto at = [&](int64_t t) {
+                sky::Look now = last;
+                for (int frame = 0; frame < 60; frame++) {
+                    sky::Look next = sky_look_at(changing, 0, summer ? 7 : 1, t);
+                    ease_look(next, now);
+                    now = next;
+                }
+                return now;
+            };
             for (int64_t t = 1'800'000'001; t < 1'800'000'000 + 86400; t++) {
-                const sky::Look now = sky_look_at(changing, 0, summer ? 7 : 1, t);
-                steady &= std::abs(now.snow - last.snow) < 0.11f && std::abs(now.rain - last.rain) < 0.11f && std::abs(now.fog - last.fog) < 0.11f;
-                one &= now.snow + now.rain + now.fog + now.petals < 1.001f;
+                const sky::Look now = at(t);
+                steady &= std::abs(now.snow - last.snow) < 0.17f && std::abs(now.lying() - last.lying()) < 0.11f && std::abs(now.rain - last.rain) < 0.17f && std::abs(now.fog - last.fog) < 0.11f;
+                one &= now.lying() + now.wetness() + now.fog + now.petals < 1.01f;
                 snow[summer] += now.snow, clear += !now.any();
                 last = now;
             }
@@ -98,6 +109,9 @@ int main() {
             all &= std::popcount(seen) == 6;
         }
         check(all && !twice, "every weather in turn, all year");
+        unsigned seen = 0;
+        for (int64_t k = 0; k < 9; k++) seen |= 1u << int(weather_of(k, 7, false, true));
+        check(std::popcount(seen) == 9 && !(seen & 2), "those under trial too when asked for");
     }
     // Another weather chosen: it comes in ten seconds, the hour too.
     {
@@ -106,9 +120,11 @@ int main() {
             sky::Look next = sky_look_at(sky_choice_of("snow"), 0);
             ease_look(next, shown);
             shown = next;
-            if (frame == 299) check(std::abs(shown.snow - 0.5f) < 0.01f && std::abs(shown.rain - 0.5f) < 0.01f, "half of each half way");
+            if (frame == 299) check(std::abs(shown.lying() - 0.5f) < 0.01f && std::abs(shown.wetness() - 0.5f) < 0.01f, "the ground is half of each half way");
+            if (frame == 299) check(shown.snow > 0.8f && shown.rain < 0.2f, "what falls is ahead of the ground");
+            if (frame == 359) check(shown.rain < 0.001f && shown.wetness() > 0.3f, "the ground is still wet when the rain stops");
         }
-        check(shown.snow > 0.999f && shown.rain < 0.001f, "the new weather alone at the end");
+        check(shown.lying() > 0.999f && shown.wetness() < 0.001f && shown.snow == 1, "the new weather alone at the end");
         // From the rain to the storm, from the night to the evening: no step.
         shown = sky_look_at(sky_choice_of("night+rain"), 0);
         for (int frame = 0; frame < 300; frame++) {
@@ -118,6 +134,22 @@ int main() {
         }
         check(shown.rain == 1 && std::abs(shown.storm - 0.5f) < 0.01f, "the rain stays while the storm comes");
         check(std::abs(shown.night - 0.5f) < 0.01f && std::abs(shown.dusk - 0.5f) < 0.01f, "half night, half evening");
+    }
+
+    // The places that have a weather or an hour of their own.
+    {
+        const sky::Look snow = sky_look_at(sky_choice_of("night+snow"), 0);
+        check(!fit_look(snow, own_sky_of("mr10b05", true, 30400), false).any(), "nothing of ours over the game's blizzard");
+        check(own_sky_of("mr10b08", true, 30400).snow < own_sky_of("mr10b05", true, 30400).snow, "its snow is lighter near the school");
+        check(fit_look(snow, own_sky_of("mr10b05", true, 30800), false).snow == 1, "ours once the game's is over");
+        const sky::Look street = fit_look(snow, own_sky_of("mr10b03", true, 30400), false);
+        check(street.night == 0 && street.snow == 1, "a street painted at night keeps its light and takes the snow");
+        check(fit_look(snow, own_sky_of("mr02b91", false, 0), false).night == 0 && fit_look(snow, own_sky_of("mr02b02", false, 0), false).night == 1, "the tower at dusk, and by day");
+        check(fit_look(sky_look_at(sky_choice_of("night+sun"), 0), own_sky_of("mr10b03", true, 30400), false).sun == 0, "no sun in a street painted at night");
+        check(fit_look(snow, own_sky_of("mr10b05", false, 0), false).snow == 1, "IE1 has no snow of its own");
+        const sky::Look rain = sky_look_at(sky_choice_of("rain"), 0);
+        check(fit_look(rain, own_sky_of("mr10b01", true, 40000), true).snow == 1 && fit_look(rain, own_sky_of("mr10b01", true, 40000), false).rain == 1, "the rain that comes by itself is snow in the north, not the one asked for");
+        check(fit_look(snow, own_sky_of("mr15b01", true, 80000), true).snow == 0, "no snow by itself in the south");
     }
 
     // The match seen from above.
@@ -145,6 +177,15 @@ int main() {
         check(given.sky.params[Gpu3dScene::Sky::kParams - ground::kMost * 12 - 4 + 2] > 0.5f, "what falls is before the marks");
         const float* last = given.sky.params + Gpu3dScene::Sky::kParams - 4;
         check(given.after == 123 && last[2] > 0.5f && last[3] == 0 && given.sky.falling > 0 && !given.sky.tracks.empty(), "what the graphics card is given fits");
+    }
+    for (const char* name : {"blizzard", "leaves", "clouds"}) {
+        Field f(0);
+        const std::vector<uint16_t> before = f.color;
+        draw(s, f, sky_look_at(sky_choice_of(name), 0));
+        check(f.color[0] == before[0], "a panel in front is left as it is");
+        s.scatter_field();
+        s.fall_field(0, kHigh);
+        check(f.color != before, name);
     }
     {
         Field f(0);

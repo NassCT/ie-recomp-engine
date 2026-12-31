@@ -1,0 +1,4 @@
+newmtl paving
+map_Kd paving.png
+newmtl stone
+map_Kd stone.png

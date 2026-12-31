@@ -2144,7 +2144,7 @@ void screens_rows() {
     tip(L("Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too."));
     if (false) {
 #endif
-    toggle_row(L("Full screen"), L("Off: the game is in a window. F11 switches during the game."), "video", "fullscreen");
+    toggle_row(L("Full screen"), L("Play in a window or on the whole screen. F11 switches during the game."), "video", "fullscreen");
     std::string wide_desc = L("One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.");
     if (auto_wide) wide_desc += std::string(" ") + L("In use: ") + (pip ? widescreen : std::string(L("Off")));
     choice_row(L("Widescreen"), wide_desc.c_str(), "video", "widescreen", {"auto", "16:10", "16:9", "21:9", "off"},
@@ -3257,11 +3257,19 @@ void choose_language(const std::function<int(const std::vector<std::string>&, in
 // Outdoors and in the matches: the hour and the weather drawn over the game's.
 void atmosphere_rows() {
     section(L("ATMOSPHERE"));
+    std::vector<const char*> hours = {"game", "cycle", "evening", "night", "clock"};
+    std::vector<std::string> hour_names = {L("Default"), L("Dynamic"), L("Sunset"), L("Night"), L("Your PC's clock")};
+    std::vector<const char*> weathers = {"game", "changing", "petals", "snow", "rain", "storm", "fog"};
+    std::vector<std::string> weather_names = {L("Default"), L("Dynamic"), L("Cherry blossom"), L("Snow"), L("Rain"), L("Storm"), L("Fog")};
+    if (g_session.options.trials) {
+        hours.push_back("dawn"), hour_names.push_back(L("Dawn"));
+        weathers.insert(weathers.end(), {"blizzard", "leaves", "clouds"});
+        weather_names.insert(weather_names.end(), {L("Blizzard"), L("Autumn leaves"), L("Passing clouds")});
+    }
     choice_row(L("Time of day"), L("Outdoors and in the matches. Default: the game's own hour, nothing changes. Dynamic: a whole day goes by in 24 minutes. Needs 3D resolution ×2, seen once this menu is closed."),
-               "video", "sky_time", {"game", "cycle", "evening", "night", "clock"}, {L("Default"), L("Dynamic"), L("Sunset"), L("Night"), L("Your PC's clock")});
+               "video", "sky_time", hours, hour_names);
     choice_row(L("Weather"), L("Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed."),
-               "video", "sky_weather", {"game", "changing", "petals", "snow", "rain", "storm", "fog"},
-               {L("Default"), L("Dynamic"), L("Cherry blossom"), L("Snow"), L("Rain"), L("Storm"), L("Fog")});
+               "video", "sky_weather", weathers, weather_names);
     toggle_row(L("Follow the season"), L("For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year."),
                "video", "sky_seasons", get("video", "sky_weather") != "changing");
     if (!g_session.options.trials) return;

@@ -310,7 +310,8 @@ void draw(uint tri, float2 centre, inout Pixel p) {
             p.under_id = (p.flags & kTranslucent) != 0 ? p.translucent_id + 1 : 0;
             p.amount = amount;
         }
-        p.flags = (p.flags & ~(kTranslucent | kAntialias | kBorder | kGlow | kIdMask)) | kOpaque | id;
+        p.flags = (p.flags & ~(kTranslucent | kAntialias | kBorder | kGlow | kWindow | kIdMask)) | kOpaque | id;
+        if ((info & (1u << 27)) != 0) p.flags |= kWindow;
         if (amount < 31) p.flags |= kAntialias;
         if (border) p.flags |= kBorder;
     }

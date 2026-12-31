@@ -316,8 +316,7 @@ Ie1OverworldAddresses ie1_overworld_addresses(Cartridge cartridge) noexcept {
         case Cartridge::Ie1Es:
             shift = kYeesBssShift;
             break;
-        case Cartridge::Ie2FrFire:
-        case Cartridge::Ie2FrBlizzard:
+        default:
             break;  // not IE1: ie2_overworld_addresses (ie2_online_hooks.cpp)
     }
 
@@ -1260,6 +1259,7 @@ void OnlineSessionController::reset_session_state() noexcept {
     tracker_.clear();
     throttle_.reset();
     match_client_.reset();
+    quick_match_probe_ = {};
     last_snapshot_ = Ie1OverworldSnapshot{};
     local_character_id_.clear();
     local_name_.clear();
@@ -1534,7 +1534,7 @@ const char* refusal_notice(std::string_view code) {
 // The errors that answer a match challenge.
 bool challenge_refused(std::string_view code) {
     static constexpr std::string_view kCodes[] = {"player_offline", "player_not_found", "player_busy", "already_in_match",
-                                                  "already_in_room", "wrong_game", "pvp_unavailable", "blocked"};
+                                                  "already_in_room", "wrong_game", "pvp_unavailable", "blocked", "rate_limited"};
     return std::find(std::begin(kCodes), std::end(kCodes), code) != std::end(kCodes);
 }
 
@@ -1955,7 +1955,18 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
         return;
     }
 
+    if (const auto* queued = std::get_if<ServerMatchmakingQueued>(&msg)) {
+        // Only a real server message following our explicit private probe can say queued.
+        if (dev_tools_ && welcomed_ && bridge_.state() == OnlineState::Connected &&
+            quick_match_probe_.confirm_queue(queued->mode == MatchMode::Friendly, queued->queue_size)) {
+            set_notice_text(L("Friendly match: %s in queue"), {std::to_string(queued->queue_size)}, now_ms);
+            NTR_LOG("[versus] friendly matchmaking confirmed: %zu in queue\n", queued->queue_size);
+        }
+        return;
+    }
+
     if (const auto* match = std::get_if<ServerMatchFound>(&msg)) {
+        quick_match_probe_.finish();
         set_notice_text(L("Match vs %s (%s)"), {match->opponent.name, match->room_code}, now_ms);
         return;
     }
@@ -1966,6 +1977,7 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
             // From the player challenged; else one who had challenged this one is gone.
             if (challenge_sent_ && declined->by_character_id == challenged_id_) refuse_challenge(declined->reason.value_or(""));
         } else if (const auto* started = std::get_if<ServerMatchSessionStarted>(&msg)) {
+            quick_match_probe_.finish();
             challenge_sent_ = false;
             if (match_client_.is_participant()) {
                 notice_text_.clear();  // its room is no news
@@ -2258,6 +2270,23 @@ bool OnlineSessionController::join_matchmaking(MatchMode mode) {
     return bridge_.send_join_matchmaking(mode);
 }
 
+void OnlineSessionController::quick_match_test_tick(bool team_and_world_ready, uint64_t now_ms) {
+    const char* mode = std::getenv("NTR_VERSUS");
+    if (!mode || !quick_match_test_requested(mode)) return;
+    const bool connected = state() == OnlineState::Connected;
+    if (!connected) { quick_match_probe_.transport_lost(); return; }
+    if (!active_ || !welcomed_ || !dev_tools_ || !player_match_ || !team_and_world_ready || quick_match_probe_.settled()) return;
+    // Extra restriction for this experiment: an actual loopback WebSocket and a server
+    // welcome explicitly allowing developer tools. Never log the URL or any account data.
+    ParsedServerUrl parsed;
+    const bool local_dev_server = parse_and_validate_server_url(server_url_, parsed) && parsed.is_loopback && !parsed.use_tls;
+    const bool idle = !match_client_.has_active_match() && !match_client_.latest_challenge().has_value() && !challenge_sent_;
+    const QuickMatchReadiness ready{true, local_dev_server, connected, welcomed_, player_match_, team_and_world_ready, idle};
+    if (quick_match_probe_.try_join(now_ms, ready, [this] { return join_matchmaking(MatchMode::Friendly); })) {
+        NTR_LOG("[versus] friendly matchmaking request admitted locally\n");
+    }
+}
+
 bool OnlineSessionController::leave_matchmaking() {
     if (!active_) return false;
     return bridge_.send_leave_matchmaking();
@@ -2538,8 +2567,7 @@ Ie1BootAddresses ie1_boot_addresses(Cartridge cartridge) noexcept {
         case Cartridge::Ie1En: shift = kYeepBssShift; break;
         case Cartridge::Ie1It: shift = kYeeiBssShift; break;
         case Cartridge::Ie1Es: shift = kYeesBssShift; break;
-        case Cartridge::Ie2FrFire:
-        case Cartridge::Ie2FrBlizzard: break;  // not IE1: ie2_boot_addresses
+        default: break;  // not IE1: ie2_boot_addresses
     }
     Ie1BootAddresses a;
     a.app_addr = apply_shift(kYeefAppAddr, shift);
@@ -2594,10 +2622,16 @@ Ie1SaveAddresses ie1_save_addresses(Cartridge cartridge) noexcept {
         case Cartridge::Ie1It: shift = kYeeiBssShift; break;
         case Cartridge::Ie1Es: shift = kYeesBssShift; break;
         case Cartridge::Ie2FrFire:
-        case Cartridge::Ie2FrBlizzard: {  // one executable (config/ie2fr/code_variants.tsv)
+        case Cartridge::Ie2FrBlizzard:
+        case Cartridge::Ie2EnFire:
+        case Cartridge::Ie2EnBlizzard:
+        case Cartridge::Ie2ItFire:
+        case Cartridge::Ie2ItBlizzard:
+        case Cartridge::Ie2EsFire:
+        case Cartridge::Ie2EsBlizzard: {
             Ie1SaveAddresses a;
-            a.manager_addr = kIe2SaveManagerAddr;
-            a.slot_addr = kIe2SaveDataAddr + kIe2SaveSlotOffset;
+            a.manager_addr = kIe2SaveManagerAddr - ie2_bss_shift(cartridge);
+            a.slot_addr = kIe2SaveDataAddr + kIe2SaveSlotOffset - ie2_bss_shift(cartridge);
             a.save_fn = kIe2SaveGameFn;
             a.poll_fn = kIe2SavePollFn;
             return a;

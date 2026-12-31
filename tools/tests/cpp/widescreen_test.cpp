@@ -121,6 +121,7 @@ void hle_wide_touch_poll(Cpu& c, GuestFn orig);
 void hle_wide_bag_fit(Cpu& c, GuestFn orig);
 void hle_wide_bag_set(Cpu& c, GuestFn orig);
 void hle_wide_bag_get(Cpu& c, GuestFn orig);
+void hle_wide_bag_draw(Cpu& c, GuestFn orig);
 void hle_wide_sprite_cull(Cpu& c, GuestFn orig);
 
 }  // namespace ntr
@@ -595,7 +596,9 @@ void test_wide_touch_hooks() {
         wr16(NTR_WIDE_TOUCH_DATA + 4, down);
     };
 
-    // Place the bag at the right widescreen limit (254) and mark its sprite visible.
+    // Place the bag in the right margin (254), mark its sprite visible and give it the bag's touch area and button.
+    wr16(kMenu + NTR_WIDE_BAG_SPRITE, 0x18);
+    wr16(kMenu + NTR_WIDE_BAG_SPRITE + 2, 0x400);
     wr16(kMenu + NTR_WIDE_BAG_ICON_X, 254);
     wr16(kMenu + NTR_WIDE_BAG_ICON_X + 2, 2);
     wr8(kMenu + NTR_WIDE_BAG_SPRITE + 8, 1);
@@ -648,16 +651,16 @@ void test_wide_touch_hooks() {
     hle_wide_touch_poll(c, noop);
     hle_wide_bag_fit(c, noop);
 
-    // 3. Drag bag into right widened margin (x=330), lift with 4:3 copy falling back to 254:
-    //    bag icon stops at 254, saved Bag_SetPlace stays 224, and lift preserves 254.
+    // 3. Drag bag into right widened margin (x=351), lift with 4:3 copy falling back to 254:
+    //    bag icon stops at 320, saved Bag_SetPlace stays 224, and lift preserves 320.
     //    Also verify the parameterized drag registers (IE2: r9/r10, IE1: r8/r9) never touch
     //    neighboring registers.
     wr16(kMenu + NTR_WIDE_BAG_ICON_X, 224);
     g_test_touch_down = true;
-    g_test_touch_x = 330;
+    g_test_touch_x = 351;
     g_test_touch_y = 20;
     set_game_tp(254, 20, 1);
-    wr16(kMenuTouchCopy, 330);
+    wr16(kMenuTouchCopy, 351);
     s_saved_arg = 0;
     c.r[0] = kSaveBase;
     c.r[1] = 224;
@@ -668,20 +671,20 @@ void test_wide_touch_hooks() {
     c.r[NTR_WIDE_BAG_DRAG_MENU_REG] = kMenu;
     c.r[14] = NTR_WIDE_BAG_DRAG_RET;
     hle_wide_bag_set(c, store_bag_place);
-    expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 254, "bag dragged to 330 lands at x=254");
+    expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 320, "bag dragged to 351 lands at x=320");
     expect(s_saved_arg == 224, "Bag_SetPlace keeps DS-valid x=224 in save");
     expect(rd16(kSentinelAddr + NTR_WIDE_BAG_ICON_X) == 0xBEEFu,
            "Bag_SetPlace uses configured drag menu register without touching adjacent register");
 
-    // Lift frame: host_down=false, menu touch copy dropped to 254 -> bag stays at 254.
+    // Lift frame: host_down=false, menu touch copy dropped to 254 -> bag stays at 320.
     g_test_touch_down = false;
     set_game_tp(254, 20, 0);
     wr16(kMenuTouchCopy, 254);
     c.r[1] = 224;
     hle_wide_bag_set(c, noop);
-    expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 254, "bag stays at x=254 when lifted at border");
+    expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 320, "bag stays at x=320 when lifted at border");
 
-    // 4. Actively dragging bag LEFT from 254 through touch_x = 250 (want = 234):
+    // 4. Actively dragging bag LEFT from 320 through touch_x = 250 (want = 234):
     //    must move smoothly to 234 instead of freezing in the 248..255 dead zone.
     g_test_touch_down = true;
     g_test_touch_x = 250;
@@ -693,24 +696,43 @@ void test_wide_touch_hooks() {
     expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 234,
            "actively dragging bag left through x=250 moves smoothly to 234");
 
-    // 4b. Dragging bag into left widened margin (touch_x = -40): clamps cleanly to x=1 (no unsigned wrap).
-    g_test_touch_x = -40;
-    set_game_tp(0, 20, 1);
-    wr16(kMenuTouchCopy, uint16_t(int16_t(-40)));
-    c.r[1] = 1;
-    hle_wide_bag_set(c, store_bag_place);
-    expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 1, "bag dragged into left margin clamps to x=1");
-    expect(s_saved_arg == 1, "Bag_SetPlace saves x=1 after left-margin drag");
+    // 4b. The same on the left: dragged to -96 the bag stops at -95 (its place saved as 1), stays there when the
+    //     stylus is lifted, and comes back smoothly through 0..7.
+    auto drag_to = [&](int x, bool down) {
+        g_test_touch_down = down;
+        g_test_touch_x = x;
+        const uint16_t ds_x = uint16_t(std::clamp(x, 0, 255));
+        set_game_tp(ds_x, 20, down);
+        wr16(kMenuTouchCopy, down ? uint16_t(int16_t(x)) : ds_x);
+        c.r[1] = uint32_t(std::clamp(int(int16_t(rd16(kMenuTouchCopy))) - 16, 1, 224));
+        hle_wide_bag_set(c, store_bag_place);
+        return int(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)));
+    };
+    expect(drag_to(-40, true) == -56, "bag dragged into the left margin follows the stylus");
+    expect(drag_to(-96, true) == -95, "bag dragged into the left margin stops at x=-95");
+    expect(s_saved_arg == 1, "Bag_SetPlace saves x=1 for a bag in the left margin");
+    expect(drag_to(0, false) == -95, "bag stays at x=-95 when lifted at the left border");
+    expect(drag_to(5, true) == -11, "actively dragging bag right through x=5 moves smoothly to -11");
+    s_saved_arg = 0;
+    wr16(kOutX, 0);
+    c.r[0] = kSaveBase;
+    c.r[1] = kOutX;
+    hle_wide_bag_get(c, load_bag_place);
+    expect(int16_t(rd16(kOutX)) == -11, "Bag_GetPlace returns the wide x of the left margin");
+    c.r[0] = kSaveBase;
 
-    // 4c. Owner's test (2026-12-17): a drag that ends with the stylus past the stopped icon
-    //     (finger at 330, icon at 254..285) left the menu's drag flag set, so the next tap on the
-    //     bag did not open the menu. The lent x stays on the icon, as on a DS (255 = 224 + 31).
-    expect(wide_bag_touch_x(330, kUltrawideMargin, 224, 30, 32) == 285, "21:9 drag past the icon lends x=285");
-    expect(wide_bag_touch_x(270, kUltrawideMargin, 224, 30, 32) == 270, "21:9 touch on the icon keeps its x");
-    expect(wide_bag_touch_x(297, kWideMargin, 224, 30, 32) == 285, "16:9 drag past the icon lends x=285");
-    expect(wide_bag_touch_x(281, kWide1610Margin, 224, 30, 32) == 281, "16:10 right edge stays on the icon (250..281)");
-    expect(wide_bag_touch_x(-60, kUltrawideMargin, 224, 30, 32) == 1, "left margin drag lends x=1 (icon at 1..32)");
-    wr16(kMenu + NTR_WIDE_BAG_ICON_X, 254);
+    // 4c. Owner's test (2026-12-17): a drag that ends with the stylus past the stopped icon left the menu's drag
+    //     flag set, so the next tap on the bag did not open the menu. The lent x stays on the icon, as on a DS
+    //     (255 = 224 + 31).
+    expect(wide_bag_touch_x(400, kUltrawideMargin, 224, 32) == 351, "21:9 drag past the icon lends x=351");
+    expect(wide_bag_touch_x(270, kUltrawideMargin, 224, 32) == 270, "21:9 touch on the icon keeps its x");
+    expect(wide_bag_touch_x(330, kWideMargin, 224, 32) == 297, "16:9 drag past the icon lends x=297");
+    expect(wide_bag_touch_x(290, kWide1610Margin, 224, 32) == 281, "16:10 drag past the icon lends x=281");
+    expect(wide_bag_touch_x(-60, kWideMargin, 224, 32) == -41, "16:9 drag past the icon on the left lends x=-41");
+    expect(wide_bag_touch_x(300, 0, 224, 32) == 255 && wide_bag_touch_x(-3, 0, 224, 32) == 1, "4:3 keeps the DS's range");
+    gpu3d_set_widescreen(kWideMargin);
+    g_test_touch_reach = kWideMargin;
+    wr16(kMenu + NTR_WIDE_BAG_ICON_X, 266);
     set_game_tp(0, 0, 0);
     hle_wide_touch_poll(c, noop);
     c.r[0] = kMenu;
@@ -726,12 +748,14 @@ void test_wide_touch_hooks() {
     hle_wide_touch_poll(c, noop);
     s_seen_x = -1;
     hle_wide_bag_fit(c, record_point_x);
-    expect(s_seen_x == 285, "drag past the stopped bag hands the game x=285, on the icon");
+    expect(s_seen_x == 297, "drag past the stopped bag hands the game x=297, on the icon");
     expect(rd16(NTR_WIDE_TOUCH_DATA) == 254, "4:3 TPData restored after the clamped lend");
     g_test_touch_down = false;
     set_game_tp(254, 20, 0);
     hle_wide_touch_poll(c, noop);
     hle_wide_bag_fit(c, noop);
+    gpu3d_set_widescreen(kUltrawideMargin);
+    g_test_touch_reach = kUltrawideMargin;
 
     // 5. Bag_GetPlace restores wide x in widescreen and normalizes legacy wide saves (>224) to 224.
     wr16(kSaveBase + NTR_WIDE_BAG_PLACE, 249);
@@ -759,6 +783,38 @@ void test_wide_touch_hooks() {
     hle_wide_bag_fit(c, noop);
     expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 224, "widescreen off brings bag icon back to 224");
     expect(g_sprite_calls.size() == 2, "widescreen off refreshes bag sprite");
+    wr16(kMenu + NTR_WIDE_BAG_ICON_X, uint16_t(int16_t(-30)));
+    hle_wide_bag_fit(c, noop);
+    expect(int16_t(rd16(kMenu + NTR_WIDE_BAG_ICON_X)) == 1, "widescreen off brings a bag of the left margin back to 1");
+
+    // 7. The dropped bag beyond the 4:3 picture is drawn turned by the smallest angle, for the call only; the other
+    //    sprites, and the bag inside that picture or without widescreen, keep the game's own angle.
+    constexpr uint32_t kManager = 0x02123000, kSpriteList = 0x02123100, kPart = 0x02123800;
+    static int s_angle = -1;
+    GuestFn seen_angle = [](Cpu& cpu) { s_angle = rd16(cpu.r[2] + 0x14); };
+    wr32(kManager + 0x1C, kSpriteList);
+    wr16(kMenu + NTR_WIDE_BAG_SPRITE + 6, 5);
+    auto drawn_angle = [&](int bag_x, int margin, int sprite, uint16_t angle) {
+        gpu3d_set_widescreen(margin);
+        wr16(kMenu + NTR_WIDE_BAG_ICON_X, uint16_t(int16_t(bag_x)));
+        c.r[0] = kMenu;
+        c.r[1] = NTR_WIDE_TOUCH_DATA;
+        hle_wide_bag_fit(c, noop);
+        wr16(kPart + 0x14, angle);
+        c.r[0] = kManager;
+        c.r[1] = kSpriteList + 0x20 * uint32_t(sprite - 1);
+        c.r[2] = kPart;
+        hle_wide_bag_draw(c, seen_angle);
+        expect(rd16(kPart + 0x14) == angle, "the sprite's own angle is back after the call");
+        return s_angle;
+    };
+    expect(drawn_angle(266, kWideMargin, 5, 0) == 1, "bag in the right margin drawn turned by 1");
+    expect(drawn_angle(-41, kWideMargin, 5, 0) == 1, "bag in the left margin drawn turned by 1");
+    expect(drawn_angle(-41, kWideMargin, 5, 0x100) == 0x100, "a turned bag keeps its angle");
+    expect(drawn_angle(-41, kWideMargin, 4, 0) == 0, "another sprite keeps its angle");
+    expect(drawn_angle(100, kWideMargin, 5, 0) == 0, "bag inside the 4:3 picture keeps its angle");
+    expect(drawn_angle(266, 0, 5, 0) == 0, "no widescreen: the bag keeps its angle");
+    wide_touch_reset();
 }
 
 void test_wide_sprite_cull() {

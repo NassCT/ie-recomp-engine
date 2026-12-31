@@ -4,16 +4,15 @@ Two players leave the world of the online game, play a real match of the game ag
 with their own story teams, and come back to the exact place they left. A player challenges another one from
 their card (section 7). Which games can meet (`versus_supported`):
 
-| | IE1 (`YEEF`, `YEEP`, `YEEI`, `YEES`) | IE2 French (`BEEF`, `BEBF`) |
+| | IE1 (`YEEF`, `YEEP`, `YEEI`, `YEES`) | IE2 (`BEEF`, `BEEP`, `BEEI`, `BEES`, and Blizzard's `BEB*`) |
 |---|---|---|
 | IE1 | yes, any two languages: one program, its data moved | no: two different programs |
-| IE2 French | no | yes, Feu against Glace too: one program |
+| IE2 | no | yes, any two languages, Firestorm against Blizzard too: one program, its data moved |
 
-The other IE2 cartridges are not in the online game yet, IE1 Japan neither. The addresses of this match are the same less one
+The Japanese cartridges are not in the online game. The addresses of this match are the same less one
 constant on each cartridge (IE1: English `0x560`, Spanish `0x120`, Italian `0x200`; IE2: English `0x620`, Spanish `0x1E0`, Italian
 `0x3C0`, code below `0x020A0604` in place): `test_versus_addresses.py` finds them again through the code, but
-for a few fields that no code names alone. IE1's are in use; for
-IE2 the world, the save and the server must know these cartridges first. A game refuses by itself what it cannot
+for a few fields that no code names alone. A game refuses by itself what it cannot
 play (`other_version`). A team of fewer than eleven players (the first chapters) cannot challenge; challenged, its game refuses
 (`team_incomplete`) and tells both players why.
 
@@ -181,6 +180,32 @@ On IE1 without `NTR_ONLINE_IE2`. `B:EXE=<other exe>` and `B:PAK=<other package>`
 `ONLINE_DEV_TOOLS=true`): `FREE=60`, each game with its `NTR_ONLINE_*` variables,
 `NTR_VERSUS=challenge:<character id>` for one and `NTR_VERSUS=accept` for the other.
 
+### Private quick-friendly matchmaking probe (5.10)
+
+For **two separate synthetic test accounts and their own local test saves** on the same local
+server, use the existing server harness, but set `A:NTR_VERSUS=quick B:NTR_VERSUS=quick` instead
+of challenge/accept. The local driver also accepts an explicit `quick` option, for example
+`python3 tools/bot/versus_local/duel.py <fresh-number> quick` (add `ie2` for an IE2 pair,
+with the existing local paths adapted). It refuses a reused run directory in this mode.
+Both games must use a supported DS online cartridge (European IE1 or
+IE2), reach a calm overworld with eleven players, and be welcomed by a
+loopback `ws://` server with `ONLINE_DEV_TOOLS=true` and live matches enabled. No route or
+account is created by the probe. Never point this harness at the public server.
+
+The command is an explicit test-only opt-in, not an ordinary game option. One locally admitted
+friendly queue request per session; up to five local admission attempts one second apart if
+nothing was enqueued. A successful local admission is **not** a server acknowledgement. Only a
+real `matchmaking_queued` (friendly, positive count) shows the waiting notice. An immediate
+pairing may go directly to `match_found` and `match_session_started`; the existing relay and
+cartridge match path then take over. No ranked queue, fabricated score, training mode or public
+menu is added. There is deliberately no cancel confirmation UI: the existing leave message
+has no acknowledgement. Exit the local test session to leave the queue; the server's teardown
+removes it. Do not retry automatically after an admitted request, even after reconnect.
+
+`tools/tests/test_quick_match_probe.py` checks the pure policy and wiring with synthetic
+clients. With two games on a local server (31 December): French and English IE2 both asked for the queue, were put together
+and played. The waiting notice was not seen in the renderer.
+
 Tests: `tools/tests/test_wireless.py` (the wireless manager on a link, and the relay stream with
 losses, delay and cuts).
 
@@ -238,10 +263,18 @@ and losses). Each match below was recorded as `completed`, both reports alike, a
 | IE1 French, both | 5 ms ± 3; 30 ms ± 30, 2 %; 50 ms ± 50, 3 % | clock hurried, goals put back to 0: a shoot-out | 32 kicks, 0 different, the host's note never needed |
 | IE1 French, both | 5 ms ± 3 | the same, the guest's round reopened by hand four times | put right four times |
 | IE2 Feu French, both | 5 ms ± 3 | the same, six times | put right six times, 5 - 6 |
+| IE2 (31 December): English, both; French and English; English and Spanish | none added | clock hurried, goals put back to 0: a shoot-out | 5 - 4 each time, 12 kicks, 0 different |
+| IE2 (31 December): Italian (host) against French | 40 ms ± 10, 1 % | the same | 0 - 3, 6 kicks, 0 different |
+| IE2 (31 December): French against English Blizzard | 20 ms ± 5 | the same | 4 - 3, 10 kicks, 0 different |
+| IE1 (31 December): French and Spanish, met through the friendly queue | 20 ms ± 5 | the same | 12 - 11, 26 kicks, 0 different |
 
-A player who closes the game: the other one is back in the world at once; when that last word is lost, after the server's 30 s.
+A player who closes the game: the other one is back in the world at once; when that last word is lost, after the server's 30 s. The same when that
+player's connection is taken over by a second game (30.5 s measured on 31 December; before, the other one waited for ever).
 
-Not checked: the Spanish and Italian IE1 through a server; more than 32 real kicks; the rematch on IE1; a full match at full speed; a real
+`fps=` above 120 sends more than the server's 7200 messages a minute: they are dropped until the minute ends, the match stalls and can
+end with « the link is too far behind ». The bench only: a real game sends 60 a second.
+
+Not checked: the Italian IE1 through a server; more than 32 real kicks; the rematch on IE1; a full match at full speed; a real
 gamepad; two PCs over the Internet; a person playing instead of the bot; Windows.
 
 The shoot-out, kick by kick on both sides: two games linked on one PC, the pictures not drawn, the choices answered early, at

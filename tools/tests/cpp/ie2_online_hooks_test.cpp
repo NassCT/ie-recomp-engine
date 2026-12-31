@@ -2,6 +2,7 @@
 // of ie1_online_hooks.cpp they reuse with IE2's tables. Compiled and run by
 // tools/tests/test_ie2_online_hooks.py. Every number below was read in IE2's binary or live on
 // the French Tempête de Feu (docs/online/IE2-HOOKS.md); no game data.
+#include <tuple>
 #include <ntr/common.h>
 #include <ntr/ie2_online_hooks.h>
 
@@ -51,13 +52,18 @@ void test_scope() {
     expect(is_ie2_online_cartridge("BEEF", c) && c == Cartridge::Ie2FrFire, "scope: BEEF");
     expect(is_ie2_online_cartridge("BEBF", c) && c == Cartridge::Ie2FrBlizzard, "scope: BEBF");
     expect(is_ie2_online_cartridge("ie2fr", c) && c == Cartridge::Ie2FrFire, "scope: ie2fr build ID");
-    for (const char* other : {"BEEP", "BEBP", "BEEI", "BEBI", "BEES", "BEBS", "ie2en", "YEEJ", "YEEF", ""}) {
-        expect(!is_ie2_online_cartridge(other, c), "scope: only the French IE2 cartridges");
+    expect(is_ie2_online_cartridge("ie2en", c) && c == Cartridge::Ie2EnFire && is_ie2_online_cartridge("ie2it", c) &&
+               c == Cartridge::Ie2ItFire && is_ie2_online_cartridge("ie2es", c) && c == Cartridge::Ie2EsFire, "scope: the other build IDs");
+    for (const char* code : {"BEEP", "BEBP", "BEEI", "BEBI", "BEES", "BEBS"}) {
+        expect(is_ie2_online_cartridge(code, c) && online_game_of(c) == 2 && !is_online_cartridge(code, c, false) &&
+                   is_online_cartridge(code, c, true), "scope: the other European IE2 cartridges, behind the flag too");
+    }
+    for (const char* other : {"BEEJ", "BEBJ", "YEEJ", "YEEF", ""}) {
+        expect(!is_ie2_online_cartridge(other, c), "scope: only the European IE2 cartridges");
     }
     // Behind the flag: refused without it, as before; IE1 never depends on it.
     expect(!is_online_cartridge("BEEF", c, false) && !is_online_cartridge("BEBF", c, false), "scope: IE2 refused without the flag");
     expect(is_online_cartridge("BEEF", c, true) && c == Cartridge::Ie2FrFire, "scope: IE2 accepted with the flag");
-    expect(!is_online_cartridge("BEEP", c, true), "scope: English IE2 not mapped yet");
     expect(is_online_cartridge("YEEP", c, false) && c == Cartridge::Ie1En, "scope: IE1 without the flag");
     // The test runs without NTR_ONLINE_IE2: the environment form refuses IE2.
     expect(!online_ie2_enabled() && !is_online_cartridge("BEEF", c), "scope: NTR_ONLINE_IE2 unset, IE2 refused");
@@ -83,6 +89,22 @@ void test_tables() {
                           a.scene_mgr_ptr_addr, a.g3d_glb_addr}) {
         expect(addr >= kArm9MainRamBase && addr < kArm9MainRamEnd && addr % 4 == 0,
                "tables: addresses in main RAM, aligned");
+    }
+    // The other languages: the same table, lower.
+    for (const auto& [fire, blizzard, shift] : {std::tuple{Cartridge::Ie2EnFire, Cartridge::Ie2EnBlizzard, 0x620u},
+                                                std::tuple{Cartridge::Ie2ItFire, Cartridge::Ie2ItBlizzard, 0x3C0u},
+                                                std::tuple{Cartridge::Ie2EsFire, Cartridge::Ie2EsBlizzard, 0x1E0u}}) {
+        for (Cartridge cart : {fire, blizzard}) {
+            const Ie1OverworldAddresses o = online_overworld_addresses(cart);
+            expect(ie2_bss_shift(cart) == shift && o.place_map_str_addr == a.place_map_str_addr - shift &&
+                       o.char_mgr_ptr_addr == a.char_mgr_ptr_addr - shift && o.scene_mgr_ptr_addr == a.scene_mgr_ptr_addr - shift &&
+                       o.event_running_addr == a.event_running_addr - shift && o.g3d_glb_addr == a.g3d_glb_addr - shift &&
+                       o.presence_overlay_area == a.presence_overlay_area - shift && o.movie_overlay_area == a.movie_overlay_area - shift &&
+                       o.field_alt_scene_id == a.field_alt_scene_id, "tables: another language");
+            const Ie1SaveAddresses save = ie1_save_addresses(cart), french = ie1_save_addresses(Cartridge::Ie2FrFire);
+            expect(save.manager_addr == french.manager_addr - shift && save.slot_addr == french.slot_addr - shift &&
+                       save.save_fn == french.save_fn && save.poll_fn == french.poll_fn, "tables: the save in another language");
+        }
     }
     const Ie1BootAddresses boot = ie2_boot_addresses(Cartridge::Ie2FrFire);
     expect(boot.app_addr == 0x020C44C0u, "tables: boot (g_app)");

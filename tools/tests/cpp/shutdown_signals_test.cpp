@@ -103,7 +103,7 @@ const GameVersion* game_versions(size_t& count) {
 }
 
 void station_put_agent() {}
-uint16_t station_guest_uid() { return 0; }
+uint64_t station_guest_memory() { return 0; }
 bool station_on() { return false; }
 const StationOther& station_other() {
     static const StationOther none;

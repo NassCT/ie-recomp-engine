@@ -13,6 +13,7 @@
 #pragma once
 
 #include <ntr/online_bridge.h>
+#include <ntr/quick_match_probe.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -684,6 +685,8 @@ public:
 
     // Real-time PvP match helpers (Roadmap 5.3; strict no-op returning false in Solo mode).
     bool join_matchmaking(MatchMode mode);
+    // Explicit NTR_VERSUS=quick loopback/developer test only; never auto-queues normal players.
+    void quick_match_test_tick(bool team_and_world_ready, uint64_t now_ms);
     bool leave_matchmaking();
     bool challenge_player(std::string target_character_id);
     bool respond_match_challenge(std::string challenge_id, bool accept, std::optional<std::string> reason = std::nullopt);
@@ -778,6 +781,7 @@ private:
     RemotePlayerTracker tracker_;
     MoveThrottle throttle_;
     MatchSessionClient match_client_;
+    QuickMatchProbe quick_match_probe_;
     void refuse_challenge(std::string reason);
     bool challenge_sent_ = false;  // an answer is due
     std::string challenged_id_;

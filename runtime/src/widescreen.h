@@ -160,34 +160,35 @@ struct WideTouchTracker {
     }
 };
 
-// Maximum allowed x of the field bag icon for a given widescreen margin.
-inline int wide_bag_max_x(int margin, int base_max, int extra_right) {
-    return base_max + std::min(std::max(0, margin), std::max(0, extra_right));
+// The field's bag icon, dragged anywhere: on a DS its x stays in 1..base_max (224: its 32 columns end at the
+// picture's edge). Widescreen gives it the same room up to the widened edges, on both sides.
+inline int wide_bag_min_x(int margin) { return 1 - std::max(0, margin); }
+inline int wide_bag_max_x(int margin, int base_max) { return base_max + std::max(0, margin); }
+
+inline int wide_bag_clamp(int x, int margin, int base_max) {
+    return std::clamp(x, wide_bag_min_x(margin), wide_bag_max_x(margin, base_max));
 }
 
-inline int wide_bag_clamp(int x, int margin, int base_max, int extra_right) {
-    return std::clamp(x, 1, wide_bag_max_x(margin, base_max, extra_right));
-}
+inline bool wide_bag_beyond(int x, int base_max) { return x < 1 || x > base_max; }
 
-// The stylus x handed to the field menu for a touch that began on the bag icon. The game puts
-// the icon at x - 16, clamped to 1..base_max, so on a DS the stylus (0..255) always stays on the
-// icon (x .. x + icon_size - 1, as 255 = 224 + 31). The wide x can run past the icon once the icon
-// is stopped at its widescreen limit (finger at 330, icon at 254..285): the game's touch buttons
-// then see the stylus lifted off the icon, the drag flag of the menu stays set and the next tap on
-// the bag only clears it instead of opening the menu. Kept on the icon, as on a DS.
-inline int wide_bag_touch_x(int x, int margin, int base_max, int extra_right, int icon_size) {
-    return std::clamp(x, 1, wide_bag_max_x(margin, base_max, extra_right) + icon_size - 1);
+// The stylus x handed to the field menu for a touch that began on the bag icon. The game puts the icon at
+// x - 16, clamped, so on a DS the stylus (0..255) always stays on the icon (x .. x + icon_size - 1, as
+// 255 = 224 + 31). A stylus past the stopped icon would leave it: the game's touch buttons then see it lifted
+// off the icon, the drag flag of the menu stays set and the next tap on the bag only clears it instead of
+// opening the menu. Kept on the icon, as on a DS.
+inline int wide_bag_touch_x(int x, int margin, int base_max, int icon_size) {
+    return std::clamp(x, wide_bag_min_x(margin), wide_bag_max_x(margin, base_max) + icon_size - 1);
 }
 
 // Resolves the bag icon's x during a drag or release in widescreen.
-// On the lift frame, the menu's copy of TPData drops back to the 4:3 right border (248..255):
-// preserve prev_wide_x only when lifted so dragging the bag back left through x 248..255
-// moves smoothly without freezing at the right limit.
-inline int wide_bag_resolve_x(int want_x, int prev_wide_x, bool lifted, int margin, int base_max, int extra_right) {
+// On the lift frame, the menu's copy of TPData drops back to the 4:3 border (0..7 or 248..255): an icon
+// beyond that border keeps its place then, and only then, so that dragging the bag back through these
+// columns moves smoothly without freezing.
+inline int wide_bag_resolve_x(int want_x, int prev_x, bool lifted, int margin, int base_max) {
     const int touch_x = want_x + 16;
-    const bool lifted_beyond =
-        lifted && prev_wide_x > base_max && touch_x >= kWideBaseWidth - 8 && touch_x <= kWideBaseWidth - 1;
-    return wide_bag_clamp(lifted_beyond ? prev_wide_x : want_x, margin, base_max, extra_right);
+    const bool right = prev_x > base_max && touch_x >= kWideBaseWidth - 8 && touch_x <= kWideBaseWidth - 1;
+    const bool left = prev_x < 1 && touch_x >= 0 && touch_x <= 7;
+    return wide_bag_clamp(lifted && (left || right) ? prev_x : want_x, margin, base_max);
 }
 
 // Extra native columns added on each side of the 256x192 DS frame:

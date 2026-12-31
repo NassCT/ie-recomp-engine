@@ -12,9 +12,10 @@
 namespace ntr {
 
 struct SkyChoice {
-    enum class Hour { Game, Clock, Cycle, Evening, Night } hour = Hour::Game;  // Clock: the PC's; Cycle: a day in 24 minutes
-    enum class Weather { Game, Changing, Snow, Rain, Storm, Fog, Petals } weather = Weather::Game;
+    enum class Hour { Game, Clock, Cycle, Evening, Night, Dawn } hour = Hour::Game;  // Clock: the PC's; Cycle: a day in 24 minutes
+    enum class Weather { Game, Changing, Snow, Rain, Storm, Fog, Petals, Blizzard, Leaves, Clouds } weather = Weather::Game;
     bool seasons = false;  // Changing: only what the month has
+    bool trials = false;   // Changing: the weathers under trial too, and none as strong as the last one
     bool ground = false;  // the techniques mark the pitch (ground_marks.h)
     bool sun = false;     // lighting = full
     bool on() const { return hour != Hour::Game || weather != Weather::Game || ground || sun; }
@@ -23,8 +24,8 @@ struct SkyChoice {
 
 // For the log.
 inline std::string sky_name(const SkyChoice& c) {
-    static constexpr const char* kHours[] = {"game", "clock", "cycle", "evening", "night"};
-    static constexpr const char* kWeathers[] = {"game", "changing", "snow", "rain", "storm", "fog", "petals"};
+    static constexpr const char* kHours[] = {"game", "clock", "cycle", "evening", "night", "dawn"};
+    static constexpr const char* kWeathers[] = {"game", "changing", "snow", "rain", "storm", "fog", "petals", "blizzard", "leaves", "clouds"};
     return std::string("hour ") + kHours[int(c.hour)] + ", weather " + kWeathers[int(c.weather)] + (c.seasons ? " by the season" : "") + (c.ground ? ", marks on the pitch" : "") + (c.sun ? ", sunlight" : "");
 }
 
@@ -36,6 +37,7 @@ inline SkyChoice sky_choice_of(std::string_view text) {
     if (has("cycle")) c.hour = SkyChoice::Hour::Cycle;
     if (has("evening")) c.hour = SkyChoice::Hour::Evening;
     if (has("night")) c.hour = SkyChoice::Hour::Night;
+    if (has("dawn")) c.hour = SkyChoice::Hour::Dawn;
     if (has("changing")) c.weather = SkyChoice::Weather::Changing;
     if (has("snow")) c.weather = SkyChoice::Weather::Snow;
     if (has("ground")) c.ground = true;
@@ -43,52 +45,61 @@ inline SkyChoice sky_choice_of(std::string_view text) {
     if (has("storm")) c.weather = SkyChoice::Weather::Storm;
     if (has("fog")) c.weather = SkyChoice::Weather::Fog;
     if (has("petals")) c.weather = SkyChoice::Weather::Petals;
+    if (has("blizzard")) c.weather = SkyChoice::Weather::Blizzard;
+    if (has("leaves")) c.weather = SkyChoice::Weather::Leaves;
+    if (has("clouds")) c.weather = SkyChoice::Weather::Clouds;
+    if (has("trials")) c.trials = true;
     if (has("sun")) c.sun = true;
     if (has("season")) c.seasons = true;
     return c;
 }
 
-// The weather of one turn. By the season: drawn, the clear sky two times in five. Else each six turns have all of them once,
-// in an order drawn again each time, and never the same twice in a row.
-inline SkyChoice::Weather weather_of(int64_t turn, int month, bool seasons) {
+// The weather of one turn. By the season: drawn, the clear sky two times in five. Else each round of turns has all of them
+// once, in an order drawn again each time, and never the same twice in a row. `trials`: those under trial too.
+inline SkyChoice::Weather weather_of(int64_t turn, int month, bool seasons, bool trials = false) {
     using Weather = SkyChoice::Weather;
     if (seasons) {
         const float drawn = sky::chance(uint32_t(turn) * 31u + 5u);
-        const bool winter = month == 12 || month <= 2, spring = month >= 3 && month <= 5;
+        const bool winter = month == 12 || month <= 2, spring = month >= 3 && month <= 5, autumn = month >= 9 && month <= 11;
+        if (trials && drawn < 0.16f) return Weather::Clouds;
+        if (trials && winter && drawn >= 0.82f && drawn < 0.9f) return Weather::Blizzard;
+        if (trials && autumn && drawn >= 0.75f) return Weather::Leaves;
         return drawn < 0.4f ? Weather::Game : drawn < 0.52f ? Weather::Fog : drawn < 0.75f ? (winter ? Weather::Snow : Weather::Rain)
              : winter ? (drawn < 0.9f ? Weather::Snow : Weather::Rain) : spring ? Weather::Petals : Weather::Storm;
     }
-    constexpr int kAll = 6;
-    const auto order = [](int64_t round) {
-        std::array<Weather, kAll> all = {Weather::Game, Weather::Petals, Weather::Snow, Weather::Rain, Weather::Storm, Weather::Fog};
-        for (int k = kAll - 1; k > 0; k--) std::swap(all[size_t(k)], all[size_t(std::min(k, int(sky::chance(uint32_t(round) * 97u + uint32_t(k)) * float(k + 1))))]);
+    constexpr std::array<Weather, 9> kEvery = {Weather::Game, Weather::Petals, Weather::Snow, Weather::Rain, Weather::Storm, Weather::Fog, Weather::Blizzard, Weather::Leaves, Weather::Clouds};
+    const int count = trials ? 9 : 6;
+    const auto order = [&](int64_t round) {
+        std::array<Weather, 9> all = kEvery;
+        for (int k = count - 1; k > 0; k--) std::swap(all[size_t(k)], all[size_t(std::min(k, int(sky::chance(uint32_t(round) * 97u + uint32_t(k)) * float(k + 1))))]);
         return all;
     };
-    const int64_t round = turn / kAll;
+    const int64_t round = turn / count;
     auto now = order(round);
-    if (now[0] == order(round - 1)[kAll - 1]) std::swap(now[0], now[1]);  // [1], not the last: the next round looks at that one
-    return now[size_t(turn % kAll)];
+    if (now[0] == order(round - 1)[size_t(count - 1)]) std::swap(now[0], now[1]);  // [1], not the last: the next round looks at that one
+    return now[size_t(turn % count)];
 }
 
-// A weather that changes: each ten minutes has one; the last ten seconds go over to the next.
-inline void changing_weather(sky::Look& look, int month, int64_t seconds, bool seasons) {
+inline void add_weather(sky::Look& look, SkyChoice::Weather w, float much = 1) {
     using Weather = SkyChoice::Weather;
-    constexpr int64_t kTurn = 600, kOver = 10;
-    const auto add = [&](int64_t turn, float much) {
-        const Weather w = weather_of(turn, month, seasons);
-        if (w == Weather::Snow) look.snow += much;
-        if (w == Weather::Rain || w == Weather::Storm) look.rain += much;
-        if (w == Weather::Storm) look.storm += much;
-        if (w == Weather::Fog) look.fog += much;
-        if (w == Weather::Petals) look.petals += much;
-    };
-    const int64_t turn = seconds / kTurn;
-    const float over = std::clamp(float(seconds % kTurn - (kTurn - kOver)) / float(kOver), 0.0f, 1.0f);
-    add(turn, 1 - over);
-    if (over > 0) add(turn + 1, over);
+    if (w == Weather::Snow || w == Weather::Blizzard) look.snow = much;
+    if (w == Weather::Blizzard) look.snow = look.blizzard = 1, look.fog = 0.62f;
+    if (w == Weather::Rain || w == Weather::Storm) look.rain = much;
+    if (w == Weather::Storm) look.storm = 1;
+    if (w == Weather::Fog) look.fog = much;
+    if (w == Weather::Petals) look.petals = 1;
+    if (w == Weather::Leaves) look.leaves = 1;
+    if (w == Weather::Clouds) look.clouds = 1;
 }
 
-// `minutes` of the day, for Hour::Clock and Hour::Cycle; `month` and `seconds` since any day, for the weather that changes. The evening comes from 17:30 on, the night from 20:00 to 6:00, the dawn is an evening.
+// A weather that changes: each ten minutes has one; the next comes in their last ten seconds (ease_look).
+inline void changing_weather(sky::Look& look, int month, int64_t seconds, const SkyChoice& c) {
+    constexpr int64_t kTurn = 600, kOver = 10;
+    const int64_t turn = (seconds + kOver) / kTurn;
+    add_weather(look, weather_of(turn, month, c.seasons, c.trials), c.trials ? 0.55f + 0.45f * sky::chance(uint32_t(turn) * 13u + 3u) : 1);
+}
+
+// `minutes` of the day, for Hour::Clock and Hour::Cycle; `month` and `seconds` since any day, for the weather that changes. The evening comes from 17:30 on, the night from 20:00 to 6:00, the dawn has its own light.
 inline sky::Look sky_look_at(const SkyChoice& c, int minutes, int month = 1, int64_t seconds = 0) {
     sky::Look look;
     if (c.hour == SkyChoice::Hour::Evening) look.dusk = 1;
@@ -99,28 +110,32 @@ inline sky::Look sky_look_at(const SkyChoice& c, int minutes, int month = 1, int
         look.night = minutes >= 12 * 60 ? falls : 1 - rises;
         look.dusk = minutes >= 12 * 60 ? between(17 * 60 + 30, 18 * 60 + 30) : 1 - between(7 * 60, 8 * 60);
         look.dusk = std::max(0.0f, look.dusk - look.night);
+        look.dawn = c.trials && minutes < 12 * 60 && look.dusk > 0 ? 1 : 0;
     }
-    if (c.weather == SkyChoice::Weather::Snow) look.snow = 1;
-    if (c.weather == SkyChoice::Weather::Rain || c.weather == SkyChoice::Weather::Storm) look.rain = 1;
-    if (c.weather == SkyChoice::Weather::Storm) look.storm = 1;
-    if (c.weather == SkyChoice::Weather::Fog) look.fog = 1;
-    if (c.weather == SkyChoice::Weather::Petals) look.petals = 1;
-    if (c.weather == SkyChoice::Weather::Changing) changing_weather(look, month, seconds, c.seasons);
+    if (c.hour == SkyChoice::Hour::Dawn) look.dusk = look.dawn = 1;
+    if (c.weather == SkyChoice::Weather::Changing) changing_weather(look, month, seconds, c);
+    else add_weather(look, c.weather);
     if (c.sun) look.sun = 1;
     return look;
 }
 
-// `look` with the hour, the light and the weather of `last`, a frame closer to its own: whole in ten seconds.
+// `look` with the hour, the light and the weather of `last`, a frame closer to its own: whole in ten seconds. What falls
+// comes and stops in six, a few drops or flakes first; the ground gets wet or white after it, dries or melts after it too.
 inline void ease_look(sky::Look& look, const sky::Look& last) {
-    constexpr float kStep = 1.0f / (10 * 60);
-    for (float sky::Look::*part : {&sky::Look::night, &sky::Look::dusk, &sky::Look::sun, &sky::Look::snow, &sky::Look::rain, &sky::Look::storm, &sky::Look::fog, &sky::Look::petals})
-        look.*part = std::clamp(look.*part, last.*part - kStep, last.*part + kStep);
+    using sky::Look;
+    constexpr float kStep = 1.0f / (10 * 60), kFalls = 1.0f / (6 * 60);
+    const auto ease = [&](float Look::*part, float step) { look.*part = std::clamp(look.*part, last.*part - step, last.*part + step); };
+    for (float Look::*part : {&Look::night, &Look::dusk, &Look::dawn, &Look::sun, &Look::fog, &Look::petals, &Look::leaves, &Look::clouds, &Look::storm, &Look::blizzard}) ease(part, kStep);
+    for (float Look::*part : {&Look::snow, &Look::rain}) ease(part, kFalls);
+    look.white = std::clamp(look.snow, last.lying() - kStep, last.lying() + kStep);
+    look.wet = std::clamp(look.rain, last.wetness() - kStep, last.wetness() + kStep);
 }
 
 // For the frames to come, on the scene of the towns and matches. `place`: another number in another place.
 // `ready`: it may come at any moment, the places of the polygons are kept.
 void gpu3d_set_sky(const sky::Look& look, bool match, uint32_t place, bool ready = false);
 bool gpu3d_sky_on();  // the place shown has it
+float gpu3d_sky_time();  // of the picture being drawn, as sky::Sky counts it
 void sky_set(const SkyChoice& choice);
 void sky_frame(bool replay = false);  // once per frame: chooses the look from the place the game is in
 bool sky_has_ground();  // the techniques can mark the pitch of this game

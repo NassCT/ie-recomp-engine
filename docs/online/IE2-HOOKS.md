@@ -1,7 +1,7 @@
 # IE2 online hooks (private test, roadmap 5.2)
 
-Status: **engine side done for the French cartridges** (Tempête de Feu `BEEF`, Tempête de Glace `BEBF`), behind
-`NTR_ONLINE_IE2=1`, development only. The server does not accept IE2 yet (section 5). Without the flag nothing
+Status: **engine side done for the European cartridges** (Firestorm `BEEF`, `BEEP`, `BEEI`, `BEES`; Blizzard `BEBF`, `BEBP`, `BEBI`,
+`BEBS`), behind `NTR_ONLINE_IE2=1`, development only. The server takes them behind `ONLINE_IE2_ENABLED`. Without the flag nothing
 changes: an IE2 cartridge is refused by the online layer exactly as before.
 
 IE2 runs on IE1's engine. Everything the IE1 online layer does ([`IE1-HOOKS.md`](IE1-HOOKS.md),
@@ -19,7 +19,7 @@ rules and the online menu; since roadmap 5.8 also the automatic save and the pla
 
 ## 1. What is game-agnostic now
 
-- `is_online_cartridge(code, out)`: a European IE1 cartridge, or `BEEF` / `BEBF` / `ie2fr` when
+- `is_online_cartridge(code, out)`: a European IE1 cartridge, or an IE2 one (its code, or `ie2fr`, `ie2en`, `ie2it`, `ie2es`) when
   `NTR_ONLINE_IE2=1` (exactly `1`, read once, only looked at for an IE2 code). Used by
   `OnlineSessionController::start` / `start_from_env`, `host_boot_reset_parameter` and the ghost test.
 - `online_overworld_addresses(cart)` / `online_boot_addresses(cart)`: IE1's or IE2's table.
@@ -61,9 +61,10 @@ The title scenes (`0x0A` menu, `0x0D` files), the modes (`1` title, `3` story, `
 parameter `0x15` are IE1's; the direct start's addresses are in `IE1-ONLINE-BOOT.md`, section 2. The IE2 save mirror (area byte, chapter, player name) is
 not mapped: the map comes from its name only.
 
-Only the French cartridges are mapped. The other European IE2 builds (`ie2en`, `ie2it`, `ie2es`: BSS moved by
-`-0x620` / `-0x3C0` / `-0x1E0` from `ie2fr`, `DEVELOPMENT.md`) take the same work: the literal votes with
-`G=ie2en` in the matching script, then one live check each.
+The tables are the French ones. In the other languages the data, the BSS and every overlay sit lower by one constant
+(`ie2_bss_shift`: English `0x620`, Italian `0x3C0`, Spanish `0x1E0`), and the code below `0x020A0604` stays. One exception:
+the direct start's `text_fn` (`0x020A0854`) is at `0x020A0858` in English. `test_versus_addresses.py` finds each address again
+with `tools/port_addresses.py`.
 
 ## 3. Verified live (BEEF, headless, Ehime west street save, screenshots kept outside the repository)
 
@@ -80,6 +81,9 @@ Only the French cartridges are mapped. The other European IE2 builds (`ie2en`, `
 - Without `NTR_ONLINE_IE2`: no `[online]` line, the game starts on its logos (mode 4) as before, even with
   `NTR_ONLINE_BOOT_TEST=1 NTR_ONLINE_GHOST_TEST=1`.
 
+- The other languages, on a local server (31 December): English in the world headless, and whole matches with the shoot-out
+  between languages ([`VERSUS.md`](VERSUS.md), section 6). A game older than them ignores a player on these cartridges.
+
 Not checked yet: a first online start without a save (name entry), a remote player from a real server, a match.
 The automatic save and the looks are checked in section 6.
 
@@ -91,7 +95,7 @@ python3 tools/bot/drive.py serve build/cmake-rel-ie2fr/game/ie2 ~/work ~/work/st
 python3 -m unittest tools/tests/test_ie2_online_hooks.py
 ```
 
-## 5. What the server must add (`NassCT/ie-recomp-server`, not changed)
+## 5. What the server had to add (`NassCT/ie-recomp-server`; done, for the four languages)
 
 1. `ie-protocol`: `Cartridge::Ie2FrFire` = `"BEEF"`, `Ie2FrBlizzard` = `"BEBF"` (later `BEEP`/`BEBP`,
    `BEEI`/`BEBI`, `BEES`/`BEBS`), with a `game()` (1 or 2) next to `ALL`.

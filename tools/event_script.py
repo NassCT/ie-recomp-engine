@@ -9,7 +9,8 @@ agent.json:
    "talk": ["Bonjour!", {"ask": "On y va?", "yes": ["En route!", {"log": "GO"}], "no": ["Une autre fois."]}]}
 
 "uid" is the player record that gives the look (unitbase.dat), "variant" a number of your own from 26 on, but 40, the
-engine's own agent of the station: the game's passers-by of IE2 have less, and answer with their own text. "talk": a line said, a question, or {"log": text}, a
+engine's own agent of the station: the game's passers-by of IE2 have less, and answer with their own text. "talk": a line said, a question, {"shop": n}, the
+counter of a shop ("sell": true to sell to it, "style": 0 food, 1 clothes, 2 boots), or {"log": text}, a
 command that writes to the game's debug log and does nothing else. A text may be one
 per language ({"fr": ..., "en": ...}). "\\n" is a new row (three a page, about 37 letters each), "\\f" a new page.
 The formats and what is known of the commands: docs/modding/WORLD.md. Nothing of the game is in what this file holds.
@@ -35,11 +36,15 @@ FUNCTION, WHEN, OPEN, CLOSE, ELSE, IF = 0x3001, 0x6012, 0x6001, 0x6002, 0x600C, 
 SAME_TEXT, THIS_MAP, EQUAL, SPOKEN_TO, SPOKEN_VARIANT = 0x7011, 0x4027, 0x7003, 0x4015, 0x405F
 LOOK, PUT, TURN = 0x3058, 0x305A, 0x305C
 SPEAKER, SAY, ASK, ANSWER, END_TALK, LOG = 0x301A, 0x301D, 0x3057, 0x4020, 0x301E, 0x3070
+SHOP_STYLE, SCREEN, NO_WINDOW, PICTURE_BACK = 0x4089, 0x307E, 0x4058, 0x3004
+BUY, SELL = 10, 16  # the screens of a shop
 CHAPTERS = {"ie1": (91000000, 91990000), "ie2": (21000000, 21990000)}
 
 
 class Script:
     """The commands of a script being written after those it has, with the strings they use."""
+
+    back = 0  # of the picture of the top screen after a shop, as each game does
 
     def __init__(self, code: bytes, text: bytes):
         self.code, self.text = bytearray(code), text_records(text)
@@ -102,6 +107,14 @@ def write_talk(s: Script, who: tuple[int, int], steps: list, depth: int, line) -
         if isinstance(step, dict) and "log" in step:
             s.add(LOG, step["log"].encode("ascii"))
             continue
+        if isinstance(step, dict) and "shop" in step:
+            # As the game's own counters do: the dialogue away, the look of the shop, its screen, the place again.
+            s.add(END_TALK)
+            s.add(NO_WINDOW, 0)
+            s.add(SHOP_STYLE, step.get("style", 0), step["shop"])
+            s.add(SCREEN, SELL if step.get("sell") else BUY, step["shop"])
+            s.add(PICTURE_BACK, s.back)
+            continue
         s.add(SPEAKER, 1, *who, 1)
         if isinstance(step, str) or "ask" not in step:
             s.add(SAY, line(step))
@@ -154,32 +167,38 @@ def packs(world: ie_world.World) -> tuple[str, str]:
     return tuple(localize("data_iz/script/" + n, world.lang) for n in names)
 
 
+def with_characters(lang: str, game: str, code: dict[int, bytes], text: dict[int, bytes],
+                    characters: list[dict]) -> dict[int, tuple[bytes, bytes]]:
+    """The chapters' scripts with the characters: (commands, texts) by number, not compressed."""
+
+    def line(t) -> bytes:
+        t = t if isinstance(t, str) else t.get(lang) or t["en"]
+        return encode(t.replace("\n", "\\n").replace("\f", "\\f"))
+
+    low, high = CHAPTERS[game]
+    out = {}
+    for key, d in code.items():
+        if low <= key < high and d and text.get(key):
+            s = Script(unpacked(d), unpacked(text[key]))
+            if not {ON_MAP, ON_TALK} <= {event for _, event in s.functions()}:
+                continue  # not a chapter's
+            s.back = int(game == "ie1")
+            for c in characters:
+                add_character(s, c, line)
+            out[key] = s.files()
+    return out
+
+
 def add(image: Path, characters: list[dict], out: Path) -> list[Path]:
     world = ie_world.World(image)
     if world.lang == "ja":
         raise SystemExit("error: European cartridges only")
-
-    def line(t) -> bytes:
-        t = t if isinstance(t, str) else t.get(world.lang) or t["en"]
-        return encode(t.replace("\n", "\\n").replace("\f", "\\f"))
-
     code_name, text_name = packs(world)
     code, text = world.pack(code_name), dict(world.pack(text_name))
-    low, high = CHAPTERS[world.game]
-    new_code, new_text, done = [], dict(text), []
-    for key, d in code:
-        if low <= key < high and d and text.get(key):
-            s = Script(unpacked(d), unpacked(text[key]))
-            if not {ON_MAP, ON_TALK} <= {event for _, event in s.functions()}:
-                new_code.append((key, d))  # not a chapter's
-                continue
-            for c in characters:
-                add_character(s, c, line)
-            done.append(key)
-            a, b = s.files()
-            d, new_text[key] = lz10.compress(a), lz10.compress(b)
-        new_code.append((key, d))
-    print(f"{len(done)} chapters: {', '.join(map(str, done))}")
+    made = with_characters(world.lang, world.game, dict(code), text, characters)
+    new_code = [(key, lz10.compress(made[key][0]) if key in made else d) for key, d in code]
+    new_text = text | {key: lz10.compress(t) for key, (_, t) in made.items()}
+    print(f"{len(made)} chapters: {', '.join(map(str, made))}")
     written = []
     for name, entries in ((code_name, new_code), (text_name, [(k, new_text[k]) for k, _ in world.pack(text_name)])):
         for ext, data in zip((".pkh", ".pkb"), write_pack(world.get(name + ".pkh"), entries)):

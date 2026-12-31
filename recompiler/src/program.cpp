@@ -63,10 +63,10 @@ void save(const fs::path& path, const std::string& text) {
 }
 
 // Code blobs (hand-written assembly the analyzer only knows by its start) find their own
-// routines through pc-relative addresses.
+// routines through pc-relative addresses. One translated whole has no entry inside.
 bool inside_blob(const Module& m, uint32_t addr) {
     for (const Routine& r : m.routines) {
-        if (!r.inner && r.name.rfind("blob_", 0) == 0 && addr > r.addr && addr < r.end) return true;
+        if (!r.inner && !r.whole_blob() && r.name.rfind("blob_", 0) == 0 && addr > r.addr && addr < r.end) return true;
     }
     return false;
 }

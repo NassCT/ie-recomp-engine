@@ -197,6 +197,7 @@ uint64_t g_last_places = 0;
 uint32_t g_first_key = 0, g_first_state = 0;  // a duel's first page (its areas): on the others B goes back, as X does
 uint64_t g_first_until = 0;                    // until then its areas are still being laid out, unless one is taken
 bool g_marker = false;
+bool g_marker_game = false;  // the game's own arrow is there already: over who has the ball
 // The second way to play a match (button_play_second_way): the player is picked by himself, stops with the stick, the
 // teammate a pass goes to is shown, and L stops the match to give everybody a run.
 bool g_second = true;
@@ -1159,6 +1160,7 @@ void match_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
     const bool dark = bright >> 14 == 2 && (bright & 31) >= 8;
     if (me >= 0 && g_open_play && !dark) {
         g_marker = true;
+        g_marker_game = me == f.holder;
         g_marker_x = int(f.p[me].x - f.cx);
         g_marker_y = int(f.p[me].y - f.cy);
         if (g_target >= 0) {
@@ -1285,7 +1287,7 @@ void place_input(uint16_t& buttons, uint16_t pressed, float sx, float sy, uint32
         g_moving = g_placed >= 0;
         if (g_moving) {
             const Player& p = f.p[g_placed];
-            g_marker = true;
+            g_marker = true, g_marker_game = false;
             g_marker_x = int(p.x - f.cx);
             g_marker_y = int(p.y - f.cy);
             if (aimed) order_move(f, g_placed, p.x + dx * 2, p.y + dy * 2);
@@ -1676,7 +1678,7 @@ int button_play_hints(ButtonHint* out, int max) {
 }
 
 bool button_play_marker(int& x, int& y) {
-    if (!g_marker) return false;
+    if (!g_marker || g_marker_game) return false;
     x = g_marker_x;
     y = g_marker_y;
     return x >= -8 && x < 264 && y >= -8 && y < 200;

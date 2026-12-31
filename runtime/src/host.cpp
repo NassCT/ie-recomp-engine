@@ -102,9 +102,11 @@
 //   NTR_VIRTUAL_PAD       a virtual gamepad for tests (see plug_virtual_pad)
 //   NTR_RESTART_EXIT_CODE given by the launcher: Restart (pause menu) exits with this code
 //                         and the launcher starts the game again (otherwise: a new process)
-//   NTR_STATION_GUEST     1: with the train, one player may come along (station_guest.h), as [game] station_guest = true
+//   NTR_STATION_GUEST     1: with the train, one player may come along (station_guest.h); behind this switch only
 //   NTR_STATION           1: the train between IE1 and IE2 (station.h), as [game] station = true. NTR_STATION_CHILD,
 //                         NTR_STATION_FROM and NTR_STATION_ARRIVES are what the train gives the game it starts
+//   NTR_TOURNAMENT        1: L + R held a second in the world starts three matches in a row (tournament.h); behind this
+//                         switch only
 //   NTR_GPU_API           overrides video.api
 //   NTR_PRESENT_DUMP=dir  each picture the window shows during the frames NTR_PRESENT_FRAMES=a-b, on an ideal
 //                         display (tools/smooth_check.py)
@@ -169,6 +171,7 @@
 #include <ntr/ie1_sprite_sheet.h>
 #include <ntr/ie2_online_hooks.h>
 #include <ntr/station.h>
+#include <ntr/tournament.h>
 #include <ntr/native_page.h>
 #include <ntr/nitro.h>
 #include <ntr/online_social.h>
@@ -182,6 +185,7 @@
 #include "button_play.h"
 #include "audio_pacer.h"
 #include "audio_telemetry.h"
+#include "field_figures.h"
 #include "frame_dump.h"
 #include "frame_pacer.h"
 #include "host_helpers.h"
@@ -207,6 +211,7 @@
 #include "shader_select.h"
 #include "small_screen.h"
 #include "smooth_clock.h"
+#include "tournament.h"
 #include "touch_pad.h"
 #include <ntr/match_marker_geometry.h>
 #include "android_speed.h"
@@ -2151,8 +2156,10 @@ void refused_save_tick() {
     if (!card_save_unwritten()) {
         if (next) toast(L("Your save is written now."), 4000000000ull);
         next = 0;
-    } else if (now >= next && !card_save_guest_refused()) {
-        toast(L("Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself."),
+    } else if (now >= next) {
+        toast(card_save_guest_refused()
+                  ? L("Your game was not saved: your guest could not be taken out of it. Your last good save is kept.")
+                  : L("Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself."),
               10000000000ull);
         next = now + 30000000000ull;
     }
@@ -5039,6 +5046,7 @@ void start_online_if_enabled() {
     // Remote players are drawn into the game's 3D frame (docs/online/IE1-REMOTE-PLAYERS.md); in
     // Solo mode no hook is installed.
     if (online || ghost_test_mode()) gpu3d_set_swap_hook(remote_players_swap_hook);
+    else field_figures_start();
     if (!online) return;
     NTR_LOG("[online] fair play: fast forward, rewind, savestates, auto A and restart are off\n");
     g_in.ff_latched = g_in.turbo_latched = false;
@@ -5195,13 +5203,80 @@ void start_ride() {
     g_ride.boot = online::online_boot_addresses(cart);
     g_ride.world = online::online_overworld_addresses(cart);
     g_ride.save = online::ie1_save_addresses(cart);
-    set_task_frame_hook(ride_guest_hook);
     if (!station_arrives()) return;
     g_ride.phase = Ride::Phase::Arriving;
     g_ride.start.begin();
 }
 
 void ride_away();  // below, with relaunch()
+
+// --- The offline tournament (tournament.h), behind NTR_TOURNAMENT=1 -----------------------
+
+void solo_guest_hook(Cpu& c) {
+    ride_guest_hook(c);
+    tournament_guest_frame(c);
+}
+
+void start_tournament() {
+    tournament_install();
+    if (tournament_ready() || station_on() || station_arrives()) set_task_frame_hook(solo_guest_hook);
+}
+
+void tell_tournament() {
+    TournamentScore s;
+    const TournamentNews news = tournament_take_news(s);
+    char text[160] = "";
+    char score[48];
+    std::snprintf(score, sizeof score, s.shootout ? "%d – %d (%d – %d)" : "%d – %d", s.mine, s.theirs, s.my_kicks, s.their_kicks);
+    switch (news) {
+    case TournamentNews::None: return;
+    case TournamentNews::Round: std::snprintf(text, sizeof text, L("Tournament: match %d of %d"), s.round, tournament::kRounds); break;
+    case TournamentNews::Won: std::snprintf(text, sizeof text, L("Won %s. The next team is stronger! Hold L + R to stop here."), score); break;
+    case TournamentNews::Champion: std::snprintf(text, sizeof text, L("%s: you have won the tournament!"), score); break;
+    case TournamentNews::Lost: std::snprintf(text, sizeof text, L("%s: the tournament ends here."), score); break;
+    case TournamentNews::Stopped: std::snprintf(text, sizeof text, "%s", L("The tournament is over. Your game is as you left it.")); break;
+    case TournamentNews::NotStarted: std::snprintf(text, sizeof text, "%s", L("The match could not start. Your game is as you left it.")); break;
+    }
+    NTR_LOG("[tournament] %s\n", text);
+    toast(text, 5000000000ull);
+}
+
+void tick_tournament() {
+    if (!tournament_ready()) return;
+    static int held = 0;
+    constexpr int kHeld = 60;
+    constexpr uint16_t kBoth = uint16_t(bit(8) | bit(9));  // R, L
+    held = ((g_in.buttons | g_auto.buttons | g_auto.bot_buttons) & 0x3FF) == kBoth ? held + 1 : 0;
+    online::Cartridge cart{};
+    if (!online::is_online_cartridge(game_version().game_code, cart, true)) return;
+    static const online::Ie1BootAddresses boot = online::online_boot_addresses(cart);
+    static const online::Ie1OverworldAddresses place = online::online_overworld_addresses(cart);
+    static const uint32_t fade_at = online::online_start_addresses(cart).fade_addr;
+    online::Arm9RamView ram;
+    ram.main_ram = memory().main_ram.data();
+    ram.main_ram_size = memory().main_ram.size();
+    online::Ie1AppState app;
+    online::read_ie1_app_state(ram, boot, app);
+    TournamentWorld world;
+    world.asked = held == kHeld;
+    world.in_match = app.valid && app.current_mode == online::kIe1AppModeMatch && app.requested_mode == 0;
+    if (!tournament_away() && g_ride.phase == Ride::Phase::None && app.valid && app.current_mode == online::kIe1AppModeStory) {
+        online::Ie1OverworldSnapshot at;
+        ram.active_main_overlay = place.presence_overlay_area ? overlay_at(place.presence_overlay_area) : -1;
+        ram.active_movie_overlay = place.movie_overlay_area ? overlay_at(place.movie_overlay_area) : -1;
+        online::read_ie1_overworld_from_ram(ram, place, at);
+        online::Ie1AutoSaveInput in;
+        in.story_mode = app.requested_mode == 0;
+        in.in_overworld = at.in_overworld;
+        in.busy = at.busy;
+        in.has_coordinates = at.has_coordinates;
+        in.map_id = at.map_id;
+        const auto level = [](int screen) { return rd16(fade_at + 4 + uint32_t(screen) * 0x0C); };
+        world.calm = online::Ie1AutoSave::safe(in) && fade_at != 0 && level(0) == 0 && level(1) == 0;
+    }
+    tournament_frame(world);
+    tell_tournament();
+}
 
 // `jumped`: a quick save was loaded or the rewind went a step back.
 void tick_ride(bool jumped) {
@@ -5457,7 +5532,7 @@ void tick_versus() {
     // Tests, without a server: NTR_VERSUS=host or join, with the wireless link of NTR_WM_LINK
     // (with one: versus_online.cpp).
     static const char* test = std::getenv("NTR_VERSUS");
-    if (test && !g_online.is_active() && !versus_on() && g_autosave.policy.safe_frames() > 0) {
+    if (test && online::local_versus_test_requested(test) && !g_online.is_active() && !versus_on() && g_autosave.policy.safe_frames() > 0) {
         versus_request(std::string_view(test) == "host" ? VersusRole::Host : VersusRole::Join);
         test = nullptr;
     }
@@ -5469,6 +5544,11 @@ void tick_versus() {
     versus_frame(world,
                  [] { g_autosave.policy.request(online::Ie1AutoSave::Reason::Interval); });
     if (g_online.is_active()) {
+        // Only an explicit local test opts into quick matchmaking. The native team and calm
+        // overworld are checked before a request can enter the real friendly queue.
+        if (test && online::quick_match_test_requested(test)) {
+            g_online.quick_match_test_tick(world.calm && !versus_on() && versus_team_complete(), online::steady_clock_ms());
+        }
         versus_online_frame(g_online);
         online_duel_tick();
         wait_for_other_console();
@@ -6643,6 +6723,7 @@ void online_duel_refused(const std::string& code) {
     if (code == "team_incomplete") return online_toast(online_text1(L("%s does not have eleven players yet"), name), 1);
     if (code == "no_answer") return online_toast(online_text1(L("%s did not answer"), name), 1);
     if (code == "blocked") return online_toast(L("You cannot contact this player"), 2);
+    if (code == "rate_limited") return online_toast(L("Too many requests: wait a little, then try again."), 2);
     online_toast(L("That did not work. Try again in a moment."), 2);
 }
 
@@ -8720,8 +8801,9 @@ void read_accessibility_settings() {
 
 SkyChoice sky_asked() {
     static const char* env = std::getenv("NTR_SKY");  // NTR_SKY=night+snow for tests
+    static const char* const trials = std::getenv("NTR_TRIALS");
     return sky_choice_of(env && *env ? env : g_app.config.get("video", "sky_time") + "+" + g_app.config.get("video", "sky_weather") +
-                                          (g_app.config.get_bool("video", "sky_seasons") ? "+season" : "") +
+                                          (g_app.config.get_bool("video", "sky_seasons") ? "+season" : "") + (trials && *trials == '1' ? "+trials" : "") +
                                           (sky_has_ground() && g_app.config.get_bool("video", "ground_marks") ? "+ground" : "") +
                                           (g_app.config.get("video", "lighting") == "full" ? "+sun" : ""));
 }
@@ -10846,7 +10928,7 @@ void rewind_tick() {
         g_in.rewinding = false;
         return;
     }
-    const bool held = g_in.rewind_held || in_span(g_clock.frame, g_auto.rewind_from, g_auto.rewind_to);
+    const bool held = !tournament_moving() && (g_in.rewind_held || in_span(g_clock.frame, g_auto.rewind_from, g_auto.rewind_to));
     if (!held) {
         if (g_in.rewinding) {
             NTR_LOG("[rewind] released at frame %llu\n", (unsigned long long)g_clock.frame);
@@ -11204,6 +11286,7 @@ void host_request_reset(uint32_t parameter) {
         versus_takes_exit(0);
         return;
     }
+    if (tournament_takes_reset()) return;
     if (g_boot.on && fresh_state() == FreshState::Kept) {  // online: the world again, the window stays
         NTR_LOG("[online] start: the game starts again in the world\n");
         host_online_loading();
@@ -11468,6 +11551,7 @@ bool host_online_start(online::Cartridge& cart) {
 uint32_t host_boot_reset_parameter() {
     online::Cartridge cart{};
     start_ride();
+    start_tournament();
     if (station_arrives()) return station_reset_parameter();
     if (!host_online_start(cart) || !online_start_ready()) return 0;
     g_boot.on = true;
@@ -11753,6 +11837,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     tick_online();
     tick_online_boot();
     tick_ride(jumped);
+    tick_tournament();
     tick_versus();
     tick_online_session();
     tick_online_autosave();

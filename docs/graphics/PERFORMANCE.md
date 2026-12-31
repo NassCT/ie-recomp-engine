@@ -56,6 +56,36 @@ IE2 4.1 / 5.0 / 3.7 → 3.5 / 4.2 / 3.0 ms.
 
 Without a window `resolution_3d` is not read: set `NTR_3D_SCALE`, or everything is measured at ×1.
 
+## The 2D that did not change (NTR_NATIVE_2D, 2026-12-31)
+
+At native size, half of the processor's time goes to the 2D, which draws every line of both screens at every frame.
+With `NTR_NATIVE_2D=1` (off by default) a line made of the same things as in the last frame is left as it is:
+
+- `kept_2d.h` knows what changed. Registers, palettes and sprite tables are compared. The video memory is taken out of
+  the table of written pages: the first write to a page goes through `slow_write*`, which writes it down and puts it
+  back. Before a line is drawn, the pages written since the last one are compared with what they held. It is
+  exact whenever the game writes, also in the middle of a screen.
+- `gpu2d.cpp` keeps, for each line, what it was drawn from. All the same: nothing is done. One layer changed: the
+  others come from the last frame. Only the 3D changed: its picture is put in its place in the 2D, taken apart
+  once (`Veil`).
+- Never kept: the lines with letters drawn again in high resolution, the frames of a display capture, the screens
+  shown straight from a video memory bank.
+
+Milliseconds of processor per frame, one thread, IE1 (chapter 11), a walk and a match played by the bot:
+
+| | walk | match |
+|---|---|---|
+| native size, all drawn | 3.77 | 2.36 |
+| native size, kept | 2.65 | 1.67 |
+| x4, all drawn | 22.2 | 9.4 |
+| x4, kept | 21.1 | 8.3 |
+
+The first 4,000 frames of IE2 (its opening, mostly 2D): 6.0 s of processor when all is drawn, 2.2 s when kept.
+
+It takes about 4 MB. `NTR_NATIVE_2D=2` is the check: everything is drawn, and what would have been kept is compared with it
+(`[2d]` in the log). `tools/tests/test_kept_2d.py` compares the two on made-up frames. This is also the ground for a 2D
+drawn by the graphics card: it says, layer by layer, what a picture is made of and what is new in it.
+
 ## Measurements
 
 Machine: the development container, 4 virtual CPUs shared with other jobs (load average 10 to 18 during the

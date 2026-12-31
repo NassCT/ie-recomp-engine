@@ -4,6 +4,7 @@
 // CPU-visible at 0x06000000-0x067FFFFF; banks in LCDC mode appear at 0x06800000. Texture
 // and extended-palette areas are seen only by the graphics engines. If two banks claim
 // the same granule, the bank with the higher letter is used (hardware would OR them).
+#include "kept_2d.h"
 #include "runtime.h"
 
 namespace ntr {
@@ -135,7 +136,7 @@ void configure_bank(int bank, uint8_t cnt) {
 void map_cpu_page(uint32_t addr, uint8_t* host) {
     const uint32_t page = addr >> 12;
     g_read_pages[page] = host;
-    g_write_pages[page] = host;
+    g_write_pages[page] = kept2d::changes.on ? nullptr : host;  // on: put there by the first write (kept_2d.h)
 }
 
 }  // namespace

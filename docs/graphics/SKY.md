@@ -10,21 +10,52 @@ Evening, night, snow, rain, storm, fog and petals, in the outdoor places and in 
 | `lighting` | `game`, `soft` (the soft shadows of SMOOTH-3D.md, indoors too), `full` (these and the sun, outdoors and in the matches) |
 | `ground_marks` | `true`, `false`: what the techniques leave on the pitch (below) |
 
-`NTR_SKY=night+snow` takes their place, for tests (the values above, `season`, `ground` and `sun`); `NTR_SKY_AT=1800000000` is the date, in seconds since 1970.
+`NTR_SKY=night+snow` takes their place, for tests (the values above, `season`, `ground` and `sun`); `NTR_SKY_AT=1800000000` is the date, in seconds since 1970; it goes on with the frames.
+
+**Under trial, in the menu only with `NTR_TRIALS=1`** (seen in both games, not validated by Nass): `sky_time = dawn`, `sky_weather = blizzard`, `leaves` or `clouds`; without it, a `config.ini` that has one plays as `game`. `NTR_SKY` takes them in every case. `NTR_TRIALS=1` also puts them among the weathers of `changing`.
 
 It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when it can, even when `renderer = software` (`renderer_asked` in `host.cpp`; not on Android; `NTR_RENDERER=software` still wins). When it cannot, or does not keep up, the processor does it, much more slowly. The log has a `[sky]` line each time the hour, the weather, whether this place has them, the size or who draws the 3D changes. The game knows nothing of it: nothing is written in its memory, and what it can read back (the picture at native size, a display capture) is the DS's.
 
 ## What is seen
 
-- **In a town**: a tint of the hour; at night the lit windows and lamps, their glow, and their light on the ground in front. The snow lies on what faces up, roofs included, thicker here and there; those who walk leave footprints, which new snow fills again in a minute and a half. The rain darkens the ground, makes puddles where the scene is reflected, and streaks.
-- **In a match seen from above**: snow on the grass, with the lines in red as is done on a snowy pitch; footprints, and a trail behind the ball. In the rain, puddles and rings where the drops land.
-- **In the duels and techniques**: the same as in a town, without the lamps; the sky gets darker at night.
+- **In a town**: a tint of the hour; at night the lit windows, their glow, and their light on the ground in front. The snow lies on what faces up, roofs included, thicker here and there; those who walk leave footprints, which new snow fills again in a minute and a half. The rain darkens the ground, makes puddles where the scene is reflected, and streaks.
+- **In a match seen from above**: snow on the grass, with the lines in red as is done on a snowy pitch, or on the beaten earth, whose lines keep their color; footprints, and a trail behind the ball. In the rain, puddles and rings where the drops land.
+- **In the duels and techniques**: the same as in a town, without the lit windows; the sky gets darker at night.
 - **Storm**: the rain, leaning and thicker, a darker light, and a lightning every few seconds: a soft light over the scene that fades, never a white screen.
 - **Fog**: thicker with the distance, in banks that drift; the lit windows color it at night.
 - **Petals**: they fall slowly, and some lie on the ground.
-- **Changing** (`changing_weather` in `sky_look.h`): each ten minutes of the PC's clock have a weather: all of them once an hour, a clear sky included, in an order that changes. With `sky_seasons`: none two times in five, snow from December to February only, petals from March to May. The last ten seconds go over to the next one. Every weather goes over to any other in ten seconds, and so do the hour and the light, by themselves or chosen in the menu (`ease_look`); in another place they are there at once. From rain to storm, each drop leans at its own moment.
+- **Blizzard** (trial): the snow, its flakes drawn out by the wind, and veils of snow that go by. Half the veils in a match, for the techniques to be seen.
+- **Leaves** (trial): of autumn, that turn as they fall, and in heaps on the ground.
+- **Clouds** (trial): a gray light, and the shadows of the clouds that go over the ground by day.
+- **Dawn** (trial): a pink and cool light. With `NTR_TRIALS=1`, it is also the one of the mornings of `clock` and `cycle`.
+- **Changing** (`changing_weather` in `sky_look.h`): each ten minutes of the PC's clock have a weather: all of them once an hour, a clear sky included, in an order that changes. With `sky_seasons`: none two times in five, snow from December to February only, petals from March to May. The last ten seconds go over to the next one. Every weather goes over to any other in ten seconds, and so do the hour and the light, by themselves or chosen in the menu (`ease_look`): what falls stops first, in six, the ground dries or melts after it; in another place they are there at once. From rain to storm, each drop leans at its own moment.
 - **The sun** (`sunlit`): what faces left and front is warm, what faces right is in the shade, the ground does not change. In the evening it is there without `lighting = full`.
 - **Indoors**, in the labyrinths, in the menus: nothing.
+
+## What the games already have
+
+Looked for in both games with the weather off (IE2's maps and movies, the scripts' effects). `sky_places.h` has the list, and `fit_look` what becomes of ours there. **The game's own is never covered.**
+
+| Place | In the game | Ours |
+|---|---|---|
+| IE2, the North Peak (`mr10b05`, `06`, `07`), until 30800 in the story | a blizzard: a picture of flakes laid over the view by the scripts, and the footprints of the story drawn on the ground | nothing at all; only our wind is heard |
+| IE2, the peak near the school (`mr10b08`), until 30800 | the same, lighter | the same |
+| IE2, Hokkaido's streets (`mr10b03`, `04`) | painted at night | the weathers, not the hour |
+| the tower (`mr02b91`, `92`), IE1's school yard (`mr01b91`), IE2's Nara (`mr09b06`) | painted at dusk | the weathers, not the hour |
+
+There, our snow and our fog take the light of the painted hour (`own_dusk`, `own_night`). With `changing` only, the rain of the north (`mr10`) is snow, and it never snows in Okinawa (`mr15`); a weather chosen by hand comes everywhere else. No rain, storm or footprints of the player were found in the games. The movies are left alone.
+
+## The sound
+
+`weather_sound.h`, made sample by sample from noise and sines: no recording, no file, nothing of a game.
+
+- **Rain**: the hiss of the drops, the ground further away, and the drops that land close, one by one, some in a puddle.
+- **Storm**: a heavier rain, wind in gusts, and thunder. The thunder follows its lightning by a quarter of a second to two and a half; the later, the weaker. One lightning in three has none.
+- **Snow**: a soft wind; half as strong again in a **blizzard**, weaker with the **leaves**. **Fog, petals, clouds, the hours**: nothing.
+
+It follows the weather that is shown (`hear` in `sky.cpp`): the ten seconds from one to the other, nothing indoors, in a film, or when the 3D is at the DS's size, where no weather is drawn. At a door it goes in 0.6 s, thunder included. It is added to the game's sound in `sound_vblank` (`arm7_sound.cpp`), so the volume, mute and `NTR_WAV` apply to it, and it is in no savestate. There is no setting for it alone.
+
+The cartridges were searched for a rain, a wind or a thunder of their own: none was found (their sounds have numbers, not names), and the scripts of IE2's snowy places start none. With a weather chosen, the North Peak, where the game's own snow falls instead of ours, has our wind.
 
 ## The ground
 
@@ -50,7 +81,7 @@ A light of the game seen through, bright and blue (the ball on the ground that m
 
 The units are those of the characters: some 14 high in a duel, a tenth of that in a town.
 
-The match seen from above has no camera: it is flat tiles, all at one depth, behind quads for the characters. The corner of the first tile is the same in every picture up to a whole tile, and gives the scroll (`field_of`).
+The match seen from above has no camera: it is flat tiles, all at one depth, behind quads for the characters. The corner of the first tile is the same in every picture up to a whole tile, and gives the scroll (`field_of`). Most pitches have small tiles, 30 at least in a picture; some have large ones, 16.
 
 Footprints are a grid of 1024 x 1024 squares that starts over (`Tracks`). A character is found by its quad, or by its shadow in the match seen from above. They are not in the savestates: after a load or a rewind, the old ones stay until the snow fills them.
 
@@ -63,7 +94,7 @@ Footprints are a grid of 1024 x 1024 squares that starts over (`Tracks`). A char
 - A savestate also keeps the enlarged picture of its moment, effect included: loaded with the effect off, it can be seen for a frame.
 - The Japanese IE1 has it in the matches only: where it keeps the name of the place (`NTR_PLACE_MAP`) is not known.
 - The preview of the Display page does not show it.
-- Windows are found by their color (blue glass on what stands upright): a few blue signs light up too.
+- The windows that light up are a list of the games' own pictures, chosen by eye (`runtime/src/sky_windows.h`): a picture changed by a mod or a texture pack, or one the list does not have, stays dark. The street lamps do not light up.
 - The effects are drawn on the scene only. In a 2D screen of the game, there are none.
 - At ×10 in a very wide window (only through the file), the graphics card has no room for it: no effect.
 

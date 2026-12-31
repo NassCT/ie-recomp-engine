@@ -224,6 +224,28 @@ void poll(Cpu& c);
 // MOVS/SUBS pc, lr and LDM ^ with pc: back from an exception, CPSR from SPSR.
 void exception_return(Cpu& c);
 
+// A code blob translated whole (recompiler/src/translate.cpp). It works on a copy of the state,
+// which the compiler can keep in host registers, and writes it back before anything else looks.
+// blob_interpret() goes on from `pc` in the interpreter, until the address `stop` (lr on entry).
+void blob_interpret(Cpu& c, uint32_t pc, uint32_t stop);
+#if defined(__GNUC__) || defined(__clang__)
+#define NTR_BLOB_CODE __attribute__((flatten))  // the copy must not escape to a helper left out of line
+#else
+#define NTR_BLOB_CODE
+#endif
+#define NTR_BLOB_IN(c, g) \
+    ::ntr::Cpu c##_copy = g; \
+    ::ntr::Cpu& c = c##_copy
+#define NTR_BLOB_OUT(c, g) (g = c)
+#define NTR_BLOB_POLL(c, g)               \
+    do {                                  \
+        if (--c.budget < 0) [[unlikely]] { \
+            g = c;                        \
+            ::ntr::poll(g);               \
+            c = g;                        \
+        }                                 \
+    } while (0)
+
 // Code that could not be translated was reached: the runtime reports it and stops.
 [[noreturn]] void unhandled(Cpu& c, uint32_t pc, const char* what);
 

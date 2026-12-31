@@ -377,6 +377,7 @@ main	0x02035584	Font2_BlitLinear8	port ie2fr: same function sizes as there, 3 ne
 main	0x0203f1dc	Input_PollTouch	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x020405cc	Fonts_Load	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x02094564	Sprites_Draw	r0: the sprite manager, r1: the pass; draws every sprite shown with 3D polygons (BEEI: found by its callers, ie2fr 0x02094564)
+main	0x02093a9c	Sprite_DrawPart	r0: the sprite manager, r1: the sprite, r2: its part, r3: the pass; returns 0 without drawing an unturned part out of 256x192 (x from 255, y from 191, or its other side below 0)
 main	0x0209e2c8	Bag_SetPlace	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x0209e2d8	Bag_GetPlace	port ie2fr: same function sizes as there, 3 neighbours on each side
 main	0x020a01cc	Task_ClearEntries	port ie2fr: same function sizes as there, 3 neighbours on each side

@@ -1,0 +1,14 @@
+newmtl front
+map_Kd front.png
+newmtl side
+map_Kd side.png
+newmtl sign
+map_Kd sign.png
+newmtl awning
+map_Kd awning.png
+newmtl roof
+map_Kd roof.png
+newmtl machine
+map_Kd machine.png
+newmtl crate
+map_Kd crate.png

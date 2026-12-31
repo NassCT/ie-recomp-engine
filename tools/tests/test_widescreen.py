@@ -185,6 +185,7 @@ class Ie1WidescreenConfigTest(unittest.TestCase):
         "Bag_SetPlace": "wide_bag_set",
         "Bag_GetPlace": "wide_bag_get",
         "FieldMenu_OnTouch": "wide_bag_fit",
+        "Sprite_DrawPart": "wide_bag_draw",
         "Sprite3D_IsOnScreen": "wide_sprite_cull",
     }
     IE1_SHIFTS = {"ie1": 0x0, "ie1en": 0x560, "ie1it": 0x200, "ie1es": 0x120}
@@ -227,6 +228,7 @@ class Ie1WidescreenConfigTest(unittest.TestCase):
                     "Bag_GetPlace": ("main", 0x0209B448),
                     "FieldMenu_OnTouch": ("ov000", 0x021058EC - shift),
                     "Sprite3D_IsOnScreen": ("main", 0x02095C74),
+                    "Sprite_DrawPart": ("main", 0x020912AC),
                 }
                 for fn, (mod, addr) in expected_names.items():
                     self.assertEqual(names.get(fn), (mod, addr), f"{game} names.tsv {fn}")
@@ -267,7 +269,6 @@ class Ie1WidescreenConfigTest(unittest.TestCase):
                     "NTR_WIDE_BAG_ICON_X": 0x104,
                     "NTR_WIDE_BAG_PLACE": 0x938,
                     "NTR_WIDE_BAG_MAX_X": 224,
-                    "NTR_WIDE_BAG_RIGHT": 30,
                     "NTR_WIDE_BAG_SPRITE": 0xFA,
                     "NTR_WIDE_BAG_SET_SHOWN": 0x02100898 - shift,
                     "NTR_WIDE_WORLD_TO_SCR": 0x0202BAFC,

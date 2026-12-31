@@ -32,6 +32,7 @@
 #include "native_sound.h"
 #include "pxi.h"
 #include "runtime.h"
+#include "weather_sound.h"
 
 namespace ntr {
 
@@ -1365,11 +1366,17 @@ void sound_advance() {
     }
 }
 
+// Over what the game plays, and only in what is heard: nothing of it is in a savestate.
+WeatherSound g_weather(kSoundHz);
+void sound_weather(float rain, float storm, float wind) { g_weather.set(rain, storm, wind); }
+void sound_thunder(float delay, float closeness) { g_weather.strike(delay, closeness); }
+
 void sound_vblank() {
     sound_advance();
     if (g_dse_wait > 0) g_dse_wait--;
     if (!g_natives.empty()) native_update(false);
     publish_status();
+    g_weather.mix(g_frame_samples.data(), g_frame_samples.size() / 2);
     if (!g_frame_samples.empty()) host_audio_push(g_frame_samples.data(), g_frame_samples.size() / 2);
     g_frame_samples.clear();
 }

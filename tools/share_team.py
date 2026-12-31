@@ -40,7 +40,10 @@ PLAYER, LINEUP = 0x70, 16
 CARD_PLAYERS, CARD_TEAM, CARD_LINEUP = 0xD4, 0x7D4, 0x814
 FEWEST_PLAYERS = 11
 FORMATION, CREST, MULTI_FORMATION = 0x22, 0x2D, 0x3E  # in the team's 0x40 bytes
-FIRST_CREST = 101
+CRESTS = range(101, 125)            # those a player chooses from; the first one for a team that has none
+ELEVENS = range(1, 28)              # the formations of eleven players (fmt.pkb); the next ones are of matches of four
+KITS, ITEMS, MOVES = 484, 1024, 512  # records of wearset.dat, item.dat, command.dat
+PARTNERS, UIDS = 0x1C, 0x1000  # two partners for each technique; players' numbers stop at 2930 (unitno.dat)
 SHIRT_NUMBER, MULTI_SHIRT_NUMBER = 0x57, 0x65         # in a player's record: his place in the lineup
 GIFTS = (11, 21)                    # what the games offer for a win when they find nothing the sender lacks
 MESSAGE = 0x80
@@ -119,8 +122,11 @@ def make_card(d: bytes, multi: bool = False) -> tuple[Layout, bytes]:
     if multi:
         team[FORMATION:FORMATION + 2], team[MULTI_FORMATION:MULTI_FORMATION + 2] = \
             team[MULTI_FORMATION:MULTI_FORMATION + 2], team[FORMATION:FORMATION + 2]
-    if not team[CREST]:
-        team[CREST] = FIRST_CREST  # a team never named for the wireless modes has none
+    for at in (FORMATION, MULTI_FORMATION):
+        if u16(team, at) not in ELEVENS:
+            struct.pack_into("<H", team, at, ELEVENS[0])
+    if team[CREST] not in CRESTS:
+        team[CREST] = CRESTS[0]  # a team never named for the wireless modes has none
 
     card = bytearray(CARD)
     profile = layout.save.BODY_START + 0x400
@@ -180,6 +186,15 @@ def check_card(card: bytes) -> None:
             or sorted(uids) != sorted(u16(card, at + 4) for at in records) \
             or not all(1 <= card[at + 0x4A] <= 99 for at in records):
         raise SaveError("the players of this shared team do not match its lineup")
+    if any(u16(card, CARD_TEAM + at) not in ELEVENS for at in (FORMATION, MULTI_FORMATION)):
+        raise SaveError("this shared team asks for a formation that is not one of eleven players")
+    if card[CARD_TEAM + CREST] not in CRESTS:
+        raise SaveError("this shared team asks for a crest that no player can choose")
+    items = [CARD_TEAM + at for at in (0x30, 0x32, 0x34)] + [at + o for at in records for o in (0x0E, 0x10, 0x12, 0x14)]
+    if u16(card, CARD_TEAM + 0x26) >= KITS or any(u16(card, at) >= ITEMS for at in items) \
+            or any(u16(card, at + 0x38 + 2 * i) >= MOVES for at in records for i in range(6)) \
+            or any(u16(card, at + o) >= UIDS for at in records for o in (4, *range(PARTNERS, PARTNERS + 24, 2))):
+        raise SaveError("this shared team asks for a thing that is not in the game's tables")
     for at, size in ((0x1C, 0x18), (0x34, 0x18), (0x4C, MESSAGE), (CARD_TEAM, 0x20)):
         if 0 not in card[at:at + size]:
             raise SaveError("a text of this shared team has no end")

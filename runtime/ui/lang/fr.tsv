@@ -1277,6 +1277,7 @@ Match with the buttons	Match avec les boutons
 New: our player is picked and stops by himself, a white arrow shows who gets the pass, and L stops the match to draw the runs. Before: the older way.	Nouveau : notre joueur est choisi et s'arrête tout seul, une flèche blanche montre qui reçoit la passe, et L arrête le match pour tracer les courses. Avant : l'ancienne façon.
 New (trial)	Nouveau (essai)
 Your save could not be written: the disk may be full. Make room and keep the game open, it tries again by itself.	Ta sauvegarde n'a pas pu être écrite : le disque est peut-être plein. Fais de la place et laisse le jeu ouvert, il réessaie tout seul.
+Your game was not saved: your guest could not be taken out of it. Your last good save is kept.	Ta partie n'a pas été sauvegardée : ton invité n'a pas pu en être retiré. Ta dernière bonne sauvegarde est gardée.
 Your save is written now.	Ta sauvegarde est bien écrite maintenant.
 Close the game? Your last save could not be written: it will be lost.	Fermer le jeu ? Ta dernière sauvegarde n'a pas pu être écrite : elle sera perdue.
 Go back to the title screen? Your last save could not be written: it will be lost.	Revenir à l'écran titre ? Ta dernière sauvegarde n'a pas pu être écrite : elle sera perdue.
@@ -1342,7 +1343,7 @@ APPEARANCE	APPARENCE
 QUALITY	QUALITÉ
 SMOOTHNESS	FLUIDITÉ
 WINDOW	FENÊTRE
-Off: the game is in a window. F11 switches during the game.	Désactivé : le jeu est dans une fenêtre. F11 change pendant la partie.
+Play in a window or on the whole screen. F11 switches during the game.	Jouer dans une fenêtre ou en plein écran. F11 change pendant la partie.
 Main volume	Volume général
 Sound effects	Effets sonores
 Audio output	Sortie audio
@@ -1387,3 +1388,14 @@ Left-handed controls	Commandes pour gauchers
 Moves movement controls to the right and action buttons to the left. Screens and stylus stay unchanged.	Place les commandes de déplacement à droite et les boutons d’action à gauche. Les écrans et le stylet restent inchangés.
 Distinct match markers	Repères de match distincts
 A white chevron marks the controlled player; a hollow diamond marks the pass target. Only for the existing button-play indicators.	Un chevron blanc indique le joueur contrôlé ; un losange évidé indique le destinataire de la passe. Uniquement pour les repères existants du jeu aux boutons.
+Friendly match: %s in queue	Match amical : %s dans la file
+Dawn	Aube
+Blizzard	Blizzard
+Autumn leaves	Feuilles d'automne
+Passing clouds	Nuages de passage
+Tournament: match %d of %d	Tournoi : match %d sur %d
+Won %s. The next team is stronger! Hold L + R to stop here.	Gagné %s. L'équipe suivante est plus forte ! Maintiens L + R pour t'arrêter là.
+%s: you have won the tournament!	%s : tu as gagné le tournoi !
+%s: the tournament ends here.	%s : le tournoi s'arrête ici.
+The tournament is over. Your game is as you left it.	Le tournoi est terminé. Ta partie est telle que tu l'as laissée.
+The match could not start. Your game is as you left it.	Le match n'a pas pu commencer. Ta partie est telle que tu l'as laissée.

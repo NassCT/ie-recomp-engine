@@ -149,15 +149,49 @@ def _commands(steps: list[tuple[int, list[int]]]) -> bytes:
     return bytes(out)
 
 
+def _quad(one: tuple, two: tuple) -> tuple | None:
+    """The four corners of two triangles that are the halves (a, b, c) and (a, c, d) of a flat face without a hollow."""
+    if one[0] != two[0] or one[2] != two[1]:
+        return None
+    corners = (*one, two[2])
+    at = [c[0] for c in corners]
+    turns = []
+    for i in range(4):
+        u, v = ([at[(i + j + 1) % 4][k] - at[(i + j) % 4][k] for k in range(3)] for j in (0, 1))
+        turns.append((u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]))
+    sizes = [math.hypot(*t) for t in turns]
+    if min(sizes) < 1e-6:
+        return None
+    first = [v / sizes[0] for v in turns[0]]
+    if any(sum(a * b for a, b in zip(first, t)) < 0.9999 * s for t, s in zip(turns, sizes)):
+        return None
+    return corners
+
+
+def _faces(part: Part) -> tuple[list[tuple], list[tuple]]:
+    """Its quads, then the triangles left: two halves drawn apart show a line of wrong pixels where they meet."""
+    quads, alone, i = [], [], 0
+    while i < len(part.triangles):
+        quad = _quad(*part.triangles[i:i + 2]) if i + 1 < len(part.triangles) else None
+        (quads if quad else alone).append(quad or part.triangles[i])
+        i += 2 if quad else 1
+    return quads, alone
+
+
 def _shape(part: Part, picture: Picture, scale: float) -> bytes:
-    steps, last_colour, last_uv = [(_BEGIN, [0])], None, None
-    for corners in part.triangles:
-        # A texture coordinate goes up to 2047 pixels: a triangle is brought near 0 by whole textures.
+    quads, alone = _faces(part)
+    return _commands([s for kind, faces in ((1, quads), (0, alone)) if faces for s in _run(kind, faces, part.texture, picture, scale)])
+
+
+def _run(kind: int, faces: list[tuple], texture: str, picture: Picture, scale: float) -> list[tuple]:
+    steps, last_colour, last_uv = [(_BEGIN, [kind])], None, None
+    for corners in faces:
+        # A texture coordinate goes up to 2047 pixels: a face is brought near 0 by whole textures.
         shift = [math.floor(min(c[1][k] for c in corners)) for k in (0, 1)]
         for at, uv, rgb in corners:
             st = [round((uv[k] - shift[k]) * (picture.width, picture.height)[k] * 16) for k in (0, 1)]
             if max(st) > 0x7FFF:
-                raise Nitro3dError(f"{part.texture}: repeated too many times over one triangle; cut it in smaller ones")
+                raise Nitro3dError(f"{texture}: repeated too many times over one face; cut it in smaller ones")
             colour = _rgb555(rgb)
             if colour != last_colour:
                 steps.append((_COLOR, [colour]))
@@ -167,7 +201,7 @@ def _shape(part: Part, picture: Picture, scale: float) -> bytes:
             x, y, z = (min(0x7FFF, max(-0x8000, round(v / scale * 4096))) & 0xFFFF for v in at)
             steps.append((_VTX_16, [x | y << 16, z]))
     steps.append((_END, []))
-    return _commands(steps)
+    return steps
 
 
 def write_model(name: str, parts: list[Part], pictures: list[Picture]) -> bytes:
@@ -217,14 +251,14 @@ def write_model(name: str, parts: list[Part], pictures: list[Picture]) -> bytes:
     size = ofs_shp + len(shp)
     low = [min(v[k] for v in corners) for k in range(3)]
     high = [max(v[k] for v in corners) for k in range(3)]
-    triangles = sum(len(p.triangles) for p in parts)
+    quads, triangles = (sum(map(len, kind)) for kind in zip(*(_faces(p) for p in parts)))
     box = [round(v / scale * 4096) for v in low + [h - b for h, b in zip(high, low)]]
     # The box is on the scale of the vertices; a side can be 16 long there, one more bit than a number has.
     more = 1
     while max(abs(v) for v in box) // more > 0x7FFF:
         more *= 2
-    info = struct.pack("<8BiiHHHH6hii", 0, 2, 3, 1, count, count, 1, 0, scale * 4096, 4096 // scale, min(3 * triangles, 0xFFFF),
-                       min(triangles, 0xFFFF), min(triangles, 0xFFFF), 0, *(v // more for v in box), scale * more * 4096, 4096 // (scale * more))
+    info = struct.pack("<8BiiHHHH6hii", 0, 2, 3, 1, count, count, 1, 0, scale * 4096, 4096 // scale, min(3 * triangles + 4 * quads, 0xFFFF),
+                       min(triangles + quads, 0xFFFF), min(triangles, 0xFFFF), min(quads, 0xFFFF), *(v // more for v in box), scale * more * 4096, 4096 // (scale * more))
     model = struct.pack("<5I", size, ofs_sbc, ofs_mat, ofs_shp, size) + info + node + sbc + mat + shp
     names = dictionary([(name, struct.pack("<I", 8 + dictionary_size(1, 4)))])
     mdl0 = struct.pack("<4sI", b"MDL0", 8 + len(names) + len(model)) + names + model

@@ -88,7 +88,7 @@ bool exits_when_at_least(uint32_t a, uint32_t w, uint32_t dispatch_addr) {
 class Routine2Cpp {
 public:
     Routine2Cpp(const Image& img, const Module& mod, const Routine& rt, Tally& tally)
-        : img_(img), mod_(mod), rt_(rt), tally_(tally) {}
+        : img_(img), mod_(mod), rt_(rt), tally_(tally), blob_(rt.whole_blob()) {}
 
     std::string run();
     void analyze(bool verify);
@@ -124,7 +124,14 @@ private:
     std::string emit_thumb_switch(uint32_t addr, const Reg& rm) const;
     std::string go(uint32_t target, bool thumb);
     std::string call(uint32_t target, bool thumb, uint32_t ret);
-    static std::string jump(const std::string& target) { return "call_indirect(c, " + target + "); return;"; }
+    std::string jump(const std::string& target) const {
+        return blob_ ? leap(target) : "call_indirect(c, " + target + "); return;";
+    }
+    void blob_flow(const Insn& i, std::vector<uint32_t>& targets);
+    bool blob_steps_aside(const Insn& i) const;
+    std::string leap(const std::string& target) const;
+    std::string blob_head() const;
+    std::string blob_tail() const;
     std::string unhandled(uint32_t addr, const std::string& why);
     std::string callee_symbol(uint32_t target, bool thumb);
     void scan_step(const Insn& i);
@@ -141,6 +148,8 @@ private:
     std::set<uint32_t> labels_;
     std::map<uint32_t, std::vector<uint32_t>> switches_;
     std::map<uint32_t, std::vector<uint32_t>> thumb_switches_;
+    const bool blob_;                // one function for a whole code blob ("whole blobs", below)
+    std::set<uint32_t> landings_;    // whole blobs: where a computed jump may arrive
     bool keeps_lr_ = true;
     bool verify_ = false;
     uint32_t here_ = 0;
@@ -613,7 +622,107 @@ bool Routine2Cpp::flow_thumb(const Insn& i, std::vector<uint32_t>& targets) {
 }
 
 bool Routine2Cpp::flow(const Insn& i, std::vector<uint32_t>& targets) {
-    return rt_.thumb ? flow_thumb(i, targets) : flow_arm(i, targets);
+    const bool falls = rt_.thumb ? flow_thumb(i, targets) : flow_arm(i, targets);
+    if (blob_) blob_flow(i, targets);
+    return falls;
+}
+
+// --- whole blobs --------------------------------------------------------------
+//
+// The Mobiclip decoder jumps through tables of offsets ("sub r5, pc, #k; ldr r6, [r5, r1, lsl #2];
+// add pc, r5, r6") and calls by putting any address in lr. No part of it is a routine of its own,
+// so all of it is one function: a jump to a computed address sets `bt` and goes to the dispatcher
+// at the end, a switch over the places such a jump may reach. An address the search below missed
+// is not an error: blob_interpret() goes on from there, instruction by instruction, and says so.
+// The function ends where the interpreter would, at the address lr held on entry, and lets time
+// advance at the same jumps, so that the game sees the same thing either way.
+
+void Routine2Cpp::blob_flow(const Insn& i, std::vector<uint32_t>& targets) {
+    constexpr uint32_t kMaxTable = 256;
+    auto land = [&](uint32_t a) {
+        if (!local(a) || (a & 3) != 0) return false;
+        landings_.insert(a);
+        targets.push_back(a);
+        return true;
+    };
+    if (i.kind == Kind::Branch && i.link) {
+        if (!i.to_thumb && local(i.target)) targets.push_back(i.target);
+        land(i.ret);
+        return;
+    }
+    if (i.kind == Kind::BranchReg && i.link) {
+        land(i.ret);
+        return;
+    }
+    if (i.kind != Kind::Alu || i.rd.n == 15 || compare(i.op)) return;
+    if (i.op == MOV && !i.operand.is_imm && !i.operand.by_reg && i.operand.rm.n == 15) {
+        land(i.addr + 8);  // mov lr, pc
+        return;
+    }
+    if (i.rn.n != 15 || !i.operand.is_imm || (i.op != ADD && i.op != SUB)) return;
+    // A place in the blob: code, a table of offsets from itself, or, with the "add rD, rD, #hi"
+    // that may follow, the lower half of one of those.
+    auto place = [&](uint32_t base) {
+        for (uint32_t k = 0; k < kMaxTable; k++) {
+            auto offset = mod_.peek_word(base + 4 * k);
+            if (!offset || (*offset & 3) != 0 || !local(base + *offset)) break;
+            land(base + *offset);
+        }
+        auto word = local(base) && (base & 3) == 0 ? mod_.peek_word(base) : std::nullopt;
+        if (word && decode_arm(base, *word).kind != Kind::Undefined) land(base);
+    };
+    const uint32_t v = i.op == ADD ? i.rn.pcv + i.operand.imm : i.rn.pcv - i.operand.imm;
+    place(v);
+    for (uint32_t a = i.addr + 4; a <= i.addr + 8 && local(a); a += 4) {
+        const Insn next = decode_arm(a, mod_.peek_word(a).value_or(0));
+        if (next.kind != Kind::Alu || next.rd.n != i.rd.n || next.rn.n != i.rd.n || !next.operand.is_imm) continue;
+        if (next.op == ADD) place(v + next.operand.imm);
+        if (next.op == SUB) place(v - next.operand.imm);
+    }
+}
+
+// What a whole blob leaves to the interpreter: nothing of the kind is in the decoder.
+bool Routine2Cpp::blob_steps_aside(const Insn& i) const {
+    switch (i.kind) {
+        case Kind::Undefined: case Kind::Swi: case Kind::Mcr: case Kind::Mrc: case Kind::Mrs: case Kind::Msr:
+            return true;
+        case Kind::LoadMulti: case Kind::StoreMulti:
+            return i.user;
+        case Kind::Alu:
+            return i.rd.n == 15 && i.s && !compare(i.op);
+        case Kind::Branch:
+            return i.to_thumb;
+        default:
+            return false;
+    }
+}
+
+// A jump to a computed address, bit 0 as it is (set, it asks for Thumb).
+std::string Routine2Cpp::leap(const std::string& target) const {
+    return fmt("bt = {}; bfrom = {}; goto DISPATCH;", target, hex(here_));
+}
+
+std::string Routine2Cpp::blob_head() const {
+    return "    NTR_BLOB_IN(c, g);\n    const uint32_t stop = c.r[14];\n    uint32_t bt, bfrom;\n" +
+           fmt("    if ((stop & ~1u) - {} < {}) {{ NTR_BLOB_OUT(c, g); blob_interpret(g, {}, stop); return; }}\n",
+               hex(rt_.addr), hex(rt_.end - rt_.addr), hex(rt_.addr));
+}
+
+std::string Routine2Cpp::blob_tail() const {
+    std::string s = "DISPATCH:;\n"
+                    "    if (bt & 1u) [[unlikely]] {\n"
+                    "        NTR_BLOB_OUT(c, g);\n"
+                    "        if (bt == stop) return;\n"
+                    "        unhandled(g, bfrom, \"code blob: switch to Thumb\");\n"
+                    "    }\n"
+                    "    bt &= ~3u;\n"
+                    "    if (bt == (stop & ~1u)) { NTR_BLOB_OUT(c, g); return; }\n"
+                    "    if (bt <= bfrom) NTR_BLOB_POLL(c, g);\n";
+    s += fmt("    switch ((bt - {}) >> 2) {{\n", hex(rt_.addr));
+    for (uint32_t a : landings_) {
+        if (steps_.count(a)) s += fmt("    case {}: goto {};\n", (a - rt_.addr) >> 2, label(a));
+    }
+    return s + "    [[unlikely]] default: NTR_BLOB_OUT(c, g); blob_interpret(g, bt, stop); return;\n    }\n";
 }
 
 void Routine2Cpp::explore() {
@@ -680,6 +789,11 @@ std::string Routine2Cpp::callee_symbol(uint32_t target, bool thumb) {
 }
 
 std::string Routine2Cpp::go(uint32_t target, bool thumb) {
+    if (blob_) {
+        if (thumb || !local(target) || !steps_.count(target)) return "{ " + leap(hex(target | (thumb ? 1u : 0u))) + " }";
+        if (target <= here_) return fmt("{{ NTR_BLOB_POLL(c, g); goto {}; }}", label(target));
+        return fmt("goto {};", label(target));
+    }
     if (thumb == rt_.thumb && local(target) && steps_.count(target)) {
         // A backward branch closes a loop: let the runtime advance time.
         if (target <= here_) return fmt("{{ if (--c.budget < 0) [[unlikely]] poll(c); goto {}; }}", label(target));
@@ -691,6 +805,7 @@ std::string Routine2Cpp::go(uint32_t target, bool thumb) {
 }
 
 std::string Routine2Cpp::call(uint32_t target, bool thumb, uint32_t ret) {
+    if (blob_) return fmt("{{ c.r[14] = {}; {} }}", hex(ret), go(target, thumb));
     std::string sym = callee_symbol(target, thumb);
     if (!sym.empty()) return fmt("{{ c.r[14] = {}; {}(c); }}", hex(ret), sym);
     return fmt("{{ c.r[14] = {}; call_indirect(c, {}); }}", hex(ret), hex(target | (thumb ? 1u : 0u)));
@@ -755,7 +870,7 @@ std::string Routine2Cpp::emit_alu(const Insn& i) {
     const uint8_t op = i.op;
     const bool test = compare(op);
     const uint32_t rd = i.rd.n;
-    if (!i.thumb && rd == 15 && !test) {
+    if (!i.thumb && rd == 15 && !test && !blob_) {
         if (!i.s && switches_.count(i.addr)) return emit_switch(i.addr, i.raw & 0xF);
         if (!i.s && op == MOV && (i.raw & 0x02000FFF) == 0x0000000E) return "return;";  // mov pc, lr
         if (manual_call(i.addr)) return fmt("{{ call_indirect(c, c.r[{}]); }}", i.raw & 0xF);
@@ -817,7 +932,7 @@ std::string Routine2Cpp::emit_load(const Insn& i) {
             }
         }
     }
-    if (!i.thumb && i.rn.n == 15 && i.rd.n == 15 && switches_.count(i.addr)) return emit_switch(i.addr, i.raw & 0xF);
+    if (!i.thumb && !blob_ && i.rn.n == 15 && i.rd.n == 15 && switches_.count(i.addr)) return emit_switch(i.addr, i.raw & 0xF);
     char sign = i.up ? '+' : '-';
     std::string o = fmt("{{ uint32_t base = {}; uint32_t off = {};", r(i.rn), emit_offset(i.operand));
     o += i.pre ? fmt(" uint32_t a = base {} off;", sign) : " uint32_t a = base;";
@@ -834,7 +949,7 @@ std::string Routine2Cpp::emit_load(const Insn& i) {
     else if (i.width == 2) value = i.sign ? "uint32_t(int32_t(int16_t(rd16(a))))" : "rd16(a)";
     else value = i.sign ? "uint32_t(int32_t(int8_t(rd8(a))))" : "rd8(a)";
     o += " uint32_t v = " + value + ";" + wb;
-    if (i.rd.n == 15) o += (i.rn.n == 13 && !i.pre && i.up && keeps_lr_) ? " (void)v; return;" : " " + jump("v");
+    if (i.rd.n == 15) o += (!blob_ && i.rn.n == 13 && !i.pre && i.up && keeps_lr_) ? " (void)v; return;" : " " + jump("v");
     else o += fmt(" c.r[{}] = v;", i.rd.n);
     return o + " }";
 }
@@ -884,7 +999,7 @@ std::string Routine2Cpp::emit_multi(const Insn& i) {
             o += " exception_return(c); c.r[15] = c.thumb ? (pc & ~1u) : (pc & ~3u);";
             if (i.rn.n == 13 && (keeps_lr_ || i.list != 0x8000)) o += " return;";
             else o += " " + jump("c.thumb ? (c.r[15] | 1u) : c.r[15]");
-        } else if (i.rn.n == 13 && (keeps_lr_ || i.list != 0x8000)) {
+        } else if (!blob_ && i.rn.n == 13 && (keeps_lr_ || i.list != 0x8000)) {
             o += " (void)pc; return;";
         } else {
             o += " " + jump("pc");
@@ -914,6 +1029,9 @@ std::string Routine2Cpp::emit_dsp(const Insn& i) const {
 }
 
 std::string Routine2Cpp::emit(const Insn& i) {
+    if (blob_ && blob_steps_aside(i)) {
+        return fmt("{{ NTR_BLOB_OUT(c, g); blob_interpret(g, {}, stop); return; }}", hex(i.addr));
+    }
     switch (i.kind) {
         case Kind::Alu:
             return emit_alu(i);
@@ -960,7 +1078,9 @@ std::string Routine2Cpp::emit(const Insn& i) {
         case Kind::Branch:
             return i.link ? call(i.target, i.to_thumb, i.ret) : go(i.target, i.to_thumb);
         case Kind::BranchReg:
+            if (i.link && blob_) return fmt("{{ uint32_t t = {}; c.r[14] = {}; {} }}", r(i.rm), hex(i.ret), jump("t"));
             if (i.link) return fmt("{{ uint32_t t = {}; c.r[14] = {}; call_indirect(c, t); }}", r(i.rm), hex(i.ret));
+            if (blob_) return "{ " + jump(r(i.rm)) + " }";
             if (manual_call(i.addr)) return fmt("{{ call_indirect(c, {}); }}", r(i.rm));
             if (i.rm.n == 14) return i.thumb ? "return;" : "{ return; }";
             if (i.rm.n == 15 && i.rm.pcv) return go(i.rm.pcv, false);
@@ -1019,7 +1139,12 @@ std::string Routine2Cpp::run() {
     } else {
         sym = inner;
     }
-    out += fmt("void {}(ntr::Cpu& c) {{\n    using namespace ntr;\n    (void)c;\n    NTR_ENTER({});\n", sym, hex(rt_.addr));
+    if (blob_) {
+        out += fmt("NTR_BLOB_CODE void {}(ntr::Cpu& g) {{\n    using namespace ntr;\n    NTR_ENTER({});\n", sym, hex(rt_.addr));
+        out += blob_head();
+    } else {
+        out += fmt("void {}(ntr::Cpu& c) {{\n    using namespace ntr;\n    (void)c;\n    NTR_ENTER({});\n", sym, hex(rt_.addr));
+    }
     if (rt_.end <= rt_.addr) return out + "    " + unhandled(rt_.addr, "entry outside any function") + "\n}\n\n";
 
     explore();
@@ -1041,14 +1166,16 @@ std::string Routine2Cpp::run() {
         uint32_t next = addr + i.size;
         auto after = std::next(it);
         if (step.falls && (after == steps_.end() || after->first != next)) {
-            if (const Routine* n = mod_.routine_at(next); n && n->thumb == rt_.thumb) {
+            if (blob_) {
+                out += "    " + leap(hex(next)) + "\n";
+            } else if (const Routine* n = mod_.routine_at(next); n && n->thumb == rt_.thumb) {
                 out += fmt("    {}(c); return;\n", symbol(mod_, *n));
             } else {
                 out += "    " + unhandled(next, "fell off function end") + "\n";
             }
         }
     }
-    return out + "}\n\n";
+    return out + (blob_ ? blob_tail() : "") + "}\n\n";
 }
 
 void Routine2Cpp::record_callee(uint32_t target, bool thumb) {
@@ -1070,6 +1197,7 @@ void Routine2Cpp::record_go(uint32_t target, bool thumb) {
 }
 
 void Routine2Cpp::scan_step(const Insn& i) {
+    if (blob_) return;  // it reaches everything else through the dispatcher
     switch (i.kind) {
         case Kind::Alu:
             if (!i.thumb && i.rn.n == 15 && i.operand.is_imm && !i.s && (i.op == ADD || i.op == SUB) && i.rd.n != 15) {
@@ -1171,7 +1299,7 @@ void Routine2Cpp::analyze(bool verify) {
         scan_step(step.insn);
         uint32_t next = addr + step.insn.size;
         auto after = std::next(it);
-        if (step.falls && (after == steps_.end() || after->first != next)) {
+        if (step.falls && !blob_ && (after == steps_.end() || after->first != next)) {
             const Routine* n = mod_.routine_at(next);
             if (n && n->thumb != rt_.thumb) {
                 record_issue("thumb_mismatch", mod_.name, next,

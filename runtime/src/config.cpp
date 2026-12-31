@@ -995,6 +995,10 @@ void hide_trials(Config& config) {
                                              {"video.ground_marks", "false"}, {"video.lighting", "game"}, {"touch.haptic", "false"},
                                              {"touch.left_handed", "false"}};
     for (const auto& [key, off] : kHidden) config.entries[key].value = off;
+    static const char* const kHiddenSky[][2] = {{"video.sky_time", "dawn"}, {"video.sky_weather", "blizzard"}, {"video.sky_weather", "leaves"},
+                                                {"video.sky_weather", "clouds"}};
+    for (const auto& [key, trial] : kHiddenSky)
+        if (config.entries[key].value == trial) config.entries[key].value = "game";
 }
 
 }  // namespace

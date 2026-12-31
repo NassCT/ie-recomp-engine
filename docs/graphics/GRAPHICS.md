@@ -359,15 +359,16 @@ code that can take it (IE1 uses the same engine layout, with `r8`/`r9` for touch
   0x938 and in the save at 0x5600): the drag (`FieldMenu_OnTouch`, `ov000` 0x02105DD8, at 0x02105F6C) clamps
   x - 16 to 1..224 (y to 1..160), keeps it in the icon's sprite (menu + 0xFA, x at + 0xA = menu + 0x104) and
   calls `Bag_SetPlace` (0x0209E2C8); `Bag_GetPlace` (0x0209E2D8) clamps it again when the screen opens (0 or less:
-  224). In widescreen the icon goes up to x 254: the dropped icon's sprite is drawn up to 254 and hidden from 255
-  (16:9 and 21:9; also gone at -39), the icon being dragged showing anywhere. That is the limit at the top right
-  too (y reaches 1 there): the game draws no dropped icon further right, so the rest of the widened columns stay
-  empty. The test that hides it was not found (not the OAM, a BOX_TEST or a clip-matrix read). The game's place
-  never leaves the DS's range: `Bag_SetPlace` gets 224 for any wide x, which the engine keeps for the session, so
+  224). In widescreen the icon goes to both edges of the widened picture (1 - margin to 224 + margin). Dropped
+  beside the 4:3 picture, the game would not draw it: `Sprite_DrawPart` (IE1 0x020912AC, IE2 0x02093A9C) gives up a
+  part from x 255 or whose right side is below 0, unless it is turned (which is why the icon being dragged shows
+  anywhere). `hle_wide_bag_draw` gives the bag's part, and no other sprite's, an angle of 1 for that call: under a
+  step of the sine table, it turns nothing. The game's place
+  never leaves the DS's range: `Bag_SetPlace` gets 1 or 224 for any wide x, which the engine keeps for the session, so
   the save is one a DS writes; `Bag_GetPlace` gives the wide x back when the screen opens in widescreen. A place
   past 224 in a save made with the first version of this hook (up to 249) is brought back to 224 when read, its x
-  kept as the wide one. Preserving the wide x on release only triggers when lifted (not while actively dragging left
-  through x 248..255), so pulling the bag back into the 4:3 area moves smoothly pixel by pixel. When widescreen is
+  kept as the wide one. Preserving the wide x on release only triggers when lifted (not while actively dragging back
+  through x 248..255 or 0..7), so pulling the bag back into the 4:3 area moves smoothly pixel by pixel. When widescreen is
   turned off or narrowed (or a savestate made in a wider mode is loaded), `FieldMenu_OnTouch` brings an icon past
   the current limit back inside bounds and has the game draw its sprite again (`ov000` 0x02100B40); loading a
   savestate in widescreen also restores the host wide x from the icon's position.
@@ -420,9 +421,8 @@ while keeping diagonal 3D anti-aliasing intact (`tools/tests/cpp/widescreen_test
 - 2D drawn over the 3D (dialogue boxes, HUD, sprites) stays 4:3 in the middle; the top screen's map (2D) stays 4:3.
 - Only the 3D of engine A is widened; the screen showing a display capture of the other one stays 4:3.
 - Outside the story field (`ie2fr`, `ie2en`, `ie2it`, `ie2es`, `ie1`, `ie1en`, `ie1it`, `ie1es` overlay 0: `ie1jp`,
-  matches and 2D menus), the game sees a touch beside the 4:3 part as one on its border (above). On the field, the
-  dropped bag icon reaches 30 columns into the right side (up to x 254); extending it further right or into the left
-  margin requires locating the ARM visibility test that hides the dropped sprite at x >= 255 and x <= -39.
+  matches and 2D menus), the game sees a touch beside the 4:3 part as one on its border (above). On the field, only
+  the bag icon gets the wide point.
 
 ## Smooth 3D (`video.interpolate_3d`)
 

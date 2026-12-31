@@ -63,8 +63,11 @@ struct {
 struct {
     station::Guest who;
     station::PlayerTables tables;
-    std::vector<uint8_t> clean;
+    std::vector<uint8_t> clean, came_to;  // came_to: the same, when he came
     std::string path;
+    // Out of the club since: the game's memory keeps some of him until it is closed, each save is cleaned (guest_excluded).
+    uint16_t left = 0;
+    uint32_t since = 0;  // Guest::since of who left
 } g_guest;
 int kOwner;  // the address names these hooks in the registry
 
@@ -235,6 +238,7 @@ void station_install_hooks() {
     online::Cartridge cart{};
     if (done || modhooks::locked() || host_online_session() || !online::is_online_cartridge(game_version().game_code, cart, true)) return;
     done = true;
+    if (online::ie2_bss_shift(cart) != 0) return;  // IE2 in another language: the addresses are there, the train was never tried
     if (!station_child() && !env_on("NTR_STATION") && !host_config().get_bool("game", "station")) return;
     g.ie2 = online::online_game_of(cart) == 2;
     g.at = online::online_start_addresses(cart);
@@ -264,7 +268,7 @@ void station_guest_send(uint16_t uid) {
     const std::string path = g.other_save + ".guest";
     remove_file(path);
     if (!uid) return;
-    const std::string text = station::guest_write({uid, file_stem(), game::image_checksum(g.other_image), {}});
+    const std::string text = station::guest_write({uid, file_stem(), game::image_checksum(g.other_image), {}, station::play_frames(g.other_image)});
     if (write_file(path, text.data(), text.size())) NTR_LOG("[station] player %u goes to %s\n", uid, g.other.stem.c_str());
 }
 
@@ -293,7 +297,7 @@ void station_guest_board(std::vector<uint8_t>& image, const std::string& save_pa
     }
     // Before the team changes for the first time: the save as it is, for the player.
     if (guest.with.empty() && !write_file(save_path + ".before-guest", image.data(), image.size())) return;
-    g_guest = {std::move(guest), std::move(tables), image, path};
+    g_guest = {std::move(guest), std::move(tables), image, image, path, 0, 0};
     image = std::move(with);
     NTR_LOG("[station] player %u of %s is in the team (%s)\n", g_guest.who.uid, g_guest.who.from.c_str(), joined == station::Joined::Back ? "as saved" : "new");
 #else
@@ -303,6 +307,11 @@ void station_guest_board(std::vector<uint8_t>& image, const std::string& save_pa
 
 uint16_t station_guest_uid() { return g_guest.who.uid; }
 
+uint64_t station_guest_memory() {
+    if (g_guest.who.uid) return uint64_t(g_guest.who.since) << 32 | g_guest.who.uid;
+    return g_guest.left ? uint64_t(g_guest.since) << 32 | 0x10000u | g_guest.left : 0;
+}
+
 std::vector<uint8_t> station_guest_without(const std::vector<uint8_t>& image) {
     std::vector<uint8_t> out = image;
     if (g_guest.who.uid) station::guest_leave(out, g_guest.clean, g_guest.who.uid, g_guest.tables);
@@ -310,8 +319,12 @@ std::vector<uint8_t> station_guest_without(const std::vector<uint8_t>& image) {
 }
 
 std::vector<uint8_t> station_guest_saved(const std::vector<uint8_t>& image) {
-    if (!g_guest.who.uid) return image;
     std::vector<uint8_t> out = image;
+    if (g_guest.left) {
+        if (!station::guest_excluded(out, g_guest.came_to, g_guest.since, g_guest.left, g_guest.tables)) return image;  // erased or half written
+        return station::guest_present(out, g_guest.left, g_guest.tables) ? image : out;  // the same player has joined by himself
+    }
+    if (!g_guest.who.uid) return image;
     if (station::guest_leave(out, g_guest.clean, g_guest.who.uid, g_guest.tables)) {
         if (station::guest_present(out, g_guest.who.uid, g_guest.tables)) {
             NTR_LOG("[station] refused to write save: player %u is still present after leaving\n", g_guest.who.uid);
@@ -329,14 +342,15 @@ std::vector<uint8_t> station_guest_saved(const std::vector<uint8_t>& image) {
         NTR_LOG("[station] refused to write save: could not remove player %u from an unreadable save\n", g_guest.who.uid);
         return {};
     }
-    station::guest_clean_recent(out, g_guest.who.uid, g_guest.tables);
+    station::guest_excluded(out, g_guest.came_to, g_guest.who.since, g_guest.who.uid, g_guest.tables);
     if (station::guest_present(out, g_guest.who.uid, g_guest.tables)) {
         NTR_LOG("[station] refused to write save: player %u is still present\n", g_guest.who.uid);
         return {};
     }
     NTR_LOG("[station] player %u has left the club\n", g_guest.who.uid);
     remove_file(g_guest.path);
-    g_guest = {};
+    g_guest.left = g_guest.who.uid, g_guest.since = g_guest.who.since;
+    g_guest.who = {};
     rewind_clear();  // older rewind frames still hold the guest in memory
     return out;
 }

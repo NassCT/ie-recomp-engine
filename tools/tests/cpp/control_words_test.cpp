@@ -45,6 +45,16 @@ int main(int argc, char** argv) {
         for (uint32_t y = 0; y < 192; y++) control_words_line(true, y, shown.data() + y * 256, px.data() + y * 256, whole.data(), 0, 12);
         control_words_vblank(true);
         for (const ControlMark& m : control_marks(0)) std::printf("%.2f %s\n", double(m.shown), m.light < 0.3f ? "dark" : "light");
+        // Something over it in the fade, that goes: only its lines are given again (NTR_NATIVE_2D), the others are the same.
+        const std::vector<uint16_t> over(256, 0x1234);
+        for (const bool there : {true, false}) {
+            for (uint32_t y = 0; y < 192; y++) {
+                if (y < 90 || y >= 98) control_words_same_line(true, y, true, 0);
+                else control_words_line(true, y, there ? over.data() : shown.data() + y * 256, there ? over.data() : px.data() + y * 256, whole.data(), 0, 12);
+            }
+            control_words_vblank(true);
+            std::printf("%zu\n", control_marks(0).size());
+        }
         return 0;
     }
     if (argc > 1) {
