@@ -50,6 +50,7 @@
 #include "frame_dump.h"
 #include "gpu3d_backend.h"
 #include "kept_2d.h"
+#include "line_layers.h"
 #include "pool.h"
 #include "runtime.h"
 
@@ -78,6 +79,7 @@ constexpr uint32_t kPowCnt1 = 0x304;
 // Layer numbers of the composition: BG0-BG3 are 0-3.
 constexpr int kSprites = 4, kBackdrop = 5;
 static_assert(kSprites == kSideSprites && kBackdrop == kSideBackdrop);
+static_assert(line_layers::kSpritesBit == 1 << kSprites && line_layers::kBackdropBit == 1 << kBackdrop);
 
 // A drawn pixel of a layer buffer: BGR555 with this bit set. 0 means nothing there.
 constexpr uint16_t kDrawn = 0x8000;
@@ -217,6 +219,7 @@ struct Scanline {
     uint16_t bg[4][kWidth];          // kDrawn | color, or 0
     uint16_t obj[kWidth];            // the sprite pixel that wins, kDrawn | color, or 0
     uint8_t obj_prio[kWidth];
+    uint8_t obj_prios;               // the priorities that sprites were drawn at, a bit each
     uint8_t obj_blend[kWidth];       // 0: normal; 1-16: bitmap sprite weight; 0xFF: semi-transparent
     bool obj_window[kWidth];         // inside the sprite window
     uint8_t window[kWidth];          // layers (bits 0-4) and effects (bit 5) enabled
@@ -383,6 +386,7 @@ void draw_text_bg(const Engine& e, const Regs& r, int bg, uint32_t line, uint16_
 
     // Without letters to look for: a tile's row at a time, `dst` and `tags` being 0 already.
     if (!g_find_letters.load(std::memory_order_relaxed)) {
+        const uint8_t* const palette = memory().palette.data() + e.pal_base;
         for (int x = -int(hofs & 7); x < kWidth; x += 8) {
             const uint32_t u = uint32_t(x + int(hofs)) & wmask;
             const uint16_t entry = vram.read16(map_row + (u >> 8) * 0x800 + ((u & 255) >> 3) * 2);
@@ -390,16 +394,25 @@ void draw_text_bg(const Engine& e, const Regs& r, int bg, uint32_t line, uint16_
             const uint8_t* row = vram.ptr(chars + (entry & 0x3FFu) * tile_bytes + ty * row_bytes);
             if (!row) continue;
             uint64_t dots = 0;  // the first dot in the lowest bits
-            for (uint32_t i = 0; i < row_bytes; i++) dots |= uint64_t(row[i]) << (8 * i);
+            static_assert(std::endian::native == std::endian::little);
+            if (c256) std::memcpy(&dots, row, 8);
+            else std::memcpy(&dots, row, 4);
+            if (!dots) continue;
             const uint32_t bits = c256 ? 8 : 4, bank = entry >> 12;
-            for (int at = (entry & 0x400) ? 7 : 0, step = at ? -1 : 1; dots; dots >>= bits, at += step) {
+            static constexpr uint8_t kNoPalette[512] = {};
+            const uint8_t* colors = !c256 ? palette + bank * 32 : xpal ? vram_view(e.bg_xpal_area).ptr(slot * 0x2000 + bank * 512) : palette;
+            if (!colors) colors = kNoPalette;
+            uint16_t cut[8];  // a tile over the edge of the screen
+            const bool whole = x >= 0 && x + 8 <= kWidth;
+            uint16_t* to = whole ? dst + x : cut;
+            for (int n = 0, mirror = (entry & 0x400) ? 7 : 0; n < 8; n++, dots >>= bits) {
                 const uint32_t index = uint32_t(dots) & (c256 ? 255u : 15u);
-                if (!index || x + at < 0 || x + at >= kWidth) continue;
-                const uint16_t color = !c256 ? palette_at(e.pal_base + (bank * 16 + index) * 2)
-                                       : xpal ? bg_xpal_color(e, slot, bank * 256 + index)
-                                              : palette_at(e.pal_base + index * 2);
-                dst[x + at] = color | kDrawn;
+                uint16_t color;
+                std::memcpy(&color, colors + index * 2, 2);
+                to[n ^ mirror] = index ? uint16_t(color | kDrawn) : uint16_t(0);
             }
+            for (int n = 0; !whole && n < 8; n++)
+                if (x + n >= 0 && x + n < kWidth) dst[x + n] = cut[n];
         }
         return;
     }
@@ -549,21 +562,12 @@ void draw_3d_bg(const Regs& r, uint32_t line, Scanline& s) {
     const uint8_t* alpha = gpu3d_line_alpha(line);
     const uint8_t* sprite = gpu3d_line_sprite(line);
     const int32_t scroll = int32_t(uint32_t(r.h(kBgHofs)) << 23) >> 23;
-    if (kept2d::changes.on && scroll == 0) {  // the same, for a picture that is not moved, many dots at a time
-        for (int x = 0; x < kWidth; x++) s.bg[0][x] = uint16_t((color[x] | kDrawn) & -int(alpha[x] != 0));
-        for (int x = 0; x < kWidth; x++) s.alpha3d[x] = alpha[x] ? alpha[x] : uint8_t(31);
-        for (int x = 0; x < kWidth; x++) s.sprite3d[x] = sprite && (alpha[x] != 0) & (sprite[x] != 0);
-        return;
-    }
-    for (int x = 0; x < kWidth; x++) {
-        const int32_t src = x + scroll;
-        s.alpha3d[x] = 31;
-        s.sprite3d[x] = false;
-        if (src < 0 || src >= kWidth || !alpha[src]) continue;
-        s.bg[0][x] = color[src] | kDrawn;
-        s.alpha3d[x] = alpha[src];
-        s.sprite3d[x] = sprite && sprite[src];
-    }
+    std::memset(s.alpha3d, 31, sizeof s.alpha3d);
+    std::memset(s.sprite3d, 0, sizeof s.sprite3d);
+    const int first = std::max(0, -scroll), last = std::min(kWidth, kWidth - scroll);
+    for (int x = first; x < last; x++) s.bg[0][x] = alpha[x + scroll] ? uint16_t(color[x + scroll] | kDrawn) : uint16_t(0);
+    for (int x = first; x < last; x++) s.alpha3d[x] = alpha[x + scroll] ? alpha[x + scroll] : uint8_t(31);
+    for (int x = first; sprite && x < last; x++) s.sprite3d[x] = (alpha[x + scroll] != 0) & (sprite[x + scroll] != 0);
 }
 
 // --- sprites --------------------------------------------------------------------------
@@ -691,6 +695,7 @@ void draw_sprites(const Engine& e, const Regs& r, uint32_t line, Scanline& s) {
             if ((s.obj[x] & kDrawn) && s.obj_prio[x] <= prio) continue;
             s.obj[x] = color | kDrawn;
             s.obj_prio[x] = prio;
+            s.obj_prios |= uint8_t(1u << prio);
             s.obj_blend[x] = weight;
         }
     }
@@ -858,79 +863,33 @@ inline uint32_t mix_weight(const Effects& fx, const int* layer, uint8_t allowed,
     return (allowed & 0x20) && fx.mode == 1 && (fx.targets1 >> layer[0] & 1) ? fx.eva : 16;
 }
 
-// The two highest layers of every pixel of a line, as top_two finds them; `layer` holds 1 << layer.
-struct TopTwo {
-    uint16_t color[2][kWidth], layer[2][kWidth];
-
-    TopTwo(const Scanline& s, const DrawOrder& order, uint16_t backdrop) {
-        for (int x = 0; x < kWidth; x++) {
-            color[0][x] = color[1][x] = backdrop;
-            layer[0][x] = layer[1][x] = 1u << kBackdrop;
-        }
-        uint32_t sprites = 0;  // the priorities the line has sprites at
-        for (int p = 0; p < 4; p++) {
-            uint32_t some = 0;
-            for (int x = 0; x < kWidth; x++) some |= uint32_t(s.obj_prio[x] == p) & (s.obj[x] >> 15);
-            sprites |= some << p;
-        }
-        // From the lowest layer up: each one covers those before it.
-        for (int p = 3, i = order.count - 1; p >= 0; p--) {
-            for (; i >= 0 && order.prio[i] == p; i--) {
-                const uint16_t* bg = s.bg[order.bg[i]];
-                const uint16_t bit = uint16_t(1u << order.bg[i]);
-                for (int x = 0; x < kWidth; x++) cover(x, bg[x], (bg[x] >> 15) && (s.window[x] & bit), bit);
-            }
-            if (!(sprites >> p & 1)) continue;
-            constexpr uint16_t bit = 1u << kSprites;
-            for (int x = 0; x < kWidth; x++) cover(x, s.obj[x], (s.obj[x] >> 15) && s.obj_prio[x] == p && (s.window[x] & bit), bit);
-        }
-    }
-
-    void cover(int x, uint16_t c, bool there, uint16_t bit) {
-        const uint16_t all = uint16_t(-int(there));
-        color[1][x] = uint16_t((color[0][x] & all) | (color[1][x] & ~all));
-        layer[1][x] = uint16_t((layer[0][x] & all) | (layer[1][x] & ~all));
-        color[0][x] = uint16_t((c & kRgb & all) | (color[0][x] & ~all));
-        layer[0][x] = uint16_t((bit & all) | (layer[0][x] & ~all));
-    }
-};
-
 void compose_line(const Engine& e, const Regs& r, Scanline& s, const bool* shown) {
     const Effects fx = read_effects(r);
-    const uint16_t backdrop = palette_at(e.pal_base) & kRgb;
     uint8_t prio[4];
     read_bg_priorities(r, prio);
     const DrawOrder order(shown, prio, false);
-    const TopTwo top(s, order, backdrop);
-    const uint16_t* before = top.color[0];
-    std::memcpy(s.composed, before, sizeof s.composed);
-    std::memcpy(s.plain, before, sizeof s.plain);
-    std::memset(s.plain_weight, 16, sizeof s.plain_weight);
-    const uint16_t targets1 = uint16_t(fx.mode ? fx.targets1 : 0);
-    bool effect[kWidth];  // where apply_effects may do something
-    for (int x = 0; x < kWidth; x++) {
-        const uint16_t layer = top.layer[0][x];
-        s.top3d[x] = s.bg0_3d & (layer == 1) & !s.sprite3d[x];
-        effect[x] = (s.bg0_3d & (layer == 1) & (s.alpha3d[x] < 31)) | ((layer == 1u << kSprites) & (s.obj_blend[x] != 0)) |
-                    (((s.window[x] & 0x20) != 0) & ((targets1 & layer) != 0));
+    line_layers::Line line;
+    for (int p = 3, i = order.count - 1; p >= 0; p--) {
+        for (; i >= 0 && order.prio[i] == p; i--) line.layer[line.layers++] = {s.bg[order.bg[i]], uint16_t(1u << order.bg[i]), -1};
+        if (s.obj_prios >> p & 1) line.layer[line.layers++] = {s.obj, line_layers::kSpritesBit, int8_t(p)};
     }
-    bool dimmed = fx.mode == 3 && fx.evy > 0 && fx.evy < 16;
-    for (int x = 0; x < kWidth && dimmed; x++) {
-        dimmed = before[x] == 0 || ((s.window[x] & 0x20) && (fx.targets1 & top.layer[0][x]));
-    }
-    for (int x = 0; x < kWidth; x++) {
-        if (!effect[x]) continue;
-        const uint16_t color[2] = {top.color[0][x], top.color[1][x]};
-        const int layer[2] = {std::countr_zero(top.layer[0][x]), std::countr_zero(top.layer[1][x])};
-        s.composed[x] = apply_effects(fx, color, layer, s.window[x], s.bg0_3d, s.alpha3d[x], s.obj_blend[x]);
-        const uint32_t weight = mix_weight(fx, layer, s.window[x], s.obj_blend[x]);
-        const bool mixed = weight > 0 && weight < 16;  // 0: the top layer does not show at all
-        s.plain[x] = mixed ? color[0] : s.composed[x];
-        s.plain_weight[x] = uint8_t(mixed ? weight : 16);
-        s.mixed |= mixed;
-    }
+    line.backdrop = palette_at(e.pal_base) & kRgb;
+    line.bg0_3d = s.bg0_3d;
+    line.obj_prio = s.obj_prio, line.obj_blend = s.obj_blend, line.window = s.window;
+    line.alpha3d = s.alpha3d, line.sprite3d = s.sprite3d;
+    line.mode = fx.mode, line.targets1 = fx.targets1, line.targets2 = fx.targets2;
+    line.eva = fx.eva, line.evb = fx.evb, line.evy = fx.evy;
+    line_layers::Made made{s.composed, s.plain, s.plain_weight, s.top3d, false, false};
+    line_layers::put_together(line, kWidth, made);
+    s.mixed = made.mixed;
     s.dimmed = 0;
-    if (dimmed && !s.mixed) std::memcpy(s.plain, before, sizeof s.plain), s.dimmed = uint8_t(fx.evy);
+    if (made.dimmed && !s.mixed && fx.evy > 0 && fx.evy < 16) {  // `plain`: as it was before
+        s.dimmed = uint8_t(fx.evy);
+        line.mode = 0, line.targets2 = 0;
+        uint16_t composed[kWidth];
+        line_layers::Made before{composed, s.plain, s.plain_weight, s.top3d, false, false};
+        line_layers::put_together(line, kWidth, before);
+    }
     if (text_hd_debug()) {  // tagged pixels: red with ink value 1, green with 2/3, tinted without ink
         for (int x = 0; x < kWidth; x++) {
             int layer;
@@ -1010,6 +969,9 @@ inline uint32_t expand(uint16_t c, bool top3d) {
 void emit(uint16_t bright, const uint16_t* colors, const bool* top3d, int count, uint32_t* dst) {
     const uint32_t k = std::min<uint32_t>(bright & 31u, 16);
     const uint32_t mode = k ? (bright >> 14) : 0u;
+    const int eights = count & ~7;
+    line_layers::to_screen(colors, top3d, eights, mode, k, dst);
+    colors += eights, top3d += eights, dst += eights, count -= eights;
     switch (mode) {
         case 1:
             for (int i = 0; i < count; i++) dst[i] = expand(lighten(colors[i] & kRgb, k), top3d[i]);
@@ -1779,6 +1741,7 @@ struct KeptLayer {
 struct KeptSprites {
     bool valid = false;
     kept2d::Source<3> from;
+    uint8_t prios;  // Scanline::obj_prios
     uint16_t obj[kWidth];
     uint8_t prio[kWidth], blend[kWidth];
     bool window[kWidth];
@@ -1920,6 +1883,7 @@ void kept_sprites(const Engine& e, const Regs& r, uint32_t y, Scanline& s, KeptL
     const bool same = k.valid && now.same(k.from);
     if (same && !kept2d::changes.check) {
         std::memcpy(s.obj, k.obj, sizeof k.obj);
+        s.obj_prios = k.prios;
         std::memcpy(s.obj_prio, k.prio, sizeof k.prio);
         std::memcpy(s.obj_blend, k.blend, sizeof k.blend);
         std::memcpy(s.obj_window, k.window, sizeof k.window);
@@ -1939,6 +1903,7 @@ void kept_sprites(const Engine& e, const Regs& r, uint32_t y, Scanline& s, KeptL
         k.from = now;
         if (k.valid) {
             std::memcpy(k.obj, s.obj, sizeof k.obj);
+            k.prios = s.obj_prios;
             std::memcpy(k.prio, s.obj_prio, sizeof k.prio);
             std::memcpy(k.blend, s.obj_blend, sizeof k.blend);
             std::memcpy(k.window, s.obj_window, sizeof k.window);
@@ -2159,8 +2124,8 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         s.bg0_3d = bg0_3d;
         // With the native 3D renderer the 3D is not in memory; it is asked for only when needed.
         const bool without_3d = bg0_3d && gpu3d_backend() != nullptr && !g_capture_on && !text_hd_debug();
-        std::memset(s.letter, 0, sizeof s.letter);
         find_letters();
+        if (g_find_letters.load(std::memory_order_relaxed)) std::memset(s.letter, 0, sizeof s.letter);  // not read otherwise
         for (int bg = 0; bg < 4; bg++) {
             std::memset(s.bg[bg], 0, sizeof s.bg[bg]);
             const BgType type = bg_type(dispcnt, bg);
@@ -2175,6 +2140,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
             else draw_affine_bg(e, r, bg, type, s.bg[bg], s.letter[bg]);
         }
         std::memset(s.obj, 0, sizeof s.obj);
+        s.obj_prios = 0;
         std::memset(s.obj_blend, 0, sizeof s.obj_blend);
         std::memset(s.obj_window, 0, sizeof s.obj_window);
         if (dispcnt & 0x1000) {

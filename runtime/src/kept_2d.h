@@ -1,5 +1,5 @@
-// What the 2D of the last frame was made of, so that what did not change is not drawn again (NTR_NATIVE_2D=1, off
-// by default). gpu2d.cpp draws a line of a screen from the registers, the palettes, the sprite table and the video
+// What the 2D of the last frame was made of, so that what did not change is not drawn again (NTR_NATIVE_2D=1; on
+// by default on Android only). gpu2d.cpp draws a line of a screen from the registers, the palettes, the sprite table and the video
 // memory. Most of the time none of them changed since that line was last drawn: its pixels are still right.
 //
 // Knowing that a register is the same is a comparison. The video memory is too large for one, and the game writes it
@@ -42,7 +42,12 @@ struct Pieces {
 static_assert(kPieces <= 64 * 3);
 
 struct Changes {
-    int asked = std::getenv("NTR_NATIVE_2D") && !std::getenv("NTR_WATCH") ? std::atoi(std::getenv("NTR_NATIVE_2D")) : 0;
+#ifdef __ANDROID__
+    static constexpr int kUsual = 1;  // a phone's processor draws everything
+#else
+    static constexpr int kUsual = 0;
+#endif
+    int asked = std::getenv("NTR_WATCH") ? 0 : std::getenv("NTR_NATIVE_2D") ? std::atoi(std::getenv("NTR_NATIVE_2D")) : kUsual;
     bool on = asked > 0;
     bool check = asked == 2;  // for tests: all is drawn, and what would not have been is compared
     uint64_t now = 1;             // grows with every change

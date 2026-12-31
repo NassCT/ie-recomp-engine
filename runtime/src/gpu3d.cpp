@@ -1486,29 +1486,38 @@ uint16_t weigh_colors(uint16_t a, uint16_t b, uint32_t wa, uint32_t wb, uint32_t
     return out;
 }
 
+// A block of 4x4 texels of a compressed texture: where its codes are, and what says how it takes its colors.
+struct CompressedBlock {
+    uint32_t word, pal_at, kind;
+
+    CompressedBlock(uint32_t base, uint32_t palette, uint32_t block) : word(base + block * 4) {
+        // The block's palette word sits in slot 1: the first half for slot 0, the second for slot 2.
+        const uint16_t info = vram_tex16(0x20000 + ((word & 0x1FFFF) >> 1) + ((word >> 17) == 2 ? 0x10000 : 0));
+        pal_at = (palette << 4) + (info & 0x3FFF) * 4;
+        kind = info >> 14;
+    }
+    Texel texel(uint32_t code) const {
+        auto color = [&](uint32_t k) { return vram_pal16(pal_at + k * 2); };
+        switch (kind) {
+            case 0:  // three colors, code 3 transparent
+                return code == 3 ? kClearTexel : texel_from(color(code), 31);
+            case 1:  // two colors and their average, code 3 transparent
+                if (code == 3) return kClearTexel;
+                return texel_from(code == 2 ? weigh_colors(color(0), color(1), 1, 1, 2) : color(code), 31);
+            case 2:  // four colors
+                return texel_from(color(code), 31);
+            default:  // two colors and two blends of them
+                if (code == 2) return texel_from(weigh_colors(color(0), color(1), 5, 3, 8), 31);
+                if (code == 3) return texel_from(weigh_colors(color(0), color(1), 3, 5, 8), 31);
+                return texel_from(color(code), 31);
+        }
+    }
+};
+
 // The 4x4-compressed texel at (s, t).
 Texel compressed_texel(uint32_t base, uint32_t palette, int32_t w, int32_t s, int32_t t) {
-    const uint32_t block = uint32_t((t / 4) * (w / 4) + s / 4);
-    const uint32_t word = base + block * 4;
-    const uint32_t code = (vram_tex8(word + (t & 3)) >> ((s & 3) * 2)) & 3;
-    // The block's palette word sits in slot 1: the first half for slot 0, the second for slot 2.
-    const uint32_t info_at = 0x20000 + ((word & 0x1FFFF) >> 1) + ((word >> 17) == 2 ? 0x10000 : 0);
-    const uint16_t info = vram_tex16(info_at);
-    const uint32_t pal_at = (palette << 4) + (info & 0x3FFF) * 4;
-    auto color = [&](uint32_t k) { return vram_pal16(pal_at + k * 2); };
-    switch (info >> 14) {
-        case 0:  // three colors, code 3 transparent
-            return code == 3 ? kClearTexel : texel_from(color(code), 31);
-        case 1:  // two colors and their average, code 3 transparent
-            if (code == 3) return kClearTexel;
-            return texel_from(code == 2 ? weigh_colors(color(0), color(1), 1, 1, 2) : color(code), 31);
-        case 2:  // four colors
-            return texel_from(color(code), 31);
-        default:  // two colors and two blends of them
-            if (code == 2) return texel_from(weigh_colors(color(0), color(1), 5, 3, 8), 31);
-            if (code == 3) return texel_from(weigh_colors(color(0), color(1), 3, 5, 8), 31);
-            return texel_from(color(code), 31);
-    }
+    const CompressedBlock block(base, palette, uint32_t((t / 4) * (w / 4) + s / 4));
+    return block.texel((vram_tex8(block.word + (t & 3)) >> ((s & 3) * 2)) & 3);
 }
 
 // The texel at (s, t), inside the texture, read from VRAM.
@@ -1549,15 +1558,37 @@ void read_texels(uint32_t teximage, uint32_t palette, Texel* out) {
     const uint32_t base = (teximage & 0xFFFF) << 3;
     const uint32_t count = uint32_t(tex_width(teximage) * tex_height(teximage));
     const uint32_t format = tex_format(teximage);
-    if (format < 2 || format > 4) {
-        const int32_t w = tex_width(teximage), h = tex_height(teximage);
+    const int32_t w = tex_width(teximage), h = tex_height(teximage);
+    if (format == 5) {
+        for (int32_t t = 0; t < h; t += 4) {
+            for (int32_t s = 0; s < w; s += 4) {
+                const CompressedBlock block(base, palette, uint32_t((t / 4) * (w / 4) + s / 4));
+                const Texel table[4] = {block.texel(0), block.texel(1), block.texel(2), block.texel(3)};
+                for (int32_t row = 0; row < 4; row++) {
+                    const uint32_t codes = vram_tex8(block.word + row);
+                    for (int32_t n = 0; n < 4; n++) out[(t + row) * w + s + n] = table[codes >> (n * 2) & 3];
+                }
+            }
+        }
+        return;
+    }
+    if (format < 1 || format > 6) {
         for (int32_t t = 0; t < h; t++) {
             for (int32_t s = 0; s < w; s++) *out++ = read_texel(teximage, palette, s, t);
         }
         return;
     }
-    const uint32_t bits = 1u << (format - 1), colors = 1u << bits, each = 8 / bits;  // 2, 4 or 8 bits a texel
     Texel table[256];
+    if (format == 1 || format == 6) {  // a byte: the color and its opacity (read_texel)
+        const uint32_t color_bits = format == 1 ? 5 : 3;
+        for (uint32_t b = 0; b < 256; b++) {
+            const uint32_t a = b >> color_bits;
+            table[b] = texel_from(vram_pal16((palette << 4) + (b & ((1u << color_bits) - 1)) * 2), uint8_t(format == 1 ? a * 4 + a / 2 : a));
+        }
+        for (uint32_t i = 0; i < count; i++) out[i] = table[vram_tex8(base + i)];
+        return;
+    }
+    const uint32_t bits = 1u << (format - 1), colors = 1u << bits, each = 8 / bits;  // 2, 4 or 8 bits a texel
     for (uint32_t k = 0; k < colors; k++) table[k] = texel_from(vram_pal16((palette << (format == 2 ? 3 : 4)) + k * 2), 31);
     if (teximage & (1u << 29)) table[0] = kClearTexel;
     for (uint32_t i = 0; i < count; i += each) {
@@ -1715,7 +1746,7 @@ bool find_letters(uint32_t teximage, const Texel* texels, TextureLetters& out) {
     return true;
 }
 
-// Texture cache (R-31, R-32): above native resolution every texel is sampled many times, so
+// Texture cache (R-31, R-32): every texel is sampled many times (at the DS's resolution, over the frames), so
 // each texture is decoded once, in parallel, and cached across frames keyed by
 // (tex_param, pal_base) plus the monotonic VRAM granule generations of its texel and palette
 // ranges. Unchanged VRAM/palette granules skip re-decoding and re-hashing completely; bounded
@@ -1781,6 +1812,7 @@ uint64_t g_tex_cache_hits = 0;
 uint64_t g_tex_cache_misses = 0;
 uint64_t g_tex_cache_evictions = 0;
 bool g_tex_cache_hd_drawing = false;
+bool g_tex_cache_plain = false;  // its entries are only the texels (prepare_textures at the DS's resolution)
 
 uint64_t texture_key(const Polygon& p) {
     return uint64_t(p.teximage & 0x3FF0FFFF) << 32 | (tex_format(p.teximage) == 7 ? 0 : p.palette);
@@ -2484,15 +2516,17 @@ void draw_words(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
 }
 
 // Decodes every uncached or dirty texture of the list into the cache and attaches the decoded
-// texels, the HD letters and the mods' pictures to the polygons.
-void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands) {
+// texels, the HD letters and the mods' pictures to the polygons. `plain`: the texels alone, for a
+// picture at the DS's resolution, which has nothing else.
+void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands, bool plain = false) {
     ++g_tex_cache_frame;
-    const bool hd_drawing = text_hd_drawing();
-    if (hd_drawing != g_tex_cache_hd_drawing) {
+    const bool hd_drawing = !plain && text_hd_drawing();
+    if (hd_drawing != g_tex_cache_hd_drawing || plain != g_tex_cache_plain) {
         g_tex_cache_hd_drawing = hd_drawing;
+        g_tex_cache_plain = plain;
         clear_tex_cache();
     }
-    const bool dump = dump_folder() != nullptr, packs = mods_have_hd_textures();
+    const bool dump = !plain && dump_folder() != nullptr, packs = !plain && mods_have_hd_textures();
 
     struct Job {
         DecodedTexEntry* entry;
@@ -2522,6 +2556,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
             p.decoded = entry.texels.data();
             continue;
         }
+        if (plain && !tracked) continue;  // it would be decoded at every frame
         g_tex_cache_misses++;
         DecodedTexEntry& entry =
             (it != g_tex_cache.end()) ? it->second : g_tex_cache.emplace(key, DecodedTexEntry{}).first->second;
@@ -2557,7 +2592,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
                 const int32_t w = tex_width(entry.teximage), h = tex_height(entry.teximage);
                 if (!jobs[i].hash_only) {
                     read_texels(entry.teximage, entry.palette, entry.texels.data());
-                    entry.has_letters = find_letters(entry.teximage, entry.texels.data(), entry.letters);
+                    entry.has_letters = !plain && find_letters(entry.teximage, entry.texels.data(), entry.letters);
                     if (!entry.has_letters) entry.letters = TextureLetters{};
                 }
                 if (dump || packs) {
@@ -2584,7 +2619,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands)
             if (const HdPicture* pic = hd_picture(entry->hash, w, h, name)) pictures[key] = pic;
         }
     }
-    if (const uint32_t font = text_hd_names_font(g_scale)) {
+    if (const uint32_t font = plain ? 0 : text_hd_names_font(g_scale)) {
         for (const auto& [key, entry] : frame_entries) {
             if (tex_format(entry->teximage) != 3 || pictures.count(key)) continue;
             if (const HdPicture* pic = name_picture(*entry, font)) pictures[key] = pic;
@@ -2677,10 +2712,13 @@ Texel sample_bilinear(const Polygon& p, float fs, float ft) {
     return {uint8_t(sum_r * inv + 0.5f), uint8_t(sum_g * inv + 0.5f), uint8_t(sum_b * inv + 0.5f), nearest.a};
 }
 
+// At the DS's resolution, only of a host's texture.
+inline bool smoothed(const Polygon& p) { return g_smooth_textures && !p.sprite && (g_scale >= kTextureCacheScale || p.host_tex); }
+
 inline Texel texture_at(const Polygon& p, float fs, float ft) {
     // A polygon drawn like a 2D sprite shows whole texels on whole native pixels: smoothing them
     // would only blur its pixel art (the characters on the field maps, the menus drawn in 3D).
-    if (g_smooth_textures && p.decoded && !p.sprite) return sample_bilinear(p, fs, ft);
+    if (smoothed(p) && p.decoded) return sample_bilinear(p, fs, ft);
     return sample(p, fs, ft);
 }
 
@@ -3360,7 +3398,7 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
     const bool repeat_s = (tex & (1u << 16)) != 0, repeat_t = (tex & (1u << 17)) != 0;
     const bool flip_s = (tex & (1u << 18)) != 0, flip_t = (tex & (1u << 19)) != 0;
     const Texel* const decoded = p.decoded;
-    const bool fast_nearest = textured && decoded && !p.hd_texels && !p.letters && !(g_smooth_textures && !p.sprite);
+    const bool fast_nearest = textured && decoded && !p.hd_texels && !p.letters && !smoothed(p);
     const bool fast_repeat = fast_nearest && repeat_s && repeat_t && !flip_s && !flip_t;
 
     // What is behind draws nothing, unless it marks a volume, goes on a neighbour's edge or shows through an outline.
@@ -4264,6 +4302,8 @@ void render_frame(int margin) {
     } else {
         if (g_scale >= kTextureCacheScale) {
             prepare_textures(gx.frozen, pool, max_bands);
+        } else if (g_scale_wanted == 1 && !gpu3d_backend()) {
+            prepare_textures(gx.frozen, pool, max_bands, true);
         } else {
             for (Polygon& p : gx.frozen) p.decoded = nullptr, p.letters = nullptr, p.hd_texels = nullptr;
         }
