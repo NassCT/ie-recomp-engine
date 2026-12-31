@@ -69,7 +69,9 @@ a phone, not a time):
 | decoded textures kept at native size too (`prepare_textures`, `plain`) | 94.2 |
 | and the 2D that did not change (`NTR_NATIVE_2D=1`, on by default on Android) | 75.4 |
 
-What is left first: the triangles (`rasterize_triangle_band`, 41 %).
+What is left first: the triangles (`rasterize_triangle_band`, 41 %). On Android they are shared between three cores at native
+size too, from 64 polygons on (`NTR_3D_SHARE_SMALL=1` elsewhere): two matches of IE1 on a PC, tools included, 36.4 s
+became 30.1 s, for 10 % more processor in all.
 
 ## The 2D that did not change (NTR_NATIVE_2D, 2026-12-31)
 

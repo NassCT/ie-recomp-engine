@@ -460,13 +460,15 @@ void test_bit_identical_modes() {
         {"4x_16_10_nopost", 4, kWide1610Margin, false, false, 0},
     };
     for (const Case& c : cases) {
-        const Snapshot s1 = capture_scene(c.scale, c.margin, 1, 24, c.post, c.smooth, c.swap_arg);
-        const Snapshot s4 = capture_scene(c.scale, c.margin, 4, 24, c.post, c.smooth, c.swap_arg);
-        const Snapshot s3 = capture_scene(c.scale, c.margin, 3, 24, c.post, c.smooth, c.swap_arg);
+        const Snapshot s1 = capture_scene(c.scale, c.margin, 1, c.scale == 1 ? 96 : 24, c.post, c.smooth, c.swap_arg);
+        const Snapshot s4 = capture_scene(c.scale, c.margin, 4, c.scale == 1 ? 96 : 24, c.post, c.smooth, c.swap_arg);
+        const Snapshot s3 = capture_scene(c.scale, c.margin, 3, c.scale == 1 ? 96 : 24, c.post, c.smooth, c.swap_arg);
         compare_snapshots(s1, s4, c.name);
         compare_snapshots(s1, s3, c.name);
         if (c.scale == 1) {
-            expect(s4.active_threads == 1, "scale 1 stays single-threaded");
+            const char* share = std::getenv("NTR_3D_SHARE_SMALL");
+            expect(s1.active_threads == 1, "threads=1 runs single-threaded");
+            expect(s4.active_threads == (share && share[0] == '1' ? 3 : 1), "scale 1 is shared only when asked, between 3 threads");
         } else {
             expect(s1.active_threads == 1, "threads=1 runs single-threaded");
             expect(s4.active_threads == 4, "scale >= 2 with >= 16 polys uses 4 bands");

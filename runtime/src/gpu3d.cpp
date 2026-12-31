@@ -4273,6 +4273,19 @@ void draw_sky(BandPool& pool, int bands, uint32_t clear_depth) {
     rows(g_sky.height(), [&](int from, int to) { g_sky.fall(from, to); });
 }
 
+// Whether a picture of the DS's size too is shared between the processor's cores (three at most). A PC's draws it in less
+// time than it takes to wake them; for one of a phone's, it is a good part of the frame.
+const bool g_share_small = [] {
+    const char* asked = std::getenv("NTR_3D_SHARE_SMALL");
+    if (asked && asked[0]) return asked[0] == '1';
+#ifdef __ANDROID__
+    return true;
+#else
+    return false;
+#endif
+}();
+constexpr size_t kMinSharedSmall = 64;  // polygons
+
 void render_frame(int margin) {
     g_scale = scale_to_draw();
     g_margin = margin;
@@ -4318,20 +4331,22 @@ void render_frame(int margin) {
         build_triangles(gx.frozen, disp3d, alpha_ref);
     }
 
-    const int active_bands =
-        (g_scale >= 2 && gx.frozen.size() >= kMinMtPolygons && !g_tris.empty() && max_bands > 1) ? max_bands : 1;
+    const bool share_small = g_share_small && g_scale == 1 && max_bands > 1 && gx.frozen.size() >= kMinSharedSmall;
+    const bool shared = g_scale >= 2 || share_small;
+    const int shared_bands = !shared ? 1 : share_small ? std::min(max_bands, 3) : max_bands;
+    const int active_bands = (gx.frozen.size() >= kMinMtPolygons && !g_tris.empty()) ? shared_bands : 1;
     g_last_active_bands = active_bands;
 
     // Partition [0, g_height) into disjoint contiguous horizontal strips [y_start, y_end).
     // Each strip fits in L2 cache and is claimed atomically by one thread, balancing uneven
     // screen density (e.g. light sky vs heavy center action) with zero shared rows.
-    const int strip_rows = g_scale >= 2 ? kStripRows : g_height;
+    const int strip_rows = shared ? kStripRows : g_height;
     const int num_strips = (g_height + strip_rows - 1) / strip_rows;
     // Barrier complete: edge marking and anti-aliasing read immutable neighbor rows while writing
     // exclusively within their own scanline strip [y_start, y_end). Skip passes with no work.
     const auto finish = [&](uint32_t post_disp3d) {
         if (!(post_disp3d & 0xB0u)) return;
-        const int post_bands = (g_scale >= 2 && max_bands > 1) ? max_bands : 1;
+        const int post_bands = shared_bands;
         if (post_bands == 1) {
             post_process_band(0, g_height, post_disp3d);
         } else {

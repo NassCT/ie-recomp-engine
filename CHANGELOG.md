@@ -24,6 +24,7 @@ La feuille de route, les décisions et les règles de travail sont dans le dép�
 - Défis d’entraînement solo (essai caché, page Match) : deux buts, trois techniques et un but avec au plus 40 PT consommés. Progression mesurée pendant la partie, sans récompenses, modification de sauvegarde ni classement.
 
 ### Modifié
+- **Android : la 3D d'un match partagée entre trois cœurs du téléphone** au lieu d'un seul, à la taille d'image de la DS aussi (`NTR_3D_SHARE_SMALL`, éteint sur PC). Images identiques ; sur PC, deux matchs d'IE1 joués 17 % plus vite. À mesurer sur téléphone.
 - **La 2D assemblée huit points à la fois** : couches superposées, transparences et couleurs de l'écran, sur PC, Mac et Android. Images identiques. C'était la moitié du calcul d'un match dessiné sans carte graphique, comme sur téléphone. À mesurer sur téléphone.
 - **Textures gardées d'une image à l'autre à la taille d'image de la DS aussi** (celle des téléphones), au lieu d'être relues point par point ; décors 2D et textures décodés plus vite. Images identiques. Avec la 2D ci-dessus, un match d'IE1 demande 47 % de calcul en moins (instructions comptées sur PC) ; 57 % avec la 2D qui ne redessine que ce qui change, allumée au départ sur Android seulement. À mesurer sur téléphone.
 - **La météo du jeu n'est plus recouverte** (IE1 et IE2, demande de Nass) : au Pic du Nord, où il neige déjà, rien ne s'ajoute. Les lieux peints le soir ou la nuit (la tour, les rues d'Hokkaidō) gardent leur lumière, et notre neige prend la leur.
