@@ -231,7 +231,7 @@ public final class PrepareStatus {
         }
         // Keep the exact same atomic record path/rename for the launcher's
         // replacement approval inode check. No second status file.
-        if (!pending.renameTo(record)) throw new IOException("Cannot update the preparation status");
+        if (!ModuleManifest.replaceFile(pending, record)) throw new IOException("Cannot update the preparation status");
     }
 
     public final class Session implements AutoCloseable {

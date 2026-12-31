@@ -159,6 +159,12 @@ public final class ModuleManifest {
         return true;
     }
 
+    /** Renames a finished file over the one it replaces: whole or not at all on Android. Windows, where
+     * only the tests run, does not rename over a file. */
+    static boolean replaceFile(File from, File to) {
+        return from.renameTo(to) || (File.separatorChar == '\\' && to.delete() && from.renameTo(to));
+    }
+
     public static boolean isValidSha256Hex(String hex) {
         if (hex == null || hex.length() != 64) return false;
         for (int i = 0; i < 64; i++) {

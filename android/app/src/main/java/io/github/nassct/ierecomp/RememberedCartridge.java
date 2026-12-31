@@ -97,7 +97,7 @@ public final class RememberedCartridge {
             }
             // Same directory: rename publishes a complete marker, also across the
             // launcher and isolated game processes. Nothing in a backup is touched.
-            return staging.renameTo(marker);
+            return ModuleManifest.replaceFile(staging, marker);
         } catch (IOException | SecurityException ex) {
             return false;
         } finally {
