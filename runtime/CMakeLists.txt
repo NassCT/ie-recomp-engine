@@ -187,7 +187,8 @@ add_library(ntr-runtime STATIC
     src/vram.cpp
 )
 target_include_directories(ntr-runtime PUBLIC include)
-target_compile_options(ntr-runtime PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+# -ffp-contract=off: on arm64, gcc would join a multiplication and an addition, and the 3D picture would not be a PC's.
+target_compile_options(ntr-runtime PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -ffp-contract=off>)
 
 target_link_libraries(ntr-runtime PUBLIC ntr-common ntr-ui SDL3::SDL3)
 if(WIN32)

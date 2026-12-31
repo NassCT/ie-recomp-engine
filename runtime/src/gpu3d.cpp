@@ -57,11 +57,14 @@
 #include <ntr/control_words.h>
 #if defined(__SSE2__)
 #include <emmintrin.h>
+#elif defined(__aarch64__) && defined(__ARM_NEON) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#include <arm_neon.h>
+#define GPU3D_NEON 1
 #endif
 
 #ifdef __clang__
 // The same picture on every processor we build for: on arm64 (Macs, Android), clang would otherwise join a multiplication and
-// an addition into one operation that rounds once, and the edges of a few pixels move.
+// an addition into one operation that rounds once, and the edges of a few pixels move. (gcc: -ffp-contract=off, the build's.)
 #pragma STDC FP_CONTRACT OFF
 #endif
 
@@ -3218,6 +3221,61 @@ struct Four {
         };
         along(tri.u_w, s, si), along(tri.v_w, t, ti);
     }
+#elif defined(GPU3D_NEON) && !defined(NTR_PLAIN_FOUR)  // phones, Macs: never a fused operation, which would round otherwise
+    static inline float32x4_t sum(float32x4_t a, float32x4_t b, float32x4_t c) { return vaddq_f32(vaddq_f32(a, b), c); }
+    // What does not fit is INT32_MIN before the rounding, as on a PC.
+    static inline int32x4_t floor4(float32x4_t f) {
+        const uint32x4_t fits = vandq_u32(vcgeq_f32(f, vdupq_n_f32(-0x1p31f)), vcltq_f32(f, vdupq_n_f32(0x1p31f)));
+        const int32x4_t i = vbslq_s32(fits, vcvtq_s32_f32(f), vdupq_n_s32(INT32_MIN));
+        return vaddq_s32(i, vreinterpretq_s32_u32(vcltq_f32(f, vcvtq_f32_s32(i))));
+    }
+    static inline int bits(uint32x4_t lanes) {
+        alignas(16) static constexpr uint32_t kBit[4] = {1, 2, 4, 8};
+        return int(vaddvq_u32(vandq_u32(lanes, vld1q_u32(kBit))));
+    }
+    static inline uint32x4_t depth_from(float32x4_t d) {
+        return vcvtq_u32_f32(vminq_f32(vmaxq_f32(d, vdupq_n_f32(0)), vdupq_n_f32(float(0xFFFFFF))));
+    }
+    inline float32x4_t inv_w(const TriSetup& tri) const {
+        return sum(vdupq_n_f32(tri.inv_w[0]), vmulq_n_f32(vld1q_f32(b1), tri.diw1), vmulq_n_f32(vld1q_f32(b2), tri.diw2));
+    }
+    // A bit for each of the pixels from x on inside the three edges.
+    GPU3D_INLINE int edges(const TriSetup& tri, int x, float row0, float row1, float row2) {
+        alignas(16) static constexpr int32_t kNext[4] = {0, 1, 2, 3};
+        const float32x4_t px = vaddq_f32(vcvtq_f32_s32(vaddq_s32(vdupq_n_s32(x), vld1q_s32(kNext))), vdupq_n_f32(0.5f));
+        const auto outside = [&](int i, float row, float* to) {
+            const float32x4_t b = vmulq_n_f32(vsubq_f32(vdupq_n_f32(row), vmulq_n_f32(vsubq_f32(px, vdupq_n_f32(tri.ox[i])), tri.ey[i])),
+                                              tri.inv_area);
+            vst1q_f32(to, b);
+            return vcltq_f32(b, vdupq_n_f32(tri.limit[i]));
+        };
+        return bits(vmvnq_u32(vorrq_u32(vorrq_u32(outside(0, row0, b0), outside(1, row1, b1)), outside(2, row2, b2))));
+    }
+    GPU3D_INLINE void depths(const TriSetup& tri, bool w_depth) {
+        if (w_depth) {
+            const float32x4_t far = vdivq_f32(vdupq_n_f32(1.0f), inv_w(tri));
+            vst1q_f32(w, far);
+            vst1q_u32(depth, depth_from(far));
+            return;
+        }
+        const float32x4_t z = sum(vdupq_n_f32(tri.z0), vmulq_n_f32(vld1q_f32(b1), tri.dz1), vmulq_n_f32(vld1q_f32(b2), tri.dz2));
+        vst1q_u32(depth, depth_from(vmulq_n_f32(vaddq_f32(vmulq_n_f32(z, 0x4000), vdupq_n_f32(0x3FFF)), 0x200)));
+    }
+    // A bit for each of them closer than what the picture has.
+    GPU3D_INLINE int in_front(const uint32_t* there) const { return bits(vcltq_u32(vld1q_u32(depth), vld1q_u32(there))); }
+    GPU3D_INLINE void places(const TriSetup& tri, bool w_depth, bool textured) {
+        float32x4_t far;
+        if (w_depth) far = vld1q_f32(w);
+        else vst1q_f32(w, far = vdivq_f32(vdupq_n_f32(1.0f), inv_w(tri)));
+        if (!textured) return;
+        const auto along = [&](const float (&of)[3], float* to, int32_t* down) {
+            const float32x4_t v = vmulq_f32(sum(vmulq_n_f32(vld1q_f32(b0), of[0]), vmulq_n_f32(vld1q_f32(b1), of[1]),
+                                                vmulq_n_f32(vld1q_f32(b2), of[2])), far);
+            vst1q_f32(to, v);
+            vst1q_s32(down, floor4(v));
+        };
+        along(tri.u_w, s, si), along(tri.v_w, t, ti);
+    }
 #else
     GPU3D_INLINE int edges(const TriSetup& tri, int x, float row0, float row1, float row2) {
         int inside = 0;
@@ -3666,7 +3724,7 @@ void post_process_band(int y_start, int y_end, uint32_t disp3d) {
 
 // Large buffers are cleared with non-temporal stores: an ordinary store first reads the cache
 // line it writes, which would bring these lines in from memory only to overwrite them.
-constexpr int kStreamingClearScale = 4;
+[[maybe_unused]] constexpr int kStreamingClearScale = 4;
 
 // Clears `count` contiguous elements with SSE2 non-temporal stores at high scales, handling
 // unaligned head and tail elements so 16:10 (308) and 16:9 (340) rows at every scale >= 4

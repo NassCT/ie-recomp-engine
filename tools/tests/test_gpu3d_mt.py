@@ -63,7 +63,7 @@ class Gpu3dMultiThreadTest(unittest.TestCase):
     def build(cls, exe, tmp, *options):
         mock_inc, src = tmp / "mock", ROOT / "runtime" / "src"
         build = subprocess.run(
-            [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", *options,
+            [_compiler(), "-std=c++20", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror", *options,
              "-I", mock_inc, "-I", ROOT / "runtime" / "include", "-I", src,
              src / "gpu3d.cpp", src / "gpu2d.cpp",
              ROOT / "tools" / "tests" / "cpp" / "no_control_words.cpp", src / "art2d.cpp", src / "traced_letter.cpp",
@@ -103,11 +103,11 @@ class Gpu3dMultiThreadTest(unittest.TestCase):
         self.assertEqual(outputs["1"][0], outputs["4"][0])
         self.assertEqual(outputs["1"][0], outputs["0"][0])
 
-    @unittest.skipUnless(platform.machine().lower() in ("x86_64", "amd64"), "no other lanes here")
+    @unittest.skipUnless(platform.machine().lower() in ("x86_64", "amd64", "aarch64", "arm64"), "no other lanes here")
     def test_four_pixels_at_once_or_not(self):
-        """The processor's four lanes and the plain loop that other processors use draw the same."""
+        """The processor's four lanes (SSE2, NEON) and the plain loop that other processors use draw the same."""
         plain = Path(self.tmp.name) / "gpu3d_plain"
-        self.build(plain, Path(self.tmp.name), "-DNTR_PLAIN_FOUR", "-ffp-contract=off")
+        self.build(plain, Path(self.tmp.name), "-DNTR_PLAIN_FOUR")
         hashes = {re.search(r"hash=([0-9a-f]{16})", subprocess.run([exe, "--hash"], capture_output=True, text=True, timeout=60).stdout)[1]
                   for exe in (self.exe, plain)}
         self.assertEqual(len(hashes), 1)
