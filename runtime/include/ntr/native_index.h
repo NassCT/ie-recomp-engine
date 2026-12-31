@@ -41,6 +41,7 @@ struct IndexGroup {
 struct IndexView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;
     IndexMode mode = IndexMode::Grid;
     bool tabs[kIndexTabs] = {};
     int tab = 0;

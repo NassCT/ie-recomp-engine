@@ -208,6 +208,7 @@ bool native_index_view(IndexView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     index::Page p = load_kept<index::Page>();
     if (p.mark != kMark) return true;
     const Cartridge& c = cartridge();

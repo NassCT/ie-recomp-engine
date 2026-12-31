@@ -11,7 +11,10 @@ void binder_number(ImDrawList* dl, float right, float cy, int value, ImU32 ink, 
 
 }  // namespace
 
+int themed_binder_page(Config& config, SDL_Renderer* renderer, const BinderView& v, const PageMouse& mouse);  // themed_index.h
+
 int binder_page(Config& config, SDL_Renderer* renderer, const BinderView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_binder_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1;

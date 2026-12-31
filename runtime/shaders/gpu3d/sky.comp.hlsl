@@ -21,7 +21,7 @@ RWByteAddressBuffer work : register(u1, space1);
 cbuffer Params : register(b0, space2) {
     uint4 size;       // width, height, clear depth, pixels in the side of a pixel of the DS
     uint4 sizes;      // width, height in cells, the pass, kWDepth...
-    uint4 turn_;      // blur: from, to, reach, 1: downwards; fall: flakes, all; look: samples across, down
+    uint4 turn_;      // blur: from, to, reach, 1: downwards; fall: flakes, all, the first that lands; look: samples across, down
     uint4 depths;     // the match seen from above: the ground, what stands on it, the panels
     float4 across;    // as in corners.comp.hlsl
     float4 up;
@@ -39,11 +39,13 @@ cbuffer Params : register(b0, space2) {
     float4 folk;      // of the characters (and the leaves),
     float4 on_snow;   // of the snow (and the shadows of the clouds),
     float4 air;       // of what falls (and how much of the dusk is a morning)
+    float4 low;       // the mist on the ground (ground_mist.h): its corner, in cells; the ground's height; 1: there is some
+    float4 lamps[10];  // the street lamps (sky_lamps.h): their glass; how much they burn, 0: no more of them
     float4 marks[24];  // what the techniques left on the pitch, three each (ground_marks.h); how many: bits 8 on of sizes.w
 };
 
 static const uint kWDepth = 1, kMatch = 2, kField = 4, kGlows = 8;
-static const uint kPatternWords = 65536, kTrackWords = 262144;
+static const uint kPatternWords = 65536, kTrackWords = 262144, kFieldWords = 8192;
 static const uint kHeights = 8, kLamps = 4104;  // in words of `work`; before: the focus and the reach, the pitch's height
 static const float kDots = 1.75, kNone = 1e30;
 static const uint kDither[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -217,8 +219,53 @@ float under_clouds(float3 p) {
     return 1.0 - on_snow.w * 0.38 * step_up(0.46, 0.6, cloud(p.x * 0.2 + now.x * 0.018, p.z * 0.2 + now.x * 0.007));
 }
 // How much fog is between the viewer and a place: more with the distance, in banks that drift.
+// The street lamps, as in sky.h: what they give to a place, and the air that shines around their glass.
+float3 lamplight(float3 p, float4 n) {
+    float sum = 0;
+    for (int k = 0; k < 10 && lamps[k].w > 0; k++) {
+        const float3 way = lamps[k].xyz - p;
+        const float far = length(way), left = max(0.0, 1.0 - far / 75.0);
+        sum += left * left * (n.w != 0 ? 0.3 + 0.7 * max(0.0, dot(n.xyz, way) / max(1.0, far)) : 0.8);
+    }
+    return float3(1.0, 0.80, 0.48) * (min(1.6, sum * 2.0) * lamps[0].w);
+}
+float3 halo(int x, int y, float w) {
+    float sum = 0;
+    for (int k = 0; k < 10 && lamps[k].w > 0; k++) {
+        const float3 at = project(lamps[k].xyz);
+        const float far = length(float2(x, y) + 0.5 - at.xy) * at.z / eye.w;
+        if (at.z <= 0 || far >= 40.0) continue;
+        const float before = w <= 0 ? 1.0 : step_up(-14, 4, (w - at.z) / now.y), edge = 1.0 - far / 40.0;
+        sum += before * (0.9 * exp(-far * far / 9.0) + edge * edge * (0.10 + 0.22 * max(more.x, look.w * 0.6)));
+    }
+    return float3(1.0, 0.82, 0.52) * (min(1.0, sum) * lamps[0].w);
+}
+float mist_cell(int x, int z) { return asfloat(given.Load((kPatternWords + kTrackWords + kFieldWords + uint(z * 128 + x)) * 4)); }
+float mist_at(float2 at) {
+    const float2 f = clamp(at / 0.5 - low.xy, 0.0, 126.999);
+    const int2 i = int2(f);
+    const float2 t = f - float2(i);
+    return lerp(lerp(mist_cell(i.x, i.y), mist_cell(i.x + 1, i.y), t.x), lerp(mist_cell(i.x, i.y + 1), mist_cell(i.x + 1, i.y + 1), t.x), t.y);
+}
+float low_thick(float3 p, float w, float middle) {
+    const float kToMist = 1.0 / 9.0, kTop = 2.1, kUnder = 0.8;
+    const float back = step_up(0.95, 1.7, w / max(1e-3, middle));
+    const float3 at = p * kToMist, viewer = eye.xyz * kToMist;
+    const float top = low.z + kTop, from = max(at.y, low.z - kUnder);
+    float sum = 0;
+    if (from < top && viewer.y > top) {
+        const float3 way = (viewer - at) / (viewer.y - at.y);
+        const float each = (top - from) / 6.0, along = length(way) * each;
+        for (int k = 0; k < 6; k++) {
+            const float y = from + (float(k) + 0.5) * each;
+            sum += mist_at((at + way * (y - at.y)).xz) * (1.0 - step_up(0.0, 1.0, (y - low.z) / kTop)) * along;
+        }
+    }
+    return more.x * (1.0 - (1.0 - back * 0.4) * (0.94 * exp(-sum) + 0.06));
+}
 float thick(float3 p, float w) {
     const float middle = dot(asfloat(work.Load3(0)), distance_.xyz) + distance_.w;  // the distance of what the picture looks at
+    if (low.w > 0) return low_thick(p, w, middle);
     float bank = cloud(p.x * 0.05 + now.x * 0.0025, p.z * 0.05 - p.y * 0.03);
     if (ground.w > 0) bank = lerp(bank, gust(p), ground.w);
     return more.x * clamp(0.40 + 0.45 * step_up(0.95, 1.5, w / max(1e-3, middle)) + (bank - 0.5) * 1.1, 0.0, 0.88);
@@ -368,11 +415,28 @@ float3 seen_along(float3 from, float3 way, float w) {
                 before = middle;
             }
         }
+        if (!is(kMatch) && is_sprite(drawn_at(at.x, at.y))) continue;  // leans back as the view does: stood_over
         return color_at(at.x, at.y);
     }
     return float3(0.60, 0.67, 0.76);
 }
-float3 wet(float3 c, float4 p, float3 n) {
+// The character who stands at the edge of this place of a puddle, upside down: the picture as far above the feet.
+bool stood_over(int x, int y, float3 p, float ripple, out float3 who) {
+    who = 0;
+    if (is(kMatch)) return false;
+    const int s = int(size.w), across_ = clamp(x + int(ripple * 3.0 * float(s)), 0, int(size.x) - 1);
+    for (int k = 1; k <= 24; k++) {
+        const int feet = y - k * s, there = y - (2 * k + 1) * s;
+        if (there < 0) return false;
+        if (!is_sprite(drawn_at(across_, feet))) continue;
+        const float4 q = place(across_, feet);
+        if (q.w <= 0 || abs(q.y - p.y) > 5.0 || !is_sprite(drawn_at(across_, there))) return false;
+        who = color_at(across_, there);
+        return true;
+    }
+    return false;
+}
+float3 wet(float3 c, float4 p, float3 n, int x, int y) {
     const float flat = step_up(0.8, 0.96, n.y);
     const float3 soaked = lerp(c, c * c * 0.35 + c * 0.55, look.w * (0.45 + 0.55 * flat));
     if (flat <= 0) return soaked;
@@ -380,6 +444,8 @@ float3 wet(float3 c, float4 p, float3 n) {
     const float3 sight = normalize(p.xyz - eye.xyz);
     const float mirror = min(0.85, (0.12 * flat * min(1.0, look.w * 2.0) + 0.5 * puddle) * (0.55 + 0.9 * (1.0 - abs(sight.y))));
     const float a = cloud(p.x * 1.7 + now.x * 0.11, p.z * 1.7 - now.x * 0.07) - 0.5, b = cloud(p.x * 1.7 - now.x * 0.09, p.z * 1.7 + now.x * 0.1) - 0.5;
+    float3 who;
+    if (puddle > 0.1 && stood_over(x, y, p.xyz, a, who)) return lerp(soaked, who, mirror);
     return lerp(soaked, seen_along(p.xyz, float3(sight.x + a * 0.10, -sight.y, sight.z + b * 0.10), p.w), mirror);
 }
 
@@ -441,6 +507,65 @@ bool seen(float3 q) {
     const float w = place(int(q.x), int(q.y)).w;
     return !(w > 0 && w < q.z);
 }
+// Where a drop lands in a town, as in sky.h: a ring that opens on a roof or on the ground, and three drops that jump.
+int under(inout float3 q, float high, out float3 at) {
+    q.y = high;
+    at = project(q);
+    if (at.z <= 0 || at.x < 0 || at.y < 0 || at.x >= float(size.x) || at.y >= float(size.y)) return -1;
+    const float seen_ = place(int(at.x), int(at.y)).w;
+    return seen_ > 0 && at.z > seen_ ? 1 : 0;
+}
+void land(uint k) {
+    const float turn = now.x / 16.0 + chance(k * 5 + 61);
+    const uint which = (k * 7919u + uint(floor(turn)) * 104729u) & 0xFFFFFFu;
+    const float box = asfloat(work.Load(12)) * 1.25;
+    const float3 focus = asfloat(work.Load3(0));
+    float3 q = float3(around(chance(which) * box, focus.x, box), 0, around(chance(which + 1) * box, focus.z, box)), at;
+    float high = focus.y + 50.0;
+    int step_ = 0;
+    while (step_ < 36 && under(q, high, at) != 1) {
+        high -= 5.0;
+        step_++;
+    }
+    if (step_ == 36 || step_ == 0) return;
+    float above = high + 5.0, below = high;
+    for (int half_ = 0; half_ < 6; half_++) {
+        const float middle = (above + below) * 0.5;
+        if (under(q, middle, at) == 1) below = middle;
+        else above = middle;
+    }
+    if (under(q, above, at) < 0) return;
+    const int px = int(at.x), py = int(at.y);
+    const float4 p = place(px, py);
+    if (is_sprite(drawn_at(px, py)) || p.w <= 0 || length(p.xyz - q) > 1.5) return;
+    const float4 n = facing(px, py, p);
+    if (n.w == 0 || n.y < 0.6) return;
+    const float age = frac(turn), pool = step_up(0.6, 0.65, cloud(p.x * 0.30 + 90.0, p.z * 0.30 + 17.0));
+    const float r = 0.3 + age * (0.8 + 0.9 * pool), wide = max(1.0, float(size.w) * 0.6), solid = (1.0 - age) * (0.25 + 0.4 * pool);
+    const float3 a = project(p.xyz + float3(r, 0, 0)), b = project(p.xyz + float3(0, 0, r)), color = air.xyz + lit(px, py) + lamplight(p.xyz, 0);
+    if (a.z <= 0 || b.z <= 0) return;
+    const float2 half_width = float2(abs(a.x - at.x), max(1.0, abs(b.y - at.y)));
+    if (half_width.x < 1.0 || half_width.x >= float(size.x) * 0.05) return;
+    for (int y = max(0, int(at.y - half_width.y - 1.0)); y <= int(at.y + half_width.y) + 1; y++) {
+        for (int x = max(0, int(at.x - half_width.x - 1.0)); x <= int(at.x + half_width.x) + 1; x++) {
+            const float in_ = 1.0 - abs(length((float2(x, y) + 0.5 - at.xy) / half_width) - 1.0) * half_width.x / wide;
+            if (in_ <= 0 || !inside(x, y) || is_sprite(drawn_at(x, y))) continue;
+            const float4 o = place(x, y);
+            if (o.w > 0 && abs(o.y - p.y) <= 1.2) put(x, y, color, in_ * solid);
+        }
+    }
+    if (age > 0.7) return;
+    const float t = age / 0.7;
+    for (uint one = 0; one < 3; one++) {
+        const float way = (chance(which + 11 + one) + float(one)) * 2.0943951, far = t * (0.7 + chance(which + 17 + one) * 0.8);
+        const float3 o = project(p.xyz + float3(cos(way) * far, t * (1.0 - t) * (5.0 + 3.0 * chance(which + 23 + one)), sin(way) * far));
+        if (o.z <= 0 || !seen(float3(o.xy, o.z - 0.5 * now.y))) continue;
+        const int side = max(1, int(0.22 * eye.w / o.z));
+        for (int j = 0; j < side; j++)
+            for (int i = 0; i < side; i++)
+                if (inside(int(o.x) + i, int(o.y) + j)) put(int(o.x) + i, int(o.y) + j, color, 0.75 * (1.0 - t * 0.6));
+    }
+}
 void fall(uint k) {
     if (k >= turn_.y) return;
     const float3 gray = float3(0.84, 0.9, 1.0);
@@ -452,6 +577,10 @@ void fall(uint k) {
         else if (b.z == 0) flake(a.xy, b.x, b.y, air.xyz);
         else if (b.z == 1) drop(a.xy, a.zw, b.x, b.y, air.xyz * gray);
         else ring(a.xy, b.x, b.y);
+        return;
+    }
+    if (k >= turn_.z) {
+        land(k - turn_.z);
         return;
     }
     const float reach = asfloat(work.Load(12)), unit = now.y;
@@ -483,7 +612,7 @@ void fall(uint k) {
         const float blown = chance(k - turn_.x + 700001u) < more.y ? 1.0 : 0.0;
         const float3 p = falling(k - turn_.x + 50000u, 2.6, 0, reach * 1.25, 0.045 - blown), q = project(p), above = project(p + float3(0.35 + blown * 2.5, 6.5, 0));
         if (q.z < 12.0 * unit || above.z <= 0 || !seen(q)) return;
-        drop(q.xy, above.xy, max(1.0, 0.10 * eye.w / q.z), 0.42 * step_up(12, 60, q.z / unit), (air.xyz + lit(int(q.x), int(q.y))) * gray);
+        drop(q.xy, above.xy, max(1.0, 0.10 * eye.w / q.z), 0.42 * step_up(12, 60, q.z / unit), (air.xyz + lit(int(q.x), int(q.y)) + lamplight(p, 0)) * gray);
     }
 }
 
@@ -510,6 +639,7 @@ float3 painted(float3 c, int x, int y, uint drawn, bool glowing, bool glass) {
     float3 o;
     if (is_sprite(drawn)) {
         o = c * folk.xyz * (p.w > 0 ? under_clouds(p.xyz) : 1.0) + c * light * 0.9;
+        if (p.w > 0) o += c * lamplight(p.xyz, 0);
     } else if (p.w <= 0) {
         o = far_away(c);
     } else {
@@ -520,16 +650,17 @@ float3 painted(float3 c, int x, int y, uint drawn, bool glowing, bool glass) {
         const float blue = c.b - c.r;
         float lies = 0;
         if (!bare && look.z > 0) c = snowed(c, p.xyz, n.xyz, is(kMatch) && thin(x, y, p.w), is(kMatch), lies);
-        if (!bare && look.w > 0) c = wet(c, p, n.xyz);
+        if (!bare && look.w > 0) c = wet(c, p, n.xyz, x, y);
         if (!bare && (mist.w > 0 || folk.w > 0) && n.y > 0.8 && (!is(kMatch) || on_pitch(c0, p.xyz, n.xyz, false))) c = strewn(c, p.xyz);
         if (!bare && more.w > 0) c *= sunlit(n.xyz);
         float3 fire = 0;
         if (is(kMatch) && (sizes.w >> 8) != 0 && !bare && on_pitch(c0, p.xyz, n.xyz, thin(x, y, p.w))) c = marked(c, p.xyz, fire, lies);
         o = c * (glowing ? lerp(folk.xyz, 1.0, 0.5) : lerp(ground.xyz, on_snow.xyz, lies) * under_clouds(p.xyz)) + fire;
         if (is(kMatch)) o = lerp(o, far_away(c), max(step_up(300, 700, p.w), step_up(120, 200, p.w) * step_up(0.12, 0.3, blue)));
-        o = o * (1.0 - min(1.0, luma(own) * 1.5)) + c * light + own;
+        o = o * (1.0 - min(1.0, luma(own) * 1.5)) + c * light + own + c * lamplight(p.xyz, n);
     }
-    if (more.x > 0 && p.w > 0) o = lerp(o, mist.xyz + light * 0.6, thick(p.xyz, p.w));
+    if (more.x > 0 && p.w > 0) o = lerp(o, mist.xyz + light * 0.6 + lamplight(p.xyz, 0) * 0.45, thick(p.xyz, p.w));
+    if (lamps[0].w > 0) o += halo(x, y, p.w);
     return is(kGlows) ? o + glow_between(2, x, y) * 0.28 : o;
 }
 

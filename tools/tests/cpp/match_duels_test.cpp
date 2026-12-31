@@ -14,6 +14,7 @@
 #include "match_roster.h"
 #include "mod_hooks.h"
 #include "pxi.h"
+#include "match_brain.h"
 #include "runtime.h"
 
 namespace ntr {
@@ -114,6 +115,11 @@ void call_address(Cpu& c, uint32_t target) {
         expect(right, "each command is weighed with its own formula");
         const int points = technique ? 60 : id == 0x02 ? 15 : id == 0x0B || id == 0x15 || id == 0x17 || id == 0x1F ? 20 : 0;
         result = uint32_t(100 + points + rd16(rd32(c.r[0] + NTR_MATCH_DUEL_TYPES) + type * 0x20 + 4) / 2);
+#ifdef NTR_MATCH_FN_SHOT_RANGE
+    } else if (target == NTR_MATCH_FN_SHOT_RANGE) {
+        expect(match_ai_level() == 3 && a1 == g_attacker, "legend: how far the shooter may shoot from");
+        result = uint32_t(match_brain_distance(a1) / 0.75f) << 12;  // where the distance changes nothing
+#endif
     } else {
         expect(false, "an unknown routine is called");
     }
@@ -202,7 +208,7 @@ int main() {
     lay_out(), duel(17, 1);
     expect(run(field, 1, 0x03) == 0x03 && g_calls == 0, "normal: the game's command, nothing asked");
 
-    for (int level = 1; level <= 2; level++) {
+    for (int level = 1; level <= 3; level++) {
         match_ai_set_level(level);
         lay_out(), duel(17, 1);
         expect(run(field, 1, 0x03) == 0x02, "a rival attacks with the stronger command");

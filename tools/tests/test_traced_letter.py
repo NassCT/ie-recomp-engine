@@ -19,7 +19,7 @@ class TracedLetterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / name
             build = subprocess.run(
-                [compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-I", str(SRC),
+                [compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-I", str(SRC), "-I", str(ROOT / "runtime" / "include"),
                  str(ROOT / "tools" / "tests" / "cpp" / f"{name}.cpp"), *(str(SRC / s) for s in sources),
                  "-o", str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
@@ -33,6 +33,10 @@ class TracedLetterTest(unittest.TestCase):
     @unittest.skipUnless(compiler(), "no C++ compiler")
     def test_words(self):
         self.run_test("word_picture_test", "word_picture.cpp", "traced_letter.cpp")
+
+    @unittest.skipUnless(compiler(), "no C++ compiler")
+    def test_what_is_over_a_word(self):
+        self.run_test("window_cover_test")
 
     def test_the_table_is_sorted(self):
         """The engine searches it by halves."""

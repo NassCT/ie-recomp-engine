@@ -106,6 +106,16 @@ bool match_ai_duels() {
     return g_level > 0 && on;
 }
 
+// The game's own routine, 0x02070BE4 on the French IE2 and 0x0206FBD0 on IE1, with its integers.
+int match_shot_bonus(int distance, int range, bool far) {
+    if (range <= 0 || distance > 4000) return 0;  // 4000: more than any field, the place is not known
+    const int part = distance * 100 / range, ranges = std::max(0, (distance - 1) / range);
+    if (ranges == 0) return (75 - part) * 20 / 25;
+    if (far) return ranges <= 3 ? -20 - (part - 100) * 10 / 100 : -50;
+    if (ranges <= 2) return -part * 20 / 100;
+    return ranges == 3 ? -80 - (part - 300) * 20 / 100 : 0;
+}
+
 float match_power_beats(const MatchPower& a, const MatchPower& b) {
     // Both dice are even: the mean, over a's, of the part of b's below it.
     if (b.range <= 0 && a.range <= 0) return a.low > b.low ? 1.0f : a.low < b.low ? 0.0f : 0.5f;

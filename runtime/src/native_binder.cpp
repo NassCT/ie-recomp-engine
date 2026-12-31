@@ -163,6 +163,7 @@ bool native_binder_view(BinderView& v) {
     if (kIe1 || !page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     binder::Page p = load_kept<binder::Page>();
     if (p.mark != kMark) return true;
     v.pages = pages_of(p);

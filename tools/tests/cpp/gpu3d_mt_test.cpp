@@ -546,6 +546,42 @@ void test_redrawn_sprite() {
     expect(outside == 0, "redrawn: the other polygons do not change");
 }
 
+// The narrow end of a triangle stays inside its sides, next to another one of its model (one ID): a hospital's sign had
+// spikes. Between two models it still fills the far half of the edge's pixels.
+void test_no_spike_inside_a_model() {
+    const auto beyond = [](uint32_t other) {
+        gpu3d_set_scale(4);
+        gpu3d_set_widescreen(0);
+        gpu3d_set_threads(1);
+        setup_3d_registers(false);
+        write_io16(0x60, 0x0010u);  // anti-aliasing alone
+        set_identity_matrices();
+        gx_cmd(0x2A, 0);
+        gx_cmd(0x29, 0x000000C0u | (31u << 16) | (other << 24));
+        gx_cmd(0x40, 0);
+        color555(0x7C00u);  // blue, below the diagonal
+        vtx16(-2048, -2048, 0), vtx16(2048, -2048, 0), vtx16(2048, 2048, 0);
+        gx_cmd(0x41);
+        gx_cmd(0x29, 0x000000C0u | (31u << 16) | (8u << 24));
+        gx_cmd(0x40, 0);
+        color555(0x001Fu);  // red, narrow, above it
+        vtx16(-2048, -2048, 0), vtx16(2048, 2048, 0), vtx16(-2048, -1600, 0);
+        gx_cmd(0x41);
+        gx_cmd(0x50, 0);
+        gpu3d_frame_start();
+        int red = 0;
+        for (int y = 48 * 4; y < 144 * 4; y++) {
+            for (int x = 64 * 4; x < 192 * 4; x++) {  // the diagonal goes from (64, 144) to (192, 48)
+                const bool below = (float(x) + 0.5f - 256) * 96 + (float(y) + 0.5f - 576) * 128 > 1;
+                red += below && (gpu3d_hi_row_color(y)[x] & 31) > 0;
+            }
+        }
+        return red;
+    };
+    expect(beyond(8) == 0, "a side inside a model: nothing beyond it");
+    expect(beyond(16) > 0, "a side between two models: its pixels are filled");
+}
+
 void test_w_buffer_depth_equal_tolerance() {
     // R-24: W-buffer DEPTH_TEST_EQUAL tolerance is +/-0xFF (not 0x200).
     // Render base opaque quad at w = 0x1000 (depth 4096), then a second quad with DEPTH_TEST_EQUAL
@@ -835,6 +871,7 @@ int main(int argc, char** argv) {
     test_engine_b_bit22_and_savestate_big_lines();
     test_vram_mutation_bit_identical();
     test_preview_draws_the_frame_again();
+    test_no_spike_inside_a_model();
     benchmark_4x();
 
     if (g_failures == 0) {

@@ -32,6 +32,14 @@ It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when
 - **The sun** (`sunlit`): what faces left and front is warm, what faces right is in the shade, the ground does not change. In the evening it is there without `lighting = full`.
 - **Indoors**, in the labyrinths, in the menus: nothing.
 
+**The weather that knows the scenery** (a trial inside the trial: `NTR_WEATHER_VOLUME=1`, in the towns only):
+
+- **The mist lies on the ground** (`ground_mist.h`): a square of 64 by 64 steps of the place seen from above, where a fluid pushed by the wind goes around the walls, the cars and the trees; who walks pushes it aside. What stands there is read from the polygons of the frame. The picture then sums it along the view, so roofs and heads come out of it.
+- **The drops splash**: 900 of them come straight down to the first thing the picture shows, a roof or the street: a ring, larger in a puddle, and three small drops.
+- **The street lamps** (`sky_lamps.h`): their light on the ground, the walls, the people, the mist and the drops, and the air that shines around the glass. Their places were read in the models of the 162 outdoor places of both games: `mr02b02` and `mr02b07`, and in IE2 `mr10b01`, `mr13b03` and `mr18b02`. The last two are taken from the models alone, not seen in the game yet.
+
+In a puddle, a character has a reflection taken from the picture above the feet (`stood_over`), with or without the trial: the panels of the characters lean back as the view does, and a mirrored ray met them all at the height of the hair, a dark square.
+
 ## What the games already have
 
 Looked for in both games with the weather off (IE2's maps and movies, the scripts' effects). `sky_places.h` has the list, and `fit_look` what becomes of ours there. **The game's own is never covered.**
@@ -119,3 +127,5 @@ A frame of the game, everything included, on a shared 4-thread server without a 
 At 60 frames a second there are 16.7 ms: ×2 fits there, ×4 needs a faster PC (the Auto resolution goes down by itself). In the rain, the reflections take most of it.
 
 Measured before the reflections and the light were shared between neighboring pixels. Since then, in town at ×4, painting the picture went from some 55 ms to 29 ms in the rain, and from 47 ms to 35 ms on a snowy night (time of that pass alone, on the same busy server).
+
+The trial that knows the scenery, by the processor at x3 at night, in the street of the lamps (`mr02b07`, IE1): 91 ms of processor for a frame instead of 70 in the rain, 83 instead of 65 in the mist, all threads together, on a slow machine of 4 cores. Not measured on a real graphics card.

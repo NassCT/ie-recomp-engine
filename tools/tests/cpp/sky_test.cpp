@@ -174,7 +174,7 @@ int main() {
             float after = 123;
         } given;
         s.describe(given.sky);
-        check(given.sky.params[Gpu3dScene::Sky::kParams - ground::kMost * 12 - 4 + 2] > 0.5f, "what falls is before the marks");
+        check(given.sky.params[Gpu3dScene::Sky::kParams - ground::kMost * 12 - sky::kMostLamps * 4 - 4 - 4 + 2] > 0.5f, "what falls is before the lamps and the marks");
         const float* last = given.sky.params + Gpu3dScene::Sky::kParams - 4;
         check(given.after == 123 && last[2] > 0.5f && last[3] == 0 && given.sky.falling > 0 && !given.sky.tracks.empty(), "what the graphics card is given fits");
     }
@@ -244,6 +244,41 @@ int main() {
     check(trodden() > 20, "walking leaves footprints");
     for (int k = 0; k < sky::Tracks::kSize * 12; k++) t.walk({}, 1);
     check(trodden() == 0, "new snow fills them");
+
+    // The mist on the ground: none in a wall, some around it, a gap behind who walks.
+    {
+        namespace low = sky::low;
+        low::Relief relief;
+        relief.begin(low::Plot::around(0, 0), 0);
+        for (const float z : {4.0f, 8.0f}) {
+            relief.triangle({-3, 0, z}, {3, 0, z}, {3, 4, z});
+            relief.triangle({-3, 0, z}, {3, 4, z}, {-3, 4, z});
+        }
+        relief.triangle({-3, 4, 4}, {3, 4, 4}, {3, 4, 8});
+        relief.triangle({-3, 4, 4}, {3, 4, 8}, {-3, 4, 8});
+        const auto at = [&](const low::MistField& m, float x, float z) {
+            return m.dense()[low::Plot::at(int(x / low::Plot::kCell) - m.plot().x, int(z / low::Plot::kCell) - m.plot().z)];
+        };
+        low::MistField still, crossed;
+        double open = 0, all = 0, had = 0;
+        for (int k = 0; k <= 60; k++) {
+            still.step(relief, 0.25f, k / 60.0, {-6, -6});
+            crossed.step(relief, 0.25f, k / 60.0, {-6 + float(k) * 0.1f, -6});
+        }
+        for (const float d : still.dense()) all += d;
+        check(all / double(still.dense().size()) > 0.1 && all / double(still.dense().size()) < 0.9, "there are banks and clearings");
+        check(at(still, 0, 4) == 0, "no mist in a wall");
+        for (float x = -3; x <= 0; x += 0.5f) had += at(still, x, -6), open += at(crossed, x, -6);
+        check(open < had * 0.8, "who walks through the mist opens it");
+        crossed.step(relief, 0.25f, 100, {0, 0});
+        crossed.forget();
+        crossed.step(relief, 0.25f, 1, {0, 0});
+        check(crossed.dense().size() == still.dense().size(), "the clock may start again");
+    }
+    for (const char* place : {"mr02b02", "mr02b07", "mr10b01", "mr13b03", "mr18b02"}) {
+        const size_t count = sky::lamps_of(place, true).size();
+        check(count > 0 && count <= sky::kMostLamps, "the lamps of a place fit");
+    }
     std::printf(g_failed ? "%d failed\n" : "ok\n", g_failed);
     return g_failed ? EXIT_FAILURE : EXIT_SUCCESS;
 }

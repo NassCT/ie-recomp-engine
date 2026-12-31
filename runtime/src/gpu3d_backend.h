@@ -62,13 +62,14 @@ struct Gpu3dScene {
     struct Sky {
         uint32_t scene = 0;
         uint32_t cells_x = 0, cells_y = 0, flags = 0;
-        uint32_t flakes = 0, falling = 0;  // how many fall, the flakes first
+        uint32_t flakes = 0, landing = 0, falling = 0;  // how many fall: the flakes first, the drops, those that land
         uint32_t depths[4] = {};
         uint32_t marks = 0;               // how many the techniques left on the pitch (ground_marks.h)
-        static constexpr int kParams = 76 + 12 * 8;
+        static constexpr int kParams = 80 + 4 * 10 + 12 * 8;
         float params[kParams] = {};  // the rest of its uniforms
         const float* pattern = nullptr;  // 256 x 256, always the same
         std::vector<uint32_t> tracks;    // 1024 x 1024 bytes; empty: no snow
+        std::vector<float> mist;         // on the ground, 128 x 128 (ground_mist.h); empty: none
         std::vector<float> field;        // what falls on the match seen from above, 8 each
     } sky;
 

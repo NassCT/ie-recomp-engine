@@ -217,7 +217,7 @@ void draw(uint tri, float2 centre, inout Pixel p) {
         depth = uint(clamp(d, 0.0, 16777215.0));
     }
     const uint gap = depth >= p.depth ? depth - p.depth : p.depth - depth;
-    if (shared_edge && ((p.flags & kOpaque) == 0 || (p.flags & kTranslucent) != 0 || gap > kSharedEdgeDepth)) return;
+    if (shared_edge && ((p.flags & kOpaque) == 0 || (p.flags & kTranslucent) != 0 || (p.flags & kIdMask) == ((info >> 19) & 63) || gap > kSharedEdgeDepth)) return;
     const uint equal_tol = scene.Load(tri + 47 * 4);
     const bool passes = shared_edge || ((info & (1u << 7)) != 0 ? gap <= equal_tol : depth < p.depth);
     if ((info & (1u << 9)) != 0) {  // shadow volume

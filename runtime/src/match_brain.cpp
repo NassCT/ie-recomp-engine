@@ -225,9 +225,8 @@ Pass weigh_pass(const Field& f, const Man& from, const Man& to) {
 
 // The chance of a goal if the receiver shoots where he gets it (0: out of his range, or tackled before).
 float finish(const Field& f, const Pass& p, const BrainShot* shots) {
-    const BrainShot& s = shots[p.to->slot];
-    if (dist(p.x, p.y, f.pitch.goal_x, f.his_goal) > s.range || p.time < KNOB(ready, 6)) return 0;
-    return s.chance;
+    if (p.time < KNOB(ready, 6)) return 0;
+    return shots[p.to->slot].at(dist(p.x, p.y, f.pitch.goal_x, f.his_goal));
 }
 
 // What the best pass after this one adds to it, the others where they are now.
@@ -241,7 +240,7 @@ float next_pass(const Field& f, const Man& from, const Pass& p, const BrainShot*
         const Man& m = f.men[i];
         if (!m.mine || m.keeper || &m == p.to || &m == &from) continue;
         const Pass then = weigh_pass(f, there, m);
-        if (then.playable()) best = std::max(best, then.value + KNOB(finish, 0.0f) * finish(f, then, shots) - p.value);
+        if (then.playable()) best = std::max(best, then.value + KNOB(finish, 0.6f) * finish(f, then, shots) - p.value);
     }
     return best;
 }
@@ -558,7 +557,14 @@ void match_brain_shot(int slot) {
 
 void match_brain_state(StateIo& io) { io.value(g_learned); }
 
-BrainMove match_brain_decide(uint32_t entry, float goal_chance, const BrainShot* shots) {
+float BrainShot::at(float distance) const {
+    if (range <= 0 || distance > range) return 0;
+    const float step = std::max(0.0f, distance / range * float(kSteps) - 1.0f);
+    const int i = std::min(int(step), kSteps - 2);
+    return chance[i] + (chance[i + 1] - chance[i]) * std::min(1.0f, step - float(i));
+}
+
+BrainMove match_brain_decide(uint32_t entry, const BrainShot* shots) {
     BrainMove move;
     Field f;
     if (!read_field(rival(entry), f)) return move;
@@ -568,9 +574,12 @@ BrainMove match_brain_decide(uint32_t entry, float goal_chance, const BrainShot*
     const float here = ground(f, h->x, h->y), press = pressure(f, *h, h->x, h->y);
     // A shot gives the ball away: worth it sooner when goals are needed, later when the lead is to be kept.
     const float push = urge(rival(entry));
-    if (goal_chance >= KNOB(shoot, 0.12f) * (push > 0 ? 1 - 0.6f * push : 1 - 2.0f * push)) {
-        move.kind = BrainMove::kShoot;
-        return move;
+    const BrainShot& mine = shots[h->slot];
+    const float to_goal = dist(h->x, h->y, f.pitch.goal_x, f.his_goal), now = mine.at(to_goal);
+    // The same shot from nearer, if nobody stops him on the way: a shot is much stronger near the goal.
+    float later = 0;
+    if (const float t = std::min(press, 60.0f) - KNOB(ready, 6); t > 0) {
+        later = KNOB(later, 0.8f) * mine.at(std::max(30.0f, to_goal - kDribble * t));
     }
     Pass best;
     for (int i = 0; i < f.n; i++) {
@@ -579,8 +588,14 @@ BrainMove match_brain_decide(uint32_t entry, float goal_chance, const BrainShot*
         Pass p = weigh_pass(f, *h, m);
         if (!p.playable()) continue;
         // What he can do with it: shoot from there if he has the time, or give it on.
-        p.value += KNOB(finish, 0.0f) * finish(f, p, shots) + KNOB(next, 0.0f) * next_pass(f, *h, p, shots);
+        const float shot_there = finish(f, p, shots);
+        later = std::max(later, KNOB(later, 0.8f) * shot_there);
+        p.value += KNOB(finish, 0.6f) * shot_there + KNOB(next, 0.5f) * next_pass(f, *h, p, shots);
         if (p.value > best.value) best = p;
+    }
+    if (now >= KNOB(shoot, 0.12f) * (push > 0 ? 1 - 0.6f * push : 1 - 2.0f * push) && now >= later) {
+        move.kind = BrainMove::kShoot;
+        return move;
     }
     const float stay = here + ease(press);
     // A duel is near: any safe pass; else one that gains ground.
@@ -604,7 +619,8 @@ void match_brain_answers(bool, int, float[3]) {}
 float match_brain_price(uint32_t, float, bool) { return 1; }
 void match_brain_shot(int) {}
 void match_brain_state(StateIo&) {}
-BrainMove match_brain_decide(uint32_t, float, const BrainShot*) { return {}; }
+float BrainShot::at(float) const { return 0; }
+BrainMove match_brain_decide(uint32_t, const BrainShot*) { return {}; }
 bool match_brain_dribble(uint32_t, float&, float&) { return false; }
 bool match_brain_in_range(uint32_t, float) { return false; }
 float match_brain_distance(uint32_t) { return 0; }

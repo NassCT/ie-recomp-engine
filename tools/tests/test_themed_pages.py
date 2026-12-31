@@ -15,7 +15,8 @@ UI = ROOT / "runtime" / "ui"
 PAGES = {"equipment": ("themed_equipment.h", "kEquip", {"kEquipBest", "kEquipYes", "kEquipNo"}), "techniques": ("themed_techniques.h", "kTech", set()),
          "formation": ("themed_formation.h", "kForm", set()), "shop": ("themed_shop.h", "kShop", set()),
          "save": ("themed_save.h", "kSave", set()), "blog": ("themed_infos.h", "kBlog", set()),
-         "records": ("themed_infos.h", "kRecords", set()), "help": ("themed_help.h", "kHelp", set())}
+         "records": ("themed_infos.h", "kRecords", set()), "help": ("themed_help.h", "kHelp", set()),
+         "index": ("themed_index.h", "kIndex", set()), "binder": ("themed_index.h", "kBinder", set())}
 SHARED = {"kFormPick", "kFormOver", "kFormDrag", "kFormDrop", "kFormLetGo"}  # form_drag, one function for both
 
 

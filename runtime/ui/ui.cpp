@@ -6060,9 +6060,10 @@ void fps_counter(double fps, bool page) {
     const float margin = U(10), pad = U(6);
     const ImVec2 t = text_size(g_fonts.heavy, 12, text);
     ImVec2 lo(margin, g_corner_frame == ImGui::GetFrameCount() ? g_corner_foot + U(4) : margin);
-    if (page) lo = ImVec2((ImGui::GetIO().DisplaySize.x - t.x) / 2 - pad, margin);  // a page has its title in the corner
-    dl->AddRectFilled(lo, ImVec2(lo.x + t.x + pad * 2, lo.y + t.y + pad), rgba(6, 14, 40, 0.72f), U(3));
-    text_at(dl, g_fonts.heavy, 12, ImVec2(lo.x + pad, lo.y + pad / 2), IM_COL32_WHITE, text);
+    if (page) lo = ImVec2((ImGui::GetIO().DisplaySize.x - t.x) / 2 - pad, 0);  // a page has its title in the corner, and Formation a sentence just below
+    const float inner = page ? U(1) : pad / 2;
+    dl->AddRectFilled(lo, ImVec2(lo.x + t.x + pad * 2, lo.y + t.y + inner * 2), rgba(6, 14, 40, 0.72f), U(3));
+    text_at(dl, g_fonts.heavy, 12, ImVec2(lo.x + pad, lo.y + inner), IM_COL32_WHITE, text);
     g_u = saved_u;
 }
 
@@ -7504,6 +7505,7 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "themed_save.h"
 #include "themed_infos.h"
 #include "themed_help.h"
+#include "themed_index.h"
 
 void short_message(const char* text, float shown, bool phone) {
     if (shown <= 0 || !text || !*text) return;

@@ -316,7 +316,7 @@ bool pages_on() { return g_on && hooked(); }
 PageTheme theme_on() { return !g_on && g_theme != PageTheme::None && hooked() ? g_theme : PageTheme::None; }
 bool scene_on(uint32_t scene) {
     if (pages_on()) return true;
-    constexpr const Page* kThemed[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kTechniquesPage, &kFormationPage, &kSavePage, &kBlogPage, &kRecordsPage, &kHelpPage, &kShopPage};
+    constexpr const Page* kThemed[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kTechniquesPage, &kFormationPage, &kSavePage, &kBlogPage, &kRecordsPage, &kHelpPage, &kShopPage, &kIndexPage, &kBinderPage};
     return theme_on() != PageTheme::None && std::any_of(std::begin(kThemed), std::end(kThemed), [&](const Page* page) { return page->scene == scene; });
 }
 int take_page_area() { return std::exchange(g_area, -1); }

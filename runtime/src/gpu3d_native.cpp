@@ -37,7 +37,7 @@ struct SkyParams {
     uint32_t size[4], sizes[4], turn[4], depths[4];
     float rest[Gpu3dScene::Sky::kParams];
 };
-constexpr uint32_t kSkyPattern = 65536, kSkyTracks = 262144, kSkyField = 1024 * 8;  // words of what is given to it
+constexpr uint32_t kSkyPattern = 65536, kSkyTracks = 262144, kSkyField = 1024 * 8, kSkyMist = 128 * 128;  // words of what is given to it
 constexpr uint32_t kSkyWork = 4104;  // words of its work buffer before the light
 struct PostParams {
     uint32_t size[4], fog[4], edge[8], table[32];
@@ -462,7 +462,7 @@ private:
             blur(0, 2, {2, 2}), blur(0, 3, {13, 13, 9});
         }
         run(4, 0, 0, 0, 0, s.width, s.height);
-        if (sky.falling) run(5, sky.flakes, sky.falling, 0, 0, 64, int(sky.falling + 63) / 64);
+        if (sky.falling) run(5, sky.flakes, sky.falling, sky.landing, 0, 64, int(sky.falling + 63) / 64);
         run(6, 0, 0, 0, 0, s.width, s.height);
     }
 
@@ -486,7 +486,7 @@ private:
         bool skies = s.pixels.empty() && sky.scene && draws_sky();
         if (skies) {
             const bool kept = sky_given_.buffer != nullptr;
-            skies = fit(sky_given_, size_t(kSkyPattern + kSkyTracks + kSkyField) * 4, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) &&
+            skies = fit(sky_given_, size_t(kSkyPattern + kSkyTracks + kSkyField + kSkyMist) * 4, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) &&
                     fit(sky_work_, (kSkyWork + size_t(sky.cells_x) * sky.cells_y * 12 + pixels) * 4, kBoth);
             if (!kept) sky_pattern_there_ = false;
         }
@@ -500,13 +500,14 @@ private:
             }
         } else {
             const bool pattern = skies && !sky_pattern_there_;
-            const Upload up[5] = {{new_texels_.data(), new_texels_.size() * 4, heap_.buffer, size_t(new_texels_at_) * 4, false},
+            const Upload up[6] = {{new_texels_.data(), new_texels_.size() * 4, heap_.buffer, size_t(new_texels_at_) * 4, false},
                                   {s.words.data(), s.words.size() * 4, scene_buffer_.buffer, 0, true},
                                   {sky.pattern, pattern ? size_t(kSkyPattern) * 4 : 0, sky_given_.buffer, 0, false},
                                   {sky.tracks.data(), sky.tracks.size() * 4, sky_given_.buffer, size_t(kSkyPattern) * 4, false},
-                                  {sky.field.data(), std::min<size_t>(sky.field.size(), kSkyField) * 4, sky_given_.buffer, size_t(kSkyPattern + kSkyTracks) * 4, false}};
+                                  {sky.field.data(), std::min<size_t>(sky.field.size(), kSkyField) * 4, sky_given_.buffer, size_t(kSkyPattern + kSkyTracks) * 4, false},
+                                  {sky.mist.data(), std::min<size_t>(sky.mist.size(), kSkyMist) * 4, sky_given_.buffer, size_t(kSkyPattern + kSkyTracks + kSkyField) * 4, false}};
             sky_pattern_there_ |= pattern;
-            if (!send(cmd, up, skies ? 5 : 2)) {
+            if (!send(cmd, up, skies ? 6 : 2)) {
                 SDL_CancelGPUCommandBuffer(cmd);
                 return fail("upload");
             }

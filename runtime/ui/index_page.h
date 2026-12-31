@@ -98,7 +98,10 @@ void index_sheet(ImDrawList* dl, SDL_Renderer* renderer, const IndexView& v, ImV
 
 }  // namespace
 
+int themed_index_page(Config& config, SDL_Renderer* renderer, const IndexView& v, const PageMouse& mouse);  // themed_index.h
+
 int index_page(Config& config, SDL_Renderer* renderer, const IndexView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_index_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, head = 46 * fit;

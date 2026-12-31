@@ -18,7 +18,7 @@ screens are put aside, not removed: `NTR_INTERFACE=native` shows them.
 - **Theme**, `[video] theme`: the look of the pause menu and of our menus. The launcher writes its own choice there before it starts
   the game and reads it back afterwards, so that there is only one.
 - **Game menus**, `[video] game_menus`: `original` (the start: the DS's own screens) or `modern`: the game's menu and the **Players**,
-  **Items**, **Equipment**, **Techniques**, **Formation**, **Shop**, **Save**, **Blog**, **Records** (IE2) and **Help** pages in the
+  **Items**, **Equipment**, **Techniques**, **Formation**, **Shop**, **Save**, **Blog**, **Records** (IE2), **Help**, **Index** and **Index Tech.** (IE2) pages in the
   theme (`kThemed` in `scene_on`, `runtime/src/native_game.cpp`), over the DS's other screens. The pause menu has the theme either way.
 
 A file from before, with `original`, `orange` or `white`, is read as `inazuma`, `arcade` or `victory_light`, with modern menus
@@ -39,10 +39,10 @@ keeps the DS's menu and all its screens (`theme_setting`).
 They share the rules of the pages below (`team_rules.h`; only `TeamLayout`, the shape of the lists the arrows walk through,
 differs) and are drawn on a sheet of 1280 × 720 put to the window's size (`runtime/ui/themes.h`, `themed_team.h`,
 `themed_menu.h`, `themed_items.h`, `themed_equipment.h`, `themed_techniques.h`, `themed_formation.h`, `themed_shop.h`,
-`themed_save.h`, `themed_infos.h` for the blog and the records, `themed_help.h`; what they share is in `themed_parts.h`). Each is called at the top
+`themed_save.h`, `themed_infos.h` for the blog and the records, `themed_help.h`, `themed_index.h`; what they share is in `themed_parts.h`). Each is called at the top
 of the page it stands for (`if (v.theme != PageTheme::None)`), takes the same view and gives the same areas, so that the keys, the mouse
 and the bots know one page. They offer what the DS's screen offers and nothing more: no « Best equipment », and « Put on » in the shops of IE2
-only, whose screen asks it after a purchase.
+only, whose screen asks it after a purchase. The index keeps its search and « New ones only », as Players keeps its search: they only show what is there.
 The DS's menu never shows between two of them: the menu goes to black with the game instead of letting it through, and the top screen is black
 while it has the scene of the DS's menu (0x8D, `field_menu_hides_top`), but under a DS screen that keeps it (IE1's tournament).
 A click does not count twice: for 12 of the menu's frames (0.4 s) after "Back", "Leave" takes none, nor do the answers of a question just asked (`team::kHurried`),

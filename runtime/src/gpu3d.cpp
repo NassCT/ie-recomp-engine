@@ -3471,7 +3471,9 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
                 const uint32_t depth = four.depth[k];
                 float w = four.w[k];
                 const uint32_t depth_gap = depth >= depth_px ? depth - depth_px : depth_px - depth;
-                if (shared_edge && (!(flags & kOpaque) || (flags & kTranslucent) || depth_gap > kSharedEdgeDepth)) continue;
+                // Inside a model (one ID) nothing shows through a side (antialias_row): drawn there, the end of a narrow
+                // triangle would be a spike of its last texels over the next one.
+                if (shared_edge && (!(flags & kOpaque) || (flags & kTranslucent) || (flags & kIdMask) == ps.id || depth_gap > kSharedEdgeDepth)) continue;
                 const bool passes = shared_edge || (ps.depth_equal ? depth_gap <= equal_tol : depth < depth_px);
                 if (ps.shadow_mask) {  // shadow volume: marks where it fails the depth test
                     if (!passes) flags |= kShadowMask;
@@ -4020,6 +4022,17 @@ void bare_texture(DecodedTexEntry& entry) {
             if (l.bare.empty()) l.bare = entry.texels;
             Texel under = l.subst[at * 4];
             if (under.a == kKeepGameTexel) under = kClearTexel;
+            // The row's own colour first, when it is the same on both sides: a letter as narrow as an l fills its rows,
+            // and the row below may be the edge of the plate it is on.
+            const auto beside = [&](int32_t step) -> const Texel* {
+                for (int32_t ns = s + step; ns >= 0 && ns < w && std::abs(ns - s) <= 3; ns += step) {
+                    const size_t there = size_t(t) * w + ns;
+                    if (!(l.tags[there] & kTagValueMask)) return &entry.texels[there];
+                }
+                return nullptr;
+            };
+            const Texel *before = beside(-1), *after = beside(1);
+            if (before && after && std::memcmp(before, after, sizeof(Texel)) == 0) under = *before;
             l.bare[at] = under;
         }
     }
@@ -5362,7 +5375,7 @@ int gpu3d_scale_wanted() { return g_scale_wanted; }
 void gpu3d_set_sky(const sky::Look& look, bool match, uint32_t place, bool ready) {
     static uint32_t shown = 0;
     if (!look.any() && !ready) place = 0;
-    if (place != shown) g_sky.tracks.clear(), g_sky.pitch.clear();  // the footprints of another place
+    if (place != shown) g_sky.tracks.clear(), g_sky.pitch.clear(), g_sky.forget_mist();  // the footprints of another place
     shown = place, g_sky_look = look, g_sky_match = match, g_sky_ready = ready;
 }
 void gpu3d_set_smooth_models(bool on) { g_smooth_models = on; }
@@ -5781,6 +5794,9 @@ static void draw_front_picture(bool due) {
     gx.render_due = false;
     if (g_frame_dump_3d) g_frame_dump_3d();
     if (g_sky_look.lying() > 0 && !g_round_frozen.frame.polys.empty()) g_sky.walk(g_round_frozen.frame, g_tween.clock, g_sky_match);
+    static const char* const knows = std::getenv("NTR_WEATHER_VOLUME");  // a trial (docs/graphics/SKY.md)
+    g_sky.volume = knows && knows[0] == '1';
+    if (g_sky.volume && g_sky_look.fog > 0 && !g_sky_match && !g_round_frozen.frame.polys.empty()) g_sky.breathe(g_round_frozen.frame, g_tween.clock);
     g_page_shown = g_frozen_margin > 0 && page_over_scene(gx.frozen);  // its textures are the game's now
     g_nothing_beside = g_frozen_margin > 0 && nothing_beside(gx.frozen, g_menu_only);
     if (backend_draws() && backend_frame_start()) return;

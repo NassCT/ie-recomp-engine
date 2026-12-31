@@ -1,6 +1,7 @@
 // When the hour and the weather of sky.h are drawn, and which ones, and what the techniques leave on the pitch
 // (docs/graphics/SKY.md). The game's memory is only read.
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <ctime>
 #include <string>
@@ -28,12 +29,18 @@ bool place_is_outside() {
 #endif
 }
 
+#if defined(NTR_PLACE_MAP) && defined(NTR_EUROPEAN)
+std::array<char, 8> place_name() {
+    std::array<char, 8> place{};
+    for (uint32_t k = 0; k < 7; k++) place[k] = char(rd8(NTR_PLACE_MAP + k));
+    return place;
+}
+#endif
+
 // What the game itself shows there.
 OwnSky own_sky() {
 #if defined(NTR_PLACE_MAP) && defined(NTR_EUROPEAN)
-    char place[8] = {};
-    for (uint32_t k = 0; k < 7; k++) place[k] = char(rd8(NTR_PLACE_MAP + k));
-    return own_sky_of(place, !native::kIe1, native::kIe1 ? 0 : rd32(native::per_game(0, 0x020DBED0u)));
+    return own_sky_of(place_name().data(), !native::kIe1, native::kIe1 ? 0 : rd32(native::per_game(0, 0x020DBED0u)));
 #else
     return {};
 #endif
@@ -144,6 +151,9 @@ void sky_frame(bool replay) {
     // Another hour, light or weather, in the same place: it comes little by little.
     if (last_place == before) ease_look(look, last);
     last = look;
+#if defined(NTR_PLACE_MAP) && defined(NTR_EUROPEAN)
+    if (!match) look.lamps = sky::lamps_of(place_name().data(), !native::kIe1);
+#endif
     bool ready = false;
 #ifdef NTR_GROUND
     if (match && g_choice.ground && !replay) {  // a replay is of before the marks

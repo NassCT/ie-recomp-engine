@@ -650,6 +650,9 @@ struct MatchPower {
     float low = 0;    // with the worst dice
     float range = 0;  // what the dice add at most
 };
+// What a shot gains or loses with the distance to the goal, in hundredths of its power (docs/modding/MATCH-AI.md).
+// `range`: the game's own answer for this player; `far`: a technique made for long shots.
+int match_shot_bonus(int distance, int range, bool far);
 float match_power_beats(const MatchPower& a, const MatchPower& b);  // the chance (0-1) that a beats b
 struct DuelChoice {
     float win = 0;           // the chance to win the duel with it

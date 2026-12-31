@@ -454,6 +454,13 @@ int main() {
     expect(std::fabs(match_power_beats(attack, defence) + match_power_beats(defence, attack) - 1.0f) < 0.02f,
            "one of the two wins");
 
+    // A shot and the distance (range 140 pixels), the game's own answers read during matches of IE2.
+    expect(match_shot_bonus(58, 120, false) == 21 && match_shot_bonus(149, 120, false) == -24 && match_shot_bonus(0, 140, false) == 60, "stronger from near, weaker from far");
+    expect(match_shot_bonus(105, 140, false) == 0, "itself at three quarters of the range");
+    expect(match_shot_bonus(140, 140, false) == -20 && match_shot_bonus(210, 140, false) == -30, "less from the edge of it and beyond");
+    expect(match_shot_bonus(443, 140, false) == -83 && match_shot_bonus(700, 140, false) == 0, "very far, then nothing");
+    expect(match_shot_bonus(210, 140, true) == -25 && match_shot_bonus(700, 140, true) == -50, "a long shot loses less");
+
     // The command of a duel: 0 basic, 1 strong basic, 2 and 3 techniques.
     const DuelChoice duel[4] = {{0.25f, 0.05f, 0, false}, {0.55f, 0.15f, 0, false},
                                   {0.75f, 0.01f, 0.2f, true}, {0.76f, 0.01f, 0.5f, true}};

@@ -18,6 +18,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import struct
 import sys
 from pathlib import Path
@@ -54,6 +55,10 @@ class Match:
 
     def u32(self, a: int) -> int:
         return struct.unpack("<I", self.g.read(a, 4))[0]
+
+    def state(self) -> int:
+        p = self.u32(self.scenes + 0x80)
+        return self.u32(p + 8) if 0x02000000 <= p < 0x023F0000 and self.u32(p) == self.cls else -1
 
     def playing(self) -> bool:
         p = self.u32(self.scenes + 0x80)
@@ -108,6 +113,17 @@ class Match:
         return tuple(self.g.read(self.goals, 2))
 
 
+def kill_restarted(work: Path) -> None:
+    """After a lost story match the game may start itself again (drive.py): that one is not our child."""
+    ours = b"NTR_DATA_DIR=" + os.fsencode(str(work))
+    for env in Path("/proc").glob("[0-9]*/environ"):
+        try:
+            if ours in env.read_bytes().split(b"\0"):
+                os.kill(int(env.parent.name), signal.SIGKILL)
+        except OSError:
+            pass
+
+
 def play(exe: str, saves: Path, work: Path, chapter: str, rivals: str, ours: str, seed: int, own: bool, log: bool) -> dict:
     entry = json.loads((saves / "chapters.json").read_text(encoding="utf-8"))[chapter]
     shutil.rmtree(work, ignore_errors=True)
@@ -138,6 +154,8 @@ def play(exe: str, saves: Path, work: Path, chapter: str, rivals: str, ours: str
         while g.frame - start < LIMIT:
             m.ours_played()
             place = g.read(m.ball, 8)
+            if place == still and m.state() == 0x11:
+                break  # a man of ours could block a shot: never answered while the game plays our team (not whole)
             # The bot reads the screen at every frame: only where nothing moves (a menu, a set piece).
             g.run("w 20" if m.playing() and place != still else f"bot 20 idle{m.bot}")
             still = place
@@ -164,6 +182,7 @@ def play(exe: str, saves: Path, work: Path, chapter: str, rivals: str, ours: str
         g.run("shot end")
     finally:
         g.p.kill()
+        kill_restarted(work)
         g.log.close()
     text = (work / "log").read_text(errors="replace")
     shots, chances = [0, 0], [0.0, 0.0]
@@ -210,6 +229,7 @@ def table(folders: list[str]) -> None:
 
 
 def main() -> int:
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # `timeout`: the game is stopped too
     args = sys.argv[1:]
     if args[:1] == ["--table"]:
         table(args[1:])

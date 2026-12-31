@@ -210,6 +210,26 @@ const uint32_t* basics(Role role, bool air) {
 
 Role other(Role role) { return Role(role ^ 1); }
 
+// A technique made for long shots loses less with the distance.
+bool far_shot(uint32_t match, uint32_t id) {
+    const uint32_t record = command_record(match, id);
+    return rd8(record) == 7 && (rd8(record + 0xF) & 1) != 0;
+}
+
+// A shot's power from this far (match_shot_bonus). `range`: the one the game gives the shooter, pixels.
+MatchPower shot_from(const MatchPower& p, float distance, int range, bool far) {
+    const float part = 1.0f + 0.01f * float(match_shot_bonus(int(distance), range, far));
+    return {p.low * part, p.range * part};
+}
+
+int game_shot_range(Cpu& c, uint32_t match, uint32_t player) {
+#ifdef NTR_MATCH_FN_SHOT_RANGE
+    return int32_t(ask(c, NTR_MATCH_FN_SHOT_RANGE, match, player)) >> 12;
+#else
+    return 0;
+#endif
+}
+
 // The command `me` should take against `opponent`; `picked`: the game's own choice.
 uint32_t best_command(Cpu& c, uint32_t match, int level, uint32_t me, uint32_t opponent, Role role, uint32_t picked,
                       bool air, bool own_area) {
@@ -217,10 +237,18 @@ uint32_t best_command(Cpu& c, uint32_t match, int level, uint32_t me, uint32_t o
     MatchPower answers[3];
     float weights[3] = {0.5f, 0.5f, 0.0f};
     const Role theirs = other(role);
-    for (int i = 0; i < 2; i++) answers[i] = power_of(c, match, opponent, basics(theirs, air)[i], theirs, me);
+    // Legend knows what the distance does to a shot; the other levels weigh it as if it were nothing.
+    const uint32_t shooter = role == kShoot ? me : opponent;
+    const float distance = level == 3 && role >= kShoot ? match_brain_distance(shooter) : 0;
+    const int range = distance > 0 && distance < 4000 ? game_shot_range(c, match, shooter) : 0;
+    auto weigh = [&](uint32_t man, uint32_t id, Role as, uint32_t other_man) {
+        const MatchPower p = power_of(c, match, man, id, as, other_man);
+        return as == kShoot && range > 0 ? shot_from(p, distance, range, far_shot(match, id)) : p;
+    };
+    for (int i = 0; i < 2; i++) answers[i] = weigh(opponent, basics(theirs, air)[i], theirs, me);
     uint32_t list[4];
     for (int i = 0, n = techniques(c, match, opponent, me, theirs, list); i < n; i++) {
-        const MatchPower p = power_of(c, match, opponent, list[i], theirs, me);
+        const MatchPower p = weigh(opponent, list[i], theirs, me);
         if (weights[2] == 0 || p.low + 0.5f * p.range > answers[2].low + 0.5f * answers[2].range) answers[2] = p;
         weights[0] = weights[1] = 0.3f;
         weights[2] = 0.4f;
@@ -238,7 +266,7 @@ uint32_t best_command(Cpu& c, uint32_t match, int level, uint32_t me, uint32_t o
         if (role == kAttack || role == kDefend) m.risk = float(rd8(record + 1)) / 100.0f;
         if (role == kSave && (id == 0x1F || rd8(record + 0xE) != 0)) m.risk = 0.1f;  // the ball is not held
         m.cost = technique ? std::min(1.0f, float(rd16(record + 4)) / tp) : 0.0f;
-        const MatchPower mine = power_of(c, match, me, id, role, opponent);
+        const MatchPower mine = weigh(me, id, role, opponent);
         for (int i = 0; i < 3; i++) {
             if (weights[i] > 0) m.win += weights[i] * match_power_beats(mine, answers[i]);
         }
@@ -270,30 +298,52 @@ float settled(uint32_t man, uint32_t other, int from) {
     return 0;
 }
 
-// The chance (0-1) that a shot of `shooter` beats the other team's keeper, each with his best command.
-float goal_chance(Cpu& c, uint32_t match, uint32_t shooter) {
+// A shot of `shooter` against the other team's keeper: what each of his commands is worth, and the keeper's answers.
+struct ShotOdds {
+    MatchPower shot[6], save[3];
+    bool far[6] = {};
+    float weights[3] = {0.5f, 0.5f, 0.0f};
+    int n = 0, range = 0;  // the range the game gives him, pixels
+    float given = 0, saved = 0;
+    // The chance (0-1) of a goal from this far, with his best command.
+    float at(float distance) const {
+        float best = 0;
+        for (int i = 0; i < n; i++) {
+            const MatchPower p = shot_from(shot[i], distance, range, far[i]);
+            float win = 0;
+            for (int k = 0; k < 3; k++) {
+                if (weights[k] > 0) win += weights[k] * match_power_beats(p, save[k]);
+            }
+            best = std::max(best, win);
+        }
+        return (1 - saved) * (given + (1 - given) * best);
+    }
+};
+
+ShotOdds shot_odds(Cpu& c, uint32_t match, uint32_t shooter) {
+    ShotOdds s;
     const uint32_t keeper = ask(c, NTR_MATCH_FN_KEEPER_OF, match, rd8(shooter + NTR_MATCH_ROSTER_TEAM) ^ 1u);
-    if (!keeper) return 0;
+    if (!keeper) return s;
+    s.range = game_shot_range(c, match, shooter);
     uint32_t list[4];
-    MatchPower save[2];
-    float weight = 0;  // of his techniques
-    save[0] = power_of(c, match, keeper, basics(kSave, false)[0], kSave, shooter);
+    for (int i = 0; i < 2; i++) s.save[i] = power_of(c, match, keeper, basics(kSave, false)[i], kSave, shooter);
     for (int i = 0, n = techniques(c, match, keeper, shooter, kSave, list); i < n; i++) {
         const MatchPower p = power_of(c, match, keeper, list[i], kSave, shooter);
-        if (weight == 0 || p.low + 0.5f * p.range > save[1].low + 0.5f * save[1].range) save[1] = p;
-        weight = 0.7f;
+        if (i == 0 || p.low + 0.5f * p.range > s.save[2].low + 0.5f * s.save[2].range) s.save[2] = p;
+        s.weights[0] = s.weights[1] = 0.3f;
+        s.weights[2] = 0.4f;
     }
-    float best = 0;
+    match_brain_answers(int16_t(rd16(keeper + NTR_MATCH_ROSTER_SLOT)) >= 16, kSave, s.weights);
     auto consider = [&](uint32_t id) {
-        const MatchPower p = power_of(c, match, shooter, id, kShoot, keeper);
-        best = std::max(best, (1 - weight) * match_power_beats(p, save[0]) +
-                                  (weight > 0 ? weight * match_power_beats(p, save[1]) : 0));
+        s.far[s.n] = far_shot(match, id);
+        s.shot[s.n++] = power_of(c, match, shooter, id, kShoot, keeper);
     };
     consider(basics(kShoot, false)[0]);
     consider(basics(kShoot, false)[1]);
     for (int i = 0, n = techniques(c, match, shooter, keeper, kShoot, list); i < n; i++) consider(list[i]);
-    const float given = settled(shooter, keeper, 0);
-    return (1 - settled(keeper, shooter, 1)) * (given + (1 - given) * best);
+    s.given = settled(shooter, keeper, 0);
+    s.saved = settled(keeper, shooter, 1);
+    return s;
 }
 
 // SetAction with a kick target (1/4096 of a pixel).
@@ -311,17 +361,20 @@ float shot_range(Cpu& c, uint32_t match, uint32_t player) {
     return float(int32_t(ask(c, NTR_MATCH_FN_SHOT_RANGE, match, player))) / 4096.0f / 0.8f;
 }
 
-// What the team mates of `me` could do with a shot, for those who may be in range when a pass reaches them.
+// What `me` and his team mates could do with a shot, for those who may be in range when a pass reaches them.
 void shots_of_team(Cpu& c, uint32_t match, uint32_t me, BrainShot shots[32]) {
     const bool rivals = int16_t(rd16(me + NTR_MATCH_ROSTER_SLOT)) >= 16;
     for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
         const uint32_t e = roster_entry(i);
-        if (!e || e == me || (rd16(e + NTR_MATCH_ROSTER_FLAGS) & NTR_MATCH_KEEPER_FLAG) != 0) continue;
+        if (!e || (rd16(e + NTR_MATCH_ROSTER_FLAGS) & NTR_MATCH_KEEPER_FLAG) != 0) continue;
         const int slot = int16_t(rd16(e + NTR_MATCH_ROSTER_SLOT));
         if (slot < 0 || slot >= 32 || (slot >= 16) != rivals || !match_in_ram(rd32(e + NTR_MATCH_ROSTER_ORDER))) continue;
+        const float range = shot_range(c, match, e);
+        if (!match_brain_in_range(e, range + 60)) continue;
+        const ShotOdds odds = shot_odds(c, match, e);
         BrainShot& s = shots[slot];
-        s.range = shot_range(c, match, e);
-        if (match_brain_in_range(e, s.range + 60)) s.chance = goal_chance(c, match, e);
+        s.range = range;
+        for (int k = 0; k < BrainShot::kSteps; k++) s.chance[k] = odds.at(range * float(k + 1) / float(BrainShot::kSteps));
     }
 }
 
@@ -338,10 +391,10 @@ int holder_instead(IeHookCall* call, void*) {
     BrainMove move;
     float chance = 0;
     if (rd8(match + NTR_MATCH_STORY_SHOT) == 0 && brain_plays(me)) {
-        chance = match_brain_in_range(me, shot_range(c, match, me)) ? goal_chance(c, match, me) : 0;
         BrainShot shots[32];
         shots_of_team(c, match, me, shots);
-        move = match_brain_decide(me, chance, shots);
+        move = match_brain_decide(me, shots);
+        chance = shots[int16_t(rd16(me + NTR_MATCH_ROSTER_SLOT)) & 31].at(match_brain_distance(me));
     }
     if (!move.known) {
         modhooks::call_original(call);
@@ -479,7 +532,7 @@ void shot_or_save(IeHookCall* call, bool shot) {
     if (match_ai_level() == 3) match_brain_shot(int16_t(rd16(shooter + NTR_MATCH_ROSTER_SLOT)));
 #ifdef NTR_MATCH_FN_HOLDER
     if (match_ai_decision_log()) {
-        NTR_LOG("[xg] %d %.3f from %d\n", int(rd16(shooter + NTR_MATCH_ROSTER_SLOT)), double(goal_chance(c, match, shooter)),
+        NTR_LOG("[xg] %d %.3f from %d\n", int(rd16(shooter + NTR_MATCH_ROSTER_SLOT)), double(shot_odds(c, match, shooter).at(match_brain_distance(shooter))),
                 int(match_brain_distance(shooter)));
     }
 #endif

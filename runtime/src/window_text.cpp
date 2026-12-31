@@ -1,6 +1,7 @@
 #include "window_text.h"
 
 #include "traced_letter.h"
+#include "window_cover.h"
 
 #include <algorithm>
 #include <cmath>
@@ -139,14 +140,6 @@ const Picture& picture_of(SDL_Renderer* renderer, const Word& word, float unit) 
     return p;
 }
 
-bool covered(const Word& word, float x, float y) {
-    for (const WindowGlyph& g : word.letters) {
-        const int column = int(std::floor((x - g.x) / g.zoom)), row = int(std::floor((y - g.y) / g.zoom));
-        if (column >= 0 && row >= 0 && column < WindowGlyph::kCell && row < WindowGlyph::kCell && (g.hidden[row] >> column & 1)) return true;
-    }
-    return false;
-}
-
 }  // namespace
 
 Letter letter(SDL_Renderer* renderer, const TracedLetter& of, float unit, float bold) {
@@ -224,12 +217,12 @@ void draw(SDL_Renderer* renderer, int screen, const SDL_FRect& r, int margin, fl
             const int y0 = int(std::floor((whole.y - r.y) / unit)), y1 = int(std::ceil((whole.y + whole.h - r.y) / unit));
             for (int y = y0; y < y1; y++) {
                 for (int x = x0; x < x1;) {
-                    if (covered(word, float(x) + 0.5f, float(y) + 0.5f)) {
+                    if (covered(word.letters, float(x) + 0.5f, float(y) + 0.5f)) {
                         x++;
                         continue;
                     }
                     int end = x + 1;
-                    while (end < x1 && !covered(word, float(end) + 0.5f, float(y) + 0.5f)) end++;
+                    while (end < x1 && !covered(word.letters, float(end) + 0.5f, float(y) + 0.5f)) end++;
                     piece(left + float(x) * unit_x, r.y + float(y) * unit, left + float(end) * unit_x, r.y + float(y + 1) * unit);
                     x = end;
                 }

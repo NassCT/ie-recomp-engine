@@ -460,11 +460,44 @@ in their European cartridges; on the Japanese IE1 it is Expert. Same stats as Ex
 Facts it rests on: a free player runs 0.70-0.75 px a frame, the holder 0.57, a pass 2; without it no pass was ever cut.
 FP fall by about 5 in a match and the rivals' bench is weaker: no substitutions.
 
-Even teams (`NTR_MATCH_OURS`, the same stats on both sides, 12 000 frames, 4 matches, 3 seeds): Legend against
-Expert 6 goals to 1, expected goals 4.7 to 0.8, 185 passes to 26, 12 runs. Expert against itself: 2 to 1, 0.6 to 1.0, 8 runs. The
-difference in goals per run is +0.42 +/- 0.23: likely, not proven. `NTR_MATCH_BRAIN="name=value,..."` changes one number.
+**What a shot loses with the distance** (2026-12-31). Before the shooter's power is compared with the keeper's
+(`Match_ResolveDuel`), it is changed by a percentage the kick stored in the match (`+0x119CC`, IE1 `+0x11900`). The routine
+that stores it is `0x02070BE4` on the French IE2 and `0x0206FBD0` on IE1, the same code: with `part` the distance to the goal in
+hundredths of the player's range (`SHOT_RANGE`),
 
-Left to do: more runs, a trial by hand, the menu, the Japanese IE1, IE3.
+| Distance | A shot | A technique made for long shots (category 7, bit 0 of `+0xF`) |
+|---|---|---|
+| within the range | (75 - part) x 0.8 %: +60 on the line, 0 at three quarters, -20 at the edge | the same |
+| one to three ranges | -part / 5 % | -20 - (part - 100) / 10 % |
+| three to four | -80 - (part - 300) / 5 % | the same as above |
+| further | 0 | -50 % |
+
+`match_shot_bonus` has it, checked against the game's own value at every shot of six matches of IE2 (equal, or one off: the
+game measures from the ball, the port from the player). Without it Legend shot more than Expert, from too far, and scored no more. It
+now weighs its shot now against one from nearer or from a team mate. Hard and Expert do not use it: they are unchanged.
+
+Even teams (`tools/bot/match_levels.py`, the same stats and levels on both sides, whole matches, Legend on each side in turn,
+other random numbers for each):
+
+| Legend against Expert | Matches | Won, drawn, lost | Goals | Shots | Expected goals | Goals ahead a match |
+|---|---|---|---|---|---|---|
+| IE2, without the distance | 32 | 11, 15, 6 | 13-8 | 70-42 | not comparable | +0.16 +/- 0.15 |
+| IE2, with it | 34 | 12, 19, 3 | 12-3 | 63-38 | 34.1-14.5 | +0.26 +/- 0.11 |
+| IE1, with it | 16 | 3, 9, 4 | 4-5 | 27-27 | 13.1-13.2 | -0.06 +/- 0.17 |
+
+So Legend is the better team on IE2 and **no better than Expert on IE1**, for a reason not known yet. The expected goals are
+about twice the goals. About a quarter of the matches stop on the game's block question, which nobody answers while the game plays our
+team: they are left out. `NTR_MATCH_BRAIN="name=value,..."` changes one number.
+
+Other settings on the same matches, kept out because nothing shows they are better: shoot only at 0.4 (IE2 10-1 against 9-0 on 17
+matches, IE1 4-5 against 4-5 on 16); on IE1 no waiting for a nearer shot, `later=0,shoot=0.3` (6-4 against 4-5 on 15, within chance).
+
+**Normal is the original game** (2026-12-31): one match of IE2 (chapter 5) and one of IE1 (chapter 7) were played with the same
+inputs by this build in *Normal* and by a build whose `match_ai_frame` and `match_ai_install_hooks` return at once. The whole main
+RAM (4 MB) was the same at each of the 61 checks, one every 300 frames, goals included. In *Expert* the same check differs from
+the first one, so it does see a change.
+
+Left to do: IE1, a trial by hand, the menu, the Japanese IE1. On IE3 (the 3DS engine) only the runs of the team are ported.
 
 ## IE1
 

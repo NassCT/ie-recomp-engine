@@ -13,10 +13,12 @@
 #include <SDL3/SDL.h>
 
 #include <ntr/common.h>
+#include <ntr/native_binder.h>
 #include <ntr/native_blog.h>
 #include <ntr/native_equipment.h>
 #include <ntr/native_formation.h>
 #include <ntr/native_help.h>
+#include <ntr/native_index.h>
 #include <ntr/native_records.h>
 #include <ntr/native_save.h>
 #include <ntr/native_shop.h>
@@ -196,6 +198,29 @@ HelpView help(bool wheel, bool known) {
     return v;
 }
 
+IndexView index(int tab, IndexMode mode, IndexCell::Known chosen, const char* search = "") {
+    IndexView v;
+    v.ready = true, v.mode = mode, v.tab = tab, v.seen = 214, v.all = 1024, v.count = 300, v.line = 14, v.scroll = 1, v.group = 2, v.search = search;
+    for (bool& on : v.tabs) on = true;
+    if (tab == kIndexClub) for (const char* const letter : {"A", "D", "G", "J", "M", "P", "T", "W"}) v.groups.push_back({letter, true, v.groups.size() == 3});
+    else for (int i = 0; i < 20; i++) v.groups.push_back({i % 2 ? "Académie militaire impériale" : "Zeus", i % 5 != 4, i % 3 == 0});
+    for (int i = 0; i < kIndexShown; i++) v.shown[i] = {IndexCell::Known(i % 3), i % 4 == 1, player(i)};
+    v.chosen = {chosen, false, player(4)};
+    if (chosen != IndexCell::Known::No) v.full_name = "Maximilien Archibald de la Tour", v.school = "Académie militaire impériale", v.year = 2;
+    v.about = "Un défenseur au grand cœur, toujours là quand son équipe a besoin de lui.\nIl adore les gâteaux.";
+    return v;
+}
+
+BinderView binder(int tab, bool known, int people) {
+    BinderView v;
+    v.ready = true, v.tab = tab, v.sort = 1, v.count = 90, v.known = 31, v.line = 5, v.scroll = 2, v.page = 0, v.pages = people > 9 ? 3 : 1;
+    for (int i = 0; i < kBinderLines; i++) v.shown[i] = {i % 4 != 2, i % 3 ? "Main céleste" : "Tornade de feu inversée Z", i % 5, tab == 4 ? 0 : 12 + 7 * i, i * 3 % 14, i % 3, "\0LCB"[i % 4]};
+    v.chosen = v.shown[3], v.chosen.known = known;
+    v.about = "Un tir en vrille entouré de flammes, que deux attaquants frappent en même temps après un saut spectaculaire.";
+    for (int i = 0; i < people; i++) v.people.push_back(player(i));
+    return v;
+}
+
 std::set<int> span(std::set<int> all, int first, int count) {
     for (int i = 0; i < count; i++) all.insert(first + i);
     return all;
@@ -283,6 +308,24 @@ std::vector<Drawn> pages() {
     all.push_back(page("help", subjects, help(true, true), ui::help_page));
     subjects.erase(kHelpNext), subjects.insert(kHelpNext);
     all.push_back(page("help-unknown", subjects, help(false, false), ui::help_page));
+
+    using Known = IndexCell::Known;
+    const auto lists = [](int tab, int groups, int first) {
+        std::set<int> out = span(span({kIndexBack, kIndexNew, kTeamSearch}, kIndexTab, kIndexTabs), kIndexCell, kIndexRows * index_columns(tab));
+        for (int i = first; i < first + groups; i++)
+            if (tab == kIndexClub || i % 5 != 4) out.insert(kIndexGroup + i);
+        return out;
+    };
+    all.push_back(page("index", lists(kIndexClub, 8, 0), index(kIndexClub, IndexMode::Grid, Known::Whole), ui::index_page));
+    all.push_back(page("index-rivals", lists(kIndexRivals, kIndexGroupsShown, 0), index(kIndexRivals, IndexMode::Grid, Known::Met), ui::index_page));
+    all.push_back(page("index-groups", {kIndexBack, kIndexGroup, kIndexCell}, index(kIndexPlaces, IndexMode::Groups, Known::No), ui::index_page));
+    all.push_back(page("index-typing", {kTeamSearchEnd, kTeamSearchClear, kIndexCell + 3}, index(kIndexClub, IndexMode::Typing, Known::Whole, "Mark"), ui::index_page));
+    std::set<int> known = span(span({kBinderBack, kBinderSortNext, kBinderMore}, kBinderTab, kBinderTabs), kBinderLine, kBinderLines);
+    known.erase(kBinderLine + 3);  // the chosen one
+    all.push_back(page("binder", known, binder(0, true, 10), ui::binder_page));
+    known.erase(kBinderMore);
+    all.push_back(page("binder-unknown", known, binder(1, false, 0), ui::binder_page));
+    all.push_back(page("binder-skills", known, binder(4, true, 3), ui::binder_page));
     return all;
 }
 

@@ -32,6 +32,7 @@ struct BinderLine {
 struct BinderView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;
     int tab = 0, sort = 0;
     int count = 0, known = 0, line = 0, scroll = 0;
     BinderLine shown[kBinderLines], chosen;
