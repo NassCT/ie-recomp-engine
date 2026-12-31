@@ -72,4 +72,15 @@ its players, and never keeps the two items a file asks for (always 11 and 21): a
 also refuses a formation that is not one of eleven players (1 to 27 of `fmt.pkb`, for the story's and the multiplayer
 one), a crest a player cannot choose (101 to 124), and a kit, an item or a technique past the end of its table. In
 Inazuma Eleven 3, a formation or gloves of 0xFFFF stop the game and a formation of a match of four leaves the pitch
-empty; these two games were not tried with such a file. The launcher does the same (Saves › More › Friends' teams).
+empty. These two games stand such a file better: ten bad ones were put in a save of each French game (2026-12-31), the list and the
+team's page opened, then most of a first half played by the bot. Nothing stopped the game:
+
+| In the team | Seen |
+|---|---|
+| formation 0 or 30 | nobody on the team's page; the match goes on, its players come to the duels |
+| formation 200 | players out of the pitch on the team's page; the match goes on |
+| formation 0xFFFF | a few players out of the pitch on the team's page; at the kick-off the bot waits for ever, by hand the ball moves (IE1: to an offside, not further) |
+| crest 200 | no picture |
+| kit, the team's items, the players' equipment at 0xFFFF; techniques at 600 or 0xFFFF | nothing seen (techniques: « ???? » without a kind) |
+
+The refusal stays: a match to its end and the other languages were not tried. The launcher does the same (Saves › More › Friends' teams).

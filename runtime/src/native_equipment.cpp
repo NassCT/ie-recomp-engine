@@ -49,7 +49,7 @@ equipment::Facts look(const equipment::Page& p) {
         if (!count) continue;
         const uint8_t kind = item_at(id).kind;
         if (kind < equipment::kBootsKind || kind > equipment::kPendant) continue;
-        equipment::offer(f, worn_thing(id, count));
+        if (theme_on() == PageTheme::None) equipment::offer(f, worn_thing(id, count));  // the DS screen has no best equipment, nor have the themes
         if (slot == equipment::kGloves && !f.keeper) continue;
         if (f.lines_count < equipment::kMostLines && equipment::fits(slot, id, kind, f.worn)) f.lines[f.lines_count++] = worn_thing(id, count);
     }
@@ -88,6 +88,7 @@ void frame(const Game& game, const PageInput& in) {
     const equipment::Facts f = read();
     p.frames = int16_t(std::clamp(p.frames + 1, 0, 100));
     if (p.fresh) --p.fresh;
+    if (p.quiet) --p.quiet;
     if (p.leaving) {
         if (p.leaving < 0 || p.leaving > kFadeFrames) p.leaving = kFadeFrames;
         if (--p.leaving == 0) {
@@ -141,6 +142,7 @@ bool native_equipment_view(EquipView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     equipment::Page p = load_kept<equipment::Page>();
     if (p.mark != kMark) return true;
     const equipment::Facts f = look(p);

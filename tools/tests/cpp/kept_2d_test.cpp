@@ -5,11 +5,13 @@
 // without and with NTR_NATIVE_2D, and compares. The 3D engine and the letters are the stubs below.
 //
 //   kept_2d_test SEED FRAMES
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <utility>
 #include <vector>
 
 #include <ntr/control_words.h>
@@ -54,7 +56,8 @@ void io_write32(uint32_t addr, uint32_t value, uint32_t mask) {
     if ((addr & ~0x1000u) < 0x04000070) gpu_io_written(addr);
 }
 bool host_fast_forward() { return false; }
-bool host_light_frame() { return false; }
+bool g_light = false;
+bool host_light_frame() { return g_light; }
 void gpu_add_scaled_work(uint64_t, bool) {}
 
 int g_scale = 1, g_margin = 0;
@@ -82,6 +85,7 @@ const uint8_t* gpu3d_hi_row_alpha(uint32_t) { return g_hi_alpha; }
 const uint8_t* gpu3d_hi_row_sprite(uint32_t) { return nullptr; }
 int gpu3d_scale() { return g_scale; }
 int gpu3d_margin() { return g_margin; }
+bool gpu3d_menu_only() { return false; }
 bool gpu3d_menu_shown() { return false; }
 bool gpu3d_page_shown() { return false; }
 bool gpu3d_sides_empty() { return false; }
@@ -90,22 +94,45 @@ int gpu3d_shown_slot() { return 0; }
 int gpu3d_supersampling() { return 1; }
 bool gpu3d_compare_due() { return false; }
 Gpu3dCompare g_gpu3d_compare = nullptr;
-void gpu3d_backend_failed() {}
+void card_failed();
+void gpu3d_backend_failed() { card_failed(); }
 const std::vector<WindowGlyph>& gpu3d_window_letters() {
     static const std::vector<WindowGlyph> none;
     return none;
 }
 
+// The graphics card keeps the layers of each screen, and is sent only what is said to be new in them. It misses some
+// frames: what they changed goes with the next one.
 struct Card : Gpu3dBackend {
+    Gpu3dLayers given[2];
+    std::vector<uint32_t> there[2];
+    bool busy = false, refuses = false;
     bool scene(int, Gpu3dScene&&) override { return true; }
-    bool layers(int, int, Gpu3dLayers&& l) override {
-        print(l.words.data(), l.words.size() * sizeof(uint32_t));
+    bool layers(int engine, int slot, Gpu3dLayers&& l) override {
+        given[engine] = std::move(l);
+        return layers_again(engine, slot);
+    }
+    Gpu3dLayers* layers_there(int engine) override { return given[engine].words.empty() ? nullptr : &given[engine]; }
+    bool layers_again(int engine, int) override {
+        if (refuses) return false;
+        if (busy) return true;
+        Gpu3dLayers& l = given[engine];
+        std::vector<uint32_t>& to = there[engine];
+        to.resize(l.words.size());
+        if (l.whole) to = l.words;
+        for (const Gpu3dLayers::Range& r : l.changed)
+            for (size_t i = r.at; i < std::min(size_t(r.at) + r.count, to.size()); i++) to[i] = l.words[i];
+        l.whole = false, l.changed.clear();
+        print(to.data(), to.size() * sizeof(uint32_t));
+        print(&l.scale, sizeof l.scale), print(&l.margin, sizeof l.margin), print(&l.with_3d, sizeof l.with_3d);
+        print(&l.cuts_at, sizeof l.cuts_at), print(&l.covers_at, sizeof l.covers_at);
         return true;
     }
     const uint32_t* token(int) const override { return nullptr; }
     bool draw_back(Gpu3dScene&&, std::vector<uint32_t>&) override { return false; }
 } g_card;
 bool g_has_card = false;
+void card_failed() { g_has_card = false, g_scale = 1; }  // the processor goes on at another size
 Gpu3dBackend* gpu3d_backend() { return g_has_card ? &g_card : nullptr; }
 
 // Letters: some bytes of the video memory carry one, and it is noted with kept2d as text_hd.cpp does.
@@ -132,6 +159,10 @@ struct Words {
     uint16_t bright = 0;
     bool mixed = false;
 } g_words[2];
+// While the words are not looked for, some lines may not be given.
+bool g_wanted = true, g_missing = false;
+bool control_words_wanted() { return g_wanted; }
+void control_words_no_line(bool) { g_missing = true; }
 void control_words_line(bool a, uint32_t y, const uint16_t* px, const uint16_t* plain, const uint8_t* weight, uint16_t bright, uint8_t dimmed) {
     Words& w = g_words[a ? 0 : 1];
     if (y == 0) w.mixed = false;
@@ -151,6 +182,8 @@ void control_words_same_line(bool a, uint32_t y, bool plain, uint16_t bright) {
     w.bright = bright;
 }
 void control_words_vblank(bool) {
+    if (std::exchange(g_missing, false) && g_wanted) print("missing", 7);
+    if (!g_wanted) return;
     for (const Words& w : g_words) {
         print(w.now, sizeof w.now), print(w.plain, sizeof w.plain), print(w.weight, sizeof w.weight), print(w.dimmed, sizeof w.dimmed);
         print(&w.bright, sizeof w.bright), print(&w.mixed, sizeof w.mixed);
@@ -258,7 +291,7 @@ void scene() {
     set(0x304, 0x820F);
     gpu2d_hide_layers(0), gpu2d_hide_map_words(false);
     gpu2d_set_redraw(one_in(6));
-    g_has_card = one_in(5);
+    g_has_card = one_in(3);
     g_text = one_in(4);
     for (uint32_t engine = 0; engine < 2; engine++) {
         const uint32_t at = engine * 0x1000;
@@ -295,6 +328,9 @@ void run(int frames) {
             if (one_in(60)) gpu2d_set_redraw(one_in(2));
             if (one_in(60)) memory_init();  // as after a savestate
         }
+        if (one_in(15)) g_wanted = !g_wanted;
+        g_card.busy = one_in(8), g_card.refuses = one_in(60);
+        g_light = one_in(8);
         if (one_in(20)) g_scale = 1 + int(dice(2));
         if (one_in(20)) g_margin = one_in(2) ? 0 : 86;
         wr32(0x04000064, 0);  // one that found no bank would go on

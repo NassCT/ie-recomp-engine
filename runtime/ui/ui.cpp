@@ -231,11 +231,15 @@ void draw_letters(ImDrawList* dl, const GameFont& font, float px, float py, floa
 // when > 0) and drawing it.
 // The launcher is read up close on a desktop; the game is often a smaller window seen from
 // further away, so the small text (below 15 CSS px) is made larger, and text under 20 CSS px
-// never gets smaller than about the launcher's size, however small the window.
+// never gets smaller than about the launcher's size, however small the window. Not on a page of themes.h, where all
+// is on one sheet that shrinks with the window: there the second line of a row would grow over the first.
+bool g_sheet = false;
+constexpr float kSheetLeast = 9;  // pixels, still read
 float text_px(const ImFont* font, float css) {
     const bool body = font == g_fonts.text || font == g_fonts.bold;
     const float boost = css < 15 ? (body ? 1.15f : 1.08f) : 1.0f;
-    const float floor_px = css < 20 ? css * (body ? 1.08f : 0.95f) : 0.0f;  // the launcher's size, about
+    float floor_px = css < 20 ? css * (body ? 1.08f : 0.95f) : 0.0f;  // the launcher's size, about
+    if (g_sheet) floor_px = std::max(floor_px * std::min(1.0f, U(1)), kSheetLeast);
     return std::max(U(css) * boost, floor_px) * line_per_em(font);
 }
 // How a text is drawn: a theme of the pause menu has no slanted font, and the orange one writes its names in the game's
@@ -2036,7 +2040,7 @@ void theme_rows() {
     }
     choice_row(L("Theme"), L("The look of the launcher, of this menu and of the modern menus."),
                "video", "theme", {"inazuma", "arcade", "victory_dark", "victory_light"}, {"Inazuma", "Arcade", "Victory Dark", "Victory Light"}, false, 0);
-    choice_row(L("Game menus"), L("DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's."),
+    choice_row(L("Game menus"), L("DS original: the console's own screens. Modern: the menu, its pages, the shops and the save, in your theme. The other screens stay the DS's."),
                "video", "game_menus", {"original", "modern"}, {L("DS original"), L("Modern menus")}, false, 0);
 }
 
@@ -3280,6 +3284,34 @@ void atmosphere_rows() {
                    "video", "ground_marks");
 }
 
+// A text of the menu with another game's name in it.
+std::string with_name(const char* format, const std::string& name) {
+    std::string text(std::strlen(format) + name.size() + 1, '\0');
+    text.resize(size_t(std::max(0, std::snprintf(text.data(), text.size(), format, name.c_str()))));
+    return text;
+}
+
+// The train between IE1 and IE2: what is missing is said here, as the game's station stays empty without it.
+void train_rows() {
+    section(L("TRAVEL"));
+    const SettingsOptions::Train& train = g_session.options.train;
+    if (!train.line) return missing_row(L("Train between the two games"), L("Off"));
+    toggle_row(L("Train between the two games"),
+               L("At the station, an agent takes you to the other game, and back. Your game is saved before the train leaves."),
+               "game", "station", train.forced);
+    if (train.forced) return note(L("You came by train: it runs until you close both games."));
+    if (!train.prepared) return note(with_name(L("%s is missing: add its cartridge in the launcher."), train.other).c_str());
+    if (!train.saved) return note(with_name(L("%s has no save yet: start a game there first."), train.other).c_str());
+    const bool on = get_bool("game", "station");
+    if (on && train.failed) {
+        note(L("The train cannot run with the mods in use."));
+    } else if (on != train.running) {
+        note(L("Restart the game for this change. Quick saves made with the train and without it are kept apart."));
+    } else if (on && !train.open) {
+        note(with_name(L("In your save of %s, the station is still closed: go on with the story there."), train.other).c_str());
+    }
+}
+
 void game_page() {
     // Online (fair play): the difficulty, fast forward and rewind are off, so their settings are not shown.
     const bool solo = !g_session.options.online;
@@ -3296,7 +3328,7 @@ void game_page() {
     text_speed_row();
     if (solo) speed_rows();
     atmosphere_rows();
-    if (solo && g_session.options.trials) general_speedrun();
+    if (solo && g_session.options.trials) train_rows(), general_speedrun();
     // No Discord setting: the presence is always on (the owner's choice, 2026-12-10).
     section(L("LANGUAGE"));
     choose_language([](const auto& names, int now) { return list_row(L("Menu language"), L("Also at the top of every page."), "language", names, now); });
@@ -3700,7 +3732,7 @@ PageHead page_head(const SettingsOptions& options) {
             h.title = L("Game");
             h.subtitle = L("Matches, comfort and language");
             h.keys = {"game.fast_forward_speed", "game.rewind", "game.rewind_seconds", "game.match_difficulty", "game.text_speed",
-                      "video.sky_time", "video.sky_weather", "video.sky_seasons", "video.lighting", "video.ground_marks", "ui.match_stats", "ui.speedrun_timer", "ui.speedrun_corner"};
+                      "video.sky_time", "video.sky_weather", "video.sky_seasons", "video.lighting", "video.ground_marks", "game.station", "ui.match_stats", "ui.speedrun_timer", "ui.speedrun_corner"};
             break;
         case Page::Accessibility:
             h.title = L("Accessibility");
@@ -7464,6 +7496,14 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "field_menu.h"
 #include "themed_menu.h"
 #include "themed_items.h"
+#include "themed_parts.h"
+#include "themed_equipment.h"
+#include "themed_techniques.h"
+#include "themed_formation.h"
+#include "themed_shop.h"
+#include "themed_save.h"
+#include "themed_infos.h"
+#include "themed_help.h"
 
 void short_message(const char* text, float shown, bool phone) {
     if (shown <= 0 || !text || !*text) return;

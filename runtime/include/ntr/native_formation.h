@@ -52,6 +52,7 @@ struct FormationView {
     int pitch = kFormEleven;             // places on the pitch: four in a challenge, without a bench
     bool nobody = false;                 // this team is still to be made
     float dark = 0;
+    PageTheme theme = PageTheme::None;   // the look, as TeamView's
     FormMode mode = FormMode::Team;
     TeamPlayer players[kFormPlaces];     // uid 0: nobody
     int fp[kFormPlaces] = {}, fp_max[kFormPlaces] = {};

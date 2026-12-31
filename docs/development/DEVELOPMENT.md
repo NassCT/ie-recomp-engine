@@ -639,7 +639,8 @@ Environment variables:
 - **Audio:** `NTR_MUTE` (no audio device); `NTR_WAV=file.wav` records the sound output (also works without a
   window); `NTR_NATIVE_SOUND=1` / `0` overrides `[audio] native_sound`, `=mute` keeps the native music and sound
   effects silent (the rest of the sound alone, for `tools/tests/compare_native_sound.py`), `=music` / `=sfx` play
-  only that part natively and `=sfxmute` the sound effects natively but silent; `NTR_DUMP_SND=1` logs every SND command with
+  only that part natively and `=sfxmute` the sound effects natively but silent; `NTR_NATIVE_VOICES=1` clears IE2's voices
+  ([`NATIVE-MUSIC.md`](../features/NATIVE-MUSIC.md), off by default); `NTR_DUMP_SND=1` logs every SND command with
   the output sample it takes effect at; `NTR_LOG_MUSIC=1` logs the music banks, the native tracks and the native sound effects (`[sfx]`: each sound, bank and note).
 - **Clock:** the RTC uses the PC's local time; `NTR_RTC="2010-07-01 12:00:00"` starts from a fixed moment and
   advances with emulated time (reproducible tests).
@@ -688,8 +689,9 @@ Environment variables:
     did not foresee, that went on in the interpreter (none in the videos of the French cartridges). What reads the
     registers from outside while it runs (`lr` of a memory watch, a crash report) sees them as of its last wait: leave it off for that;
   - `NTR_NATIVE_2D=1` (the default on Android; 0: off) leaves the 2D that did not change since the last frame as it is instead of drawing it again
-    (`runtime/src/kept_2d.h`, [`PERFORMANCE.md`](../graphics/PERFORMANCE.md)). Off by default, and with `NTR_WATCH`. `=2`
-    draws all and compares: `[2d] kept ...: not what is drawn` in the log is a bug;
+    (`runtime/src/kept_2d.h`, [`PERFORMANCE.md`](../graphics/PERFORMANCE.md)). Off by default elsewhere, and with `NTR_WATCH`. With the
+    graphics card's 3D, only the changed lines are sent to the card. `=2` draws all and compares: `[2d] kept ...: not what
+    is drawn` in the log is a bug;
   - `NTR_PROFILE=start-end` (only in the `--trace` build) counts the functions called in those frames.
   - `NTR_TRACE_AT=address` (hex, only in the `--trace` build) prints, the first time that guest function is entered,
     the 256 functions entered before it, the registers and the top of the stack; with `NTR_TRACE_FROM=frame`, the first

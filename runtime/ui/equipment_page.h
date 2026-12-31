@@ -66,7 +66,10 @@ void equip_worn(ImDrawList* dl, const EquipItem& item, ImVec2 lo, ImVec2 hi) {
 
 }  // namespace
 
+int themed_equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& v, const PageMouse& mouse);  // themed_equipment.h
+
 int equipment_page(Config& config, SDL_Renderer* renderer, const EquipView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_equipment_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, gap = 8 * fit;

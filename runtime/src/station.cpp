@@ -51,7 +51,7 @@ constexpr Line kLines[] = {
 };
 
 struct {
-    bool on = false, go = false, arrives = false;
+    bool on = false, go = false, arrives = false, failed = false;
     StationOther other;
     online::OnlineStartAddresses at;
     station::Stop stop;  // of this game's save, at an arrival
@@ -107,14 +107,22 @@ std::vector<uint8_t> read_save(const std::string& path) {
     return image;
 }
 
+struct Found {
+    bool prepared = false;  // the other game is beside this one, with or without a save
+    int rank = -1;          // -1: no save
+    StationOther other;
+    std::string save;
+    std::vector<uint8_t> image;
+};
+
 // The other game: the one the train came from, else a version of this one's language, else the save played last.
-bool find_other() {
+Found find_other(bool from_ie2) {
+    Found found;
     const char* from = std::getenv("NTR_STATION_FROM");
     const std::string data = host_data_path();
-    int best = -1;
     fs::file_time_type best_time{};
     for (const Line& line : kLines) {
-        if (line.ie2 == g.ie2) continue;
+        if (line.ie2 == from_ie2) continue;
 #ifdef _WIN32
         const std::string exe = host_base_path() + line.exe + ".exe";
 #else
@@ -122,19 +130,33 @@ bool find_other() {
 #endif
         std::error_code ec;
         const std::string pak = existing(host_base_path(), line, ".pak");
+        if (pak.empty() || !fs::is_regular_file(fs_path(exe), ec)) continue;
+        found.prepared = true;
         const std::string save = save_of(data.empty() ? "./" : data, line);
-        if (pak.empty() || save.empty() || !fs::is_regular_file(fs_path(exe), ec)) continue;
+        if (save.empty()) continue;
         const std::vector<uint8_t> image = read_save(save);
         if (image.empty()) continue;
         const char letter = std::string_view(NTR_LANGUAGE) == "fr" ? 'F' : std::string_view(NTR_LANGUAGE) == "it" ? 'I' : std::string_view(NTR_LANGUAGE) == "sp" ? 'S' : 'P';
         const int rank = from && std::string(from) == line.stem ? 2 : line.code[3] == letter ? 1 : 0;
         const fs::file_time_type time = fs::last_write_time(fs_path(save), ec);
-        if (rank < best || (rank == best && time <= best_time)) continue;
-        best = rank, best_time = time;
-        g.other = {exe, pak, line.stem, line.ie2, station::read_stop(image, line.ie2).open};
-        g.other_save = save, g.other_image = image;
+        if (rank < found.rank || (rank == found.rank && time <= best_time)) continue;
+        found.rank = rank, best_time = time;
+        found.other = {exe, pak, line.stem, line.ie2, station::read_stop(image, line.ie2).open};
+        found.save = save, found.image = image;
     }
-    return best >= 0;
+    return found;
+}
+
+// A cartridge with a train, never online.
+bool on_the_line(online::Cartridge& cart) {
+#ifdef __ANDROID__
+    (void)cart;
+    return false;
+#else
+    return !host_online_session() && online::is_online_cartridge(game_version().game_code, cart, true) &&
+           online::ie2_bss_shift(cart) == 0 &&  // IE2 in another language: the addresses are there, the train was never tried
+           online::online_start_addresses(cart).mapped();
+#endif
 }
 
 station::PlayerTables player_tables() {
@@ -212,7 +234,20 @@ bool hook(uint32_t address, const char* module, IeHookFn fn) {
 }  // namespace
 
 bool station_child() { return env_on("NTR_STATION_CHILD"); }
+bool station_forced() { return station_child() || env_on("NTR_STATION"); }
+
+StationReport station_report() {
+    online::Cartridge cart{};
+    if (!on_the_line(cart)) return {};
+    const bool ie2 = online::online_game_of(cart) == 2;
+    const Found found = find_other(ie2);
+    const StationNews news = !found.prepared ? StationNews::NoGame : found.rank < 0 ? StationNews::NoSave
+                             : found.other.open ? StationNews::Ready : StationNews::Closed;
+    return {news, !ie2};
+}
+
 bool station_on() { return g.on; }
+bool station_failed() { return g.failed; }
 bool station_arrives() { return g.arrives; }
 const StationOther& station_other() { return g.other; }
 
@@ -236,16 +271,18 @@ void station_install_hooks() {
 #ifndef __ANDROID__
     static bool done = false;
     online::Cartridge cart{};
-    if (done || modhooks::locked() || host_online_session() || !online::is_online_cartridge(game_version().game_code, cart, true)) return;
+    if (done || modhooks::locked() || !on_the_line(cart)) return;
     done = true;
-    if (online::ie2_bss_shift(cart) != 0) return;  // IE2 in another language: the addresses are there, the train was never tried
-    if (!station_child() && !env_on("NTR_STATION") && !host_config().get_bool("game", "station")) return;
+    if (!station_forced() && !host_config().get_bool("game", "station")) return;
     g.ie2 = online::online_game_of(cart) == 2;
     g.at = online::online_start_addresses(cart);
-    if (!g.at.mapped()) return;
-    if (find_other() && hook(g.at.event_run_fn, "ov015:", on_event_command)) {
+    Found found = find_other(g.ie2);
+    g.other = std::move(found.other), g.other_save = std::move(found.save), g.other_image = std::move(found.image);
+    if (found.rank >= 0 && hook(g.at.event_run_fn, "ov015:", on_event_command)) {
         g.on = true;
         NTR_LOG("[station] a train to %s, its station is %s\n", g.other.stem.c_str(), g.other.open ? "open" : "still closed");
+    } else {
+        g.failed = found.rank >= 0;
     }
     if (env_on("NTR_STATION_ARRIVES") && !std::getenv("NTR_RESET_PARAMETER")) {
         g.arrives = hook(g.at.main_init_fn, "", on_main_init) && hook(g.at.switch_mode_fn, "", on_switch_mode);
@@ -371,7 +408,7 @@ void station_put_agent() {
         files[i] = game_file_find(names[i / 2] + (i % 2 ? ".pkb" : ".pkh"));
         if (!files[i]) {
             NTR_LOG("[station] no %s in this cartridge: no train\n", names[i / 2].c_str());
-            g.on = false;
+            g.on = false, g.failed = true;
             return;
         }
         (i % 2 ? packs[i / 2].body : packs[i / 2].index) = game_file_current(files[i]->id);
@@ -380,7 +417,7 @@ void station_put_agent() {
                                             station::agent_talk(language == "sp" ? "es" : language, g.other.ie2, g.other.open));
     if (!chapters) {
         NTR_LOG("[station] the chapters' scripts are not those expected: no train\n");
-        g.on = false;
+        g.on = false, g.failed = true;
         return;
     }
     for (int i = 0; i < 4; i++) {

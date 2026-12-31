@@ -100,8 +100,31 @@ Milliseconds of processor per frame, one thread, IE1 (chapter 11), a walk and a 
 The first 4,000 frames of IE2 (its opening, mostly 2D): 6.0 s of processor when all is drawn, 2.2 s when kept.
 
 It takes about 4 MB. `NTR_NATIVE_2D=2` is the check: everything is drawn, and what would have been kept is compared with it
-(`[2d]` in the log). `tools/tests/test_kept_2d.py` compares the two on made-up frames. This is also the ground for a 2D
-drawn by the graphics card: it says, layer by layer, what a picture is made of and what is new in it.
+(`[2d]` in the log). `tools/tests/test_kept_2d.py` compares the two on made-up frames.
+
+**With the graphics card's 3D** (`renderer = gpu`) the card already puts each screen together from the 2D layers. With
+`NTR_NATIVE_2D=1`:
+
+- only the lines drawn again are packed for it, and only what is new in them is sent (`Gpu3dLayers::changed`);
+- a screen with neither new 2D nor new 3D is not put together again: its picture is still there;
+- the processor no longer puts together its own picture of the lines that show the card's 3D, unless something reads it: the
+  letters in high resolution, the marks of the controls (a gamepad or the keyboard in use), a display capture.
+
+Milliseconds of processor per frame, IE1 (chapter 11), with a software Vulkan driver (lavapipe): most of what is left in
+the match is that driver, doing the card's work. A real card was not measured.
+
+| | walk | match | of which 2D, in the match |
+|---|---|---|---|
+| native size, all drawn | 2.4 | 4.4 | 1.9 |
+| native size, kept | 0.9 | 3.2 | 0.4 |
+| x4, all drawn | 2.6 | 28.6 | |
+| x4, kept | 1.1 | 27.3 | |
+
+With `hd_textures` (the 2D drawn again) none of this applies: every line is described again at every frame.
+
+A 2D decoded by the card itself, from the video memory, would take at most the 0.4 ms that are left, and needs a shader for
+every kind of background and sprite, while the captures, the marks and the letters still need the processor's lines. Not
+done for now.
 
 ## Measurements
 

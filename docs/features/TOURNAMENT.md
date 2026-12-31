@@ -10,7 +10,8 @@ that get stronger. The player's save knows nothing of it: no experience, no item
 - Walking about in the world, L + R held for a second: the screen goes dark and the first match opens, with the team's
   usual pages before it.
 - A match won: back in the world, on the same spot, and three seconds later the next one. L + R held there stops.
-- A match lost or drawn, or left: the tournament ends, back on the same spot.
+- A draw goes on: extra time, then the shoot-out, as in the cup of the story.
+- A match lost, or left: the tournament ends, back on the same spot.
 - Quick saves and quick loads do nothing during a match of the tournament. The rewind does not leave the match.
 
 ## Starting a chosen match
@@ -40,6 +41,21 @@ The match mode then prepares the teams itself.
 place in the file. What the tournament reads: `0x00` the opponent, `0x03` its level, `0x0A` the rule (1: 11 against 11),
 `0x0C` the half it starts at, `0x0D` 1 for a friendly, `0x10` bit 0 for no presentation. The friendlies of IE2 go from level 3
 to level 93.
+
+## Extra time and the shoot-out
+
+What follows a period is in the match's rule (`gamerule.dat`, copied to the match + `0x22C`), in the half-word at +6:
+
+| Bit | The match has |
+|---|---|
+| `0x02` | a second half |
+| `0x04` | extra time |
+| `0x08` | the second half of extra time |
+| `0x10` | a shoot-out |
+
+The friendlies use rule 1 (the value of `0x0A` in `games.dat`; `0x23`): a draw ends them. The cup matches of the story use rule 4 (`0x3F`). The engine sets
+the three bits all through a match of the tournament, because the game copies the rule again while the match opens
+(bits set just after *choose the match* are gone at the kick-off).
 
 ## Reading the result
 

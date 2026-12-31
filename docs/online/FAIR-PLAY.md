@@ -44,8 +44,9 @@ so an honest copy is never refused for them. A `.nds` and the package made from 
 ie1 --game-digest path/to/ie1.pak      # YEEF 1eae6bf2...
 ```
 
-The server knows the French IE1 (`YEEF`) and IE2 Firestorm (`BEEF`). For others the operator adds the printed line to
-`ONLINE_GAME_DATA`; until then those cartridges are let in without this check. A game made before the digest sends
+The server knows the twelve European cartridges (IE1, Firestorm and Blizzard, in French, English, Italian and Spanish; each digest
+worked out from one copy). Before the server that holds them is in place, or for another good copy, the operator adds the printed line to
+`ONLINE_GAME_DATA`; a cartridge without a digest is let in without this check. A game made before the digest sends
 none, and is let in unless `ONLINE_GAME_DATA_REQUIRED=true`.
 
 `game_data_modified` and `game_update_required` are final: the game shows a message and closes, and no save is written.

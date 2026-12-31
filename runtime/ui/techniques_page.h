@@ -112,7 +112,10 @@ void tech_mate(ImDrawList* dl, SDL_Renderer* renderer, const TeamPlayer* who, Im
 
 }  // namespace
 
+int themed_techniques_page(Config& config, SDL_Renderer* renderer, const TechView& v, const PageMouse& mouse);  // themed_techniques.h
+
 int techniques_page(Config& config, SDL_Renderer* renderer, const TechView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_techniques_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, gap = 8 * fit;

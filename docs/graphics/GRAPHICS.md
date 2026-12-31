@@ -313,6 +313,17 @@ black instead of streaks of its edges. `picture_behind` (`widescreen.h`) tells a
 goes on sideways: more than one line in eight changes color within 16 columns of an edge, by more than 2 of 31 (a
 dithered gradient stays plain).
 
+**Around a 4:3 page** (`page_surround.h`, `draw_page_bands` in `host.cpp`): a menu, the teams or a title in a wide window
+has no black bands: each row of its first and last columns goes on sideways up to the edge of the large screen's area,
+a quarter darker at the far end, under the small screen. The colours are read once a picture (`upload_page_edges`), and a
+button that touches one edge ("Quitter") is left out (`PageEdges::clean`): a short stretch where the two edges differ,
+beside which that edge has the other one's colour. Only the window draws it: the game's picture, the screenshots of the
+screens and widescreen off are as before. `gpu2d_page_sides` says which pictures: a menu, and a card with nothing in 3D
+("VS", the formation before a match) or with a picture behind it, if its two edges are plain (at most 16 changes of
+colour from top to bottom, `PageEdges::plain`; `PageVerdict` keeps the answer while a face slides in). The town map is
+not plain and keeps its black; a match beside a touchline keeps its own sides. Movies keep their black bands (`gpu2d_movie`: colours put in memory pixel by
+pixel), and so do a phone and the second window.
+
 **The small screen keeps out of the way** (`small_screen.h`, `small_screen_tick` in `host.cpp`; no setting, only in
 the widescreen layout and while the bottom screen is the large one):
 - *Nothing on it* (one colour for 0.25 s: films, prologue, fades): it fades out, clicks go through to the large screen,

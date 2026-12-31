@@ -163,7 +163,7 @@ class Page(Hand, inventory.Page):
     def less(self): self.click(LESS)
 
     def confirm(self, yes):
-        self.click(OK, 10)
+        self.click(OK, 30)  # the answers take no click at first: kHurried of team_rules.h
         if self.kept(4, 1): self.click(YES if yes else NO, 12)
 
     def wear(self, item, who):

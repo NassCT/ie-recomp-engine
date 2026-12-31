@@ -98,7 +98,7 @@ class Ie2DiscordTest(unittest.TestCase):
         # The intro video (overlay 95 at 0x02178740) plays before the title screen.
         states = [a.get("state") for a in self.discord.activities]
         self.assertIn("Regarde une cinématique", states, states)
-        self.assertLess(states.index("Regarde une cinématique"), states.index("Écran titre"))
+        self.assertIn("Écran titre", states[states.index("Regarde une cinématique"):], states)  # the video follows a glimpse of it
 
     def test_the_place(self):
         # The new game starts in Mark's room (map mr07i02), named on the top screen.

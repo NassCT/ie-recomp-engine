@@ -34,8 +34,11 @@ class StationTest(unittest.TestCase):
         self.assertNotIn("station = true", config)
         station = (SRC / "station.cpp").read_text(encoding="utf-8")
         install = station[station.index("void station_install_hooks()"):]
-        self.assertLess(install.index("host_online_session()"), install.index("find_other()"))
-        self.assertIn('env_on("NTR_STATION")', install)
+        self.assertLess(install.index("on_the_line(cart)"), install.index("find_other("))
+        self.assertIn('!station_forced() && !host_config().get_bool("game", "station")', install)
+        line = station[station.index("bool on_the_line("):station.index("}  // namespace\n")]
+        self.assertIn("!host_online_session()", line)
+        self.assertIn("__ANDROID__", line)
 
     def test_a_settings_file_without_a_save_line(self) -> None:
         # Its missing lines come from this game's defaults: its own save would be read as the other game's.

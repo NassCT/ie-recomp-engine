@@ -225,6 +225,34 @@ bool picture(const Reader& r, size_t tex, uint32_t word, size_t palette, Picture
 
 }  // namespace
 
+Picture finer(const Picture& from) {
+    Picture now = from;
+    if (now.rgba5.empty()) return now;
+    for (int turn = 0; turn < 2; turn++) {
+        // Each texel becomes four; one of them takes its neighbours' colour where those two agree: a stair becomes a slope.
+        const int w = now.width, h = now.height;
+        Picture to{w * 2, h * 2, std::vector<uint8_t>(size_t(w) * size_t(h) * 16)};
+        const auto at = [&](int x, int y) { return &now.rgba5[4 * (size_t(std::clamp(y, 0, h - 1)) * size_t(w) + size_t(std::clamp(x, 0, w - 1)))]; };
+        const auto same = [](const uint8_t* a, const uint8_t* b) { return !std::memcmp(a, b, 4); };
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                const uint8_t *up = at(x, y - 1), *down = at(x, y + 1), *left = at(x - 1, y), *right = at(x + 1, y), *own = at(x, y);
+                const bool slopes = !same(up, down) && !same(left, right);
+                const uint8_t* four[4] = {slopes && same(left, up) ? up : own, slopes && same(up, right) ? right : own,
+                                          slopes && same(left, down) ? left : own, slopes && same(down, right) ? right : own};
+                for (int k = 0; k < 4; k++) {
+                    std::copy_n(four[k], 4, &to.rgba5[4 * (size_t(2 * y + k / 2) * size_t(2 * w) + size_t(2 * x + k % 2))]);
+                }
+            }
+        }
+        now = std::move(to);
+    }
+    for (size_t i = 0; i < now.rgba5.size(); i++) {
+        if (i % 4 != 3) now.rgba5[i] = uint8_t(std::lround(31 * std::pow(float(now.rgba5[i]) / 31, 0.80f)));
+    }
+    return now;
+}
+
 bool Moves::read(std::vector<uint8_t> data) {
     d_ = std::move(data);
     const Reader r{d_};
@@ -541,7 +569,7 @@ std::unique_ptr<Figure> Figure::read(const Look& look, const std::vector<uint8_t
     return out;
 }
 
-bool Figure::pose(float run, float wait, float effort, std::vector<std::vector<Corner>>& out) const {
+bool Figure::pose(float run, float wait, float effort, std::vector<std::vector<Corner>>& out, float head, float up) const {
     // Between two frames of a clip that goes round: its last frame is its first again.
     const auto at = [](const Moves& moves, int frames, float share, std::vector<Matrix>& to) {
         const float here = (share - std::floor(share)) * float(frames);
@@ -551,6 +579,7 @@ bool Figure::pose(float run, float wait, float effort, std::vector<std::vector<C
         mix(to, next, here - float(f));
         return true;
     };
+    const float c_up = std::cos(up), s_up = std::sin(up);
     std::vector<Matrix> pose, running;
     if (!at(stand_, kStandFrames, wait, pose)) return false;
     if (effort > 0) {
@@ -576,6 +605,12 @@ bool Figure::pose(float run, float wait, float effort, std::vector<std::vector<C
                 Corner& now = to.emplace_back(c);
                 now.at = moved(c.at, joints[joint]), now.normal = turned(c.normal, joints[joint]);
                 now.normal = times(now.normal, 1 / std::max(length(now.normal), 1e-6f));
+                if ((i != 1 && !face) || (head == 1 && up == 0)) continue;
+                const auto raised = [&](const Vec3& v) { return Vec3{v[0], v[1] * c_up + v[2] * s_up, v[2] * c_up - v[1] * s_up}; };
+                Vec3 from;
+                for (int k = 0; k < 3; k++) from[k] = head * (now.at[k] - hold[3][k]);
+                from = raised(from), now.normal = raised(now.normal);
+                for (int k = 0; k < 3; k++) now.at[k] = hold[3][k] + from[k];
             }
         }
     }

@@ -106,7 +106,7 @@ void frame(const Game& game, const PageInput& in) {
         sound(game, uint32_t(r.sound));
         if (r.leave) {
             p.leaving = kFadeFrames;
-            fade_out(game);
+            game(code::kFadeOutOne, {0, uint32_t(kFadeFrames)});  // the map on the other screen stays: IE1 would never light it again
         }
     }
     store_kept(p);
@@ -132,6 +132,7 @@ bool native_save_view(SaveView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     const save::Page p = load_kept<save::Page>();
     if (p.mark != kMark) return true;
     v.ready = true;

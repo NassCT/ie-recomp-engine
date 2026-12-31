@@ -184,6 +184,9 @@ int gpu3d_margin();
 bool gpu3d_page_shown();  // a page of 2D hides the whole 4:3 part of that frame: nothing to see on its sides either
 bool gpu3d_menu_shown();  // 2D drawn with the 3D engine, whose lines may go on past the edges; not an empty scene, a plain sky
 bool gpu3d_sides_empty();  // that, or only 2D drawn with the 3D engine: a menu
+bool gpu3d_menu_only();  // 2D drawn with the 3D engine that reaches neither side: not a match beside a touchline, nor nothing at all
+bool gpu2d_page_sides();  // the touch screen's side columns hold nothing of its own: its 4:3 part is what goes on beside it
+bool gpu2d_movie(int screen);  // that screen (0 top, 1 bottom) shows colours put in memory pixel by pixel: a movie
 int gpu3d_widescreen();  // the margin asked for (video.widescreen), whatever the frame shows
 int gpu3d_wide_perspective_margin();  // active widescreen margin for full-width perspective 3D, else 0
 void gpu3d_note_sprite_cull(bool wide_kept);
@@ -376,6 +379,9 @@ void sound_set_interpolation(SoundInterpolation mode);
 // stay programmed but muted; voices and streams stay on the channels. `reverb`: a light room
 // reverb on the music. [audio] native_sound and native_reverb; off by default.
 void sound_set_native(bool on, bool reverb);
+// IE2's voices, recorded at half the mixer's rate, brought to it with a band-limited filter instead of the game's own
+// averages of two samples. NTR_NATIVE_VOICES=1; off by default. On from the next stream that starts, off at once.
+void sound_set_native_voices(bool on);
 // The game opened the stream <name>.SAD (FS_OpenFileEx, hle.cpp); `loops` is its loop flag.
 // For the music mods, which may replace it (music/<name>.wav).
 void sound_stream_opened(const std::string& name, bool loops);

@@ -245,6 +245,35 @@ Clipping is the mix's, the same both ways: 1 219 and 1 243 samples in 25 s of a 
 - The Italian, English, Spanish and Japanese cartridges: not measured. The driver is found the same
   way; if it is not, the sound stays on the channels.
 
+## IE2's voices (NTR_NATIVE_VOICES, 2026-12-31)
+
+`NTR_NATIVE_VOICES=1` (a trial, off by default, no setting yet; apart from `native_sound`). IE2's 457 voices are recorded
+at 16 364 Hz, half the mixer's rate. The channels do not play them at that rate: the game fills its ring at 32 728 Hz,
+each sample followed by the average of it and the next. That dulls the voice from 4 kHz on and leaves a mirror of it above
+8 kHz. The port works out the samples between again, from the 24 recorded ones around (band-limited filter,
+`native_voice` in `arm7_sound.cpp`). The recorded samples come out untouched (within 1 out of 32 768
+where the wave is close to a straight line).
+
+A voice is recognised by its samples, not by its file: a stream where every other sample is that average. So a mod's voice
+counts too, nothing is added to savestates, and any other stream (the jingles, the videos, all of IE1's) plays as it is.
+With the option on every stream is 23 samples late (0.7 ms).
+
+Measured on five streams of the French cartridge, each played by the game in place of the title's (`TITLE.SAD`, by a
+local mod), recorded with and without the option:
+
+| Band | Three mono voices | A stereo one |
+|---|---|---|
+| under 2 kHz | +0.0 to +0.2 dB | the same |
+| 4 to 5 kHz | +1.6 dB | +1.6 dB |
+| 6 to 7 kHz | +3.3 to +3.5 dB | +3.4 dB |
+| 10 to 13 kHz (the mirror) | -24 to -59 dB | -18 to -20 dB |
+
+The jingle `J01` (32 728 Hz): every sample the same, 0.7 ms later. In the stereo voice, about 20 times in 10 s one sample of
+the left side is not what the averages around it were made from, always at the start of a block of the ring; there the
+game's samples are played for 1.4 ms. It is so without the option too; not looked into.
+
+Not done: heard in a match (the voices were measured in the title screen), and judged by ear.
+
 ## Tests
 
 `tools/tests/test_native_sound.py` builds `tools/tests/cpp/native_sound_test.cpp`: synthetic banks
@@ -256,7 +285,8 @@ taken), suspension, interpolation, reverb, seeking, LFOs, sound effects, and the
 `tools/tests/test_sound_mixer.py` (`cpp/sound_test.cpp`) gives `arm7_sound.cpp` a small driver in a
 fake main RAM: the native player covers its channel, at the same samples as the channel's; follows
 the volume; is suspended and goes on; ends when its channel is taken; and an unreadable bank,
-sequence, driver or a stream leave exactly the channel's sound.
+sequence, driver or a stream leave exactly the channel's sound. The voices: the tone and its mirror, the recorded
+samples untouched, any other stream only later.
 
 `tools/tests/test_ie2_native_music_state.py` and `test_ie2_native_sfx_state.py` (need the game): a
 state saved while music or an effect plays and loaded in a new process gives the same sound, sample

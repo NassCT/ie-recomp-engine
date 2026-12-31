@@ -74,6 +74,7 @@ bool native_records_view(RecordsView& v) {
     if (kIe1 || !page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     const Kept p = load_kept<Kept>();
     if (p.mark != kMark) return true;
     v.ready = true;

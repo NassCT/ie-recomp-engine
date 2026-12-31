@@ -31,7 +31,10 @@ void records_ranking(ImDrawList* dl, SDL_Renderer* renderer, const RecordsLine (
 
 }  // namespace
 
+int themed_records_page(Config& config, SDL_Renderer* renderer, const RecordsView& v, const PageMouse& mouse);  // themed_infos.h
+
 int records_page(Config& config, SDL_Renderer* renderer, const RecordsView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_records_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, top = 92 * fit, bottom = f.H - 62 * fit, gap = 16 * fit;

@@ -79,7 +79,8 @@ shop::Facts look(const shop::Page& p) {
         if (!e) continue;
         f.players[i] = rd16(e + 0x42u);
         equipment::Thing now;
-        f.can_wear[i] = thing.item && thing.count && place_on(e, thing, now) >= 0 && now.item != thing.item;
+        f.can_wear[i] = (!kIe1 || theme_on() == PageTheme::None) && thing.item && thing.count &&  // IE1's screen puts nothing on, nor do the themes there
+                        place_on(e, thing, now) >= 0 && now.item != thing.item;
     }
     return f;
 }
@@ -244,6 +245,7 @@ bool native_shop_view(ShopView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     shop::Page p = load_kept<shop::Page>();
     if (p.mark != kMark) return true;
     const shop::Facts f = look(p);

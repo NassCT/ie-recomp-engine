@@ -29,6 +29,7 @@ struct SaveCard {
 struct SaveView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     SaveStep step = SaveStep::Ready;
     bool any = false;      // there is a save
     bool damaged = false;  // there is one, that the game cannot read

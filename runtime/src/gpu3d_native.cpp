@@ -54,9 +54,10 @@ public:
         for (SDL_GPUComputePipeline* p : {raster_, corners_, sky_, post_, compose_}) {
             if (p) SDL_ReleaseGPUComputePipeline(device_, p);
         }
-        for (Buffer* b : {&heap_, &scene_buffer_, &raster_buffer_, &cells_, &sky_given_, &sky_work_, &layer_buffer_}) release(*b);
+        for (Buffer* b : {&heap_, &scene_buffer_, &raster_buffer_, &cells_, &sky_given_, &sky_work_}) release(*b);
         for (Slot& s : slots_) release(s.picture);
         for (Screen& s : screens_) {
+            release(s.words);
             if (s.texture) SDL_ReleaseGPUTexture(device_, s.texture);
         }
         if (upload_) SDL_ReleaseGPUTransferBuffer(device_, upload_);
@@ -93,6 +94,7 @@ public:
         if (s.pixels.empty() && !place_textures(slot, s)) return false;
         slots_[slot].scene = std::move(s);
         slots_[slot].due = true;
+        slots_[slot].version++;
         return true;
     }
 
@@ -100,6 +102,25 @@ public:
         if (broken_) return false;
         Screen& screen = screens_[engine & 1];
         screen.layers = std::move(l);
+        screen.slot = slot;
+        screen.due = true;
+        screen.pixels_due = true;
+        return true;
+    }
+
+    Gpu3dLayers* layers_there(int engine) override {
+        Gpu3dLayers& l = screens_[engine & 1].layers;
+        return broken_ || l.words.empty() ? nullptr : &l;
+    }
+    bool layers_again(int engine, int slot) override {
+        if (broken_) return false;
+        Screen& screen = screens_[engine & 1];
+        const Gpu3dLayers& l = screen.layers;
+        const bool same_3d = !l.with_3d || (screen.slot == slot && screen.version == slots_[slot].version);
+        if (!screen.due && same_3d && !l.whole && l.changed.empty() && screen.texture) {
+            stats_.left++;
+            return true;  // the picture is already it
+        }
         screen.slot = slot;
         screen.due = true;
         screen.pixels_due = true;
@@ -183,9 +204,9 @@ public:
 
     Gpu3dNativeStats stats() const override {
         Gpu3dNativeStats s = stats_;
-        s.gpu_bytes = heap_.bytes + scene_buffer_.bytes + raster_buffer_.bytes + cells_.bytes + sky_given_.bytes + sky_work_.bytes + layer_buffer_.bytes;
+        s.gpu_bytes = heap_.bytes + scene_buffer_.bytes + raster_buffer_.bytes + cells_.bytes + sky_given_.bytes + sky_work_.bytes;
         for (const Slot& slot : slots_) s.gpu_bytes += slot.picture.bytes;
-        for (const Screen& screen : screens_) s.gpu_bytes += size_t(screen.width) * screen.height * 4;
+        for (const Screen& screen : screens_) s.gpu_bytes += size_t(screen.width) * screen.height * 4 + screen.words.bytes;
         return s;
     }
 
@@ -196,15 +217,19 @@ private:
     struct Buffer {
         SDL_GPUBuffer* buffer = nullptr;
         size_t bytes = 0;
+        bool fresh = false;  // made just now: nothing in it (fit)
     };
     struct Slot {
         Gpu3dScene scene;
         bool due = false;  // `picture` is not `scene` yet
+        uint64_t version = 0;
         Buffer picture;
     };
     struct Screen {
         Gpu3dLayers layers;
+        Buffer words;  // layers.words on the card
         int slot = 0;
+        uint64_t version = 0;  // of the slot, in `texture`
         bool due = false, pixels_due = true;
         SDL_GPUTexture* texture = nullptr;
         int width = 0, height = 0;
@@ -283,6 +308,7 @@ private:
         info.size = Uint32(std::max<size_t>(bytes, 65536));
         b.buffer = SDL_CreateGPUBuffer(device_, &info);
         b.bytes = b.buffer ? info.size : 0;
+        b.fresh = true;
         return b.buffer != nullptr;
     }
 
@@ -535,7 +561,7 @@ private:
 
     bool compose(Screen& screen) {
         Slot& slot = slots_[screen.slot];
-        const Gpu3dLayers& l = screen.layers;
+        Gpu3dLayers& l = screen.layers;
         // A probe: a frame with new 3D, whatever came before finished, so that the wait is this frame's.
         if (l.with_3d && slot.due && !timing_ && stats_.drawn >= next_probe_) {
             SDL_WaitForGPUIdle(device_);
@@ -552,7 +578,7 @@ private:
         return ok;
     }
 
-    bool compose_now(Screen& screen, Slot& slot, const Gpu3dLayers& l) {
+    bool compose_now(Screen& screen, Slot& slot, Gpu3dLayers& l) {
         if (l.with_3d && !draw(slot)) return false;
         if (broken_) return false;
         const int width = (256 + 2 * l.margin) * l.scale, height = 192 * l.scale;
@@ -581,22 +607,35 @@ private:
             !fit(slot.picture, 65536, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE)) {
             return fail("no memory for the 3D picture");
         }
-        if (!fit(layer_buffer_, l.words.size() * 4, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ)) return fail("no memory for the 2D layers");
+        if (!fit(screen.words, l.words.size() * 4, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ)) return fail("no memory for the 2D layers");
+        std::vector<Upload>& up = uploads_;
+        up.clear();
+        if (l.whole || screen.words.fresh) {
+            up.push_back({l.words.data(), l.words.size() * 4, screen.words.buffer, 0, true});
+        } else {
+            for (const Gpu3dLayers::Range& r : l.changed) {
+                const size_t end = std::min(size_t(r.at) + r.count, l.words.size());  // fewer letters since
+                if (r.at < end) up.push_back({l.words.data() + r.at, (end - r.at) * 4, screen.words.buffer, size_t(r.at) * 4, false});
+            }
+        }
+        for (const Upload& u : up) stats_.layer_words_sent += u.bytes / 4;
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
         if (!cmd) return fail("no command buffer");
-        const Upload up = {l.words.data(), l.words.size() * 4, layer_buffer_.buffer, 0, true};
-        if (!send(cmd, &up, 1)) {
+        if (!send(cmd, up.data(), int(up.size()))) {
             SDL_CancelGPUCommandBuffer(cmd);
             return fail("upload");
         }
+        l.whole = screen.words.fresh = false;
+        l.changed.clear();
         const ComposeParams c = {{uint32_t(width), uint32_t(height), uint32_t(l.scale), uint32_t(samples)},
                                  {uint32_t(l.margin), l.pixels_at * 4, l.letters_at * 4, l.letter_words},
                                  {l.cuts_at * 4, l.covers_at * 4, 0, 0}};
-        SDL_GPUBuffer* const from[2] = {slot.picture.buffer, layer_buffer_.buffer};
+        SDL_GPUBuffer* const from[2] = {slot.picture.buffer, screen.words.buffer};
         dispatch(cmd, compose_, from, 2, nullptr, nullptr, screen.texture, &c, sizeof c, width, height);
         if (!submit(cmd)) return fail("a picture was refused");
         if (timing_) stats_.gpu_frames++;
         screen.due = false;
+        screen.version = slot.version;
         stats_.composed++;
         return true;
     }
@@ -634,7 +673,7 @@ private:
 
     SDL_GPUDevice* device_;
     SDL_GPUComputePipeline *raster_ = nullptr, *corners_ = nullptr, *sky_ = nullptr, *post_ = nullptr, *compose_ = nullptr;
-    Buffer heap_, scene_buffer_, raster_buffer_, cells_, sky_given_, sky_work_, layer_buffer_;
+    Buffer heap_, scene_buffer_, raster_buffer_, cells_, sky_given_, sky_work_;
     Slot slots_[kSlots];
     Screen screens_[2];
     uint32_t tokens_[2] = {};
@@ -646,6 +685,7 @@ private:
     std::vector<uint32_t> new_texels_;  // not uploaded yet, for the heap from new_texels_at_ on
     uint32_t new_texels_at_ = 0;
     std::vector<uint32_t> places_;
+    std::vector<Upload> uploads_;
     bool corners_refused_ = false, sky_refused_ = false, sky_pattern_there_ = false;
     bool broken_ = false, timing_ = false, probing_ = false;
     uint64_t probe_ns_ = 0, frame_ns_ = 0, generations_ = 0;

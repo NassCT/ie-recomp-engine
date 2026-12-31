@@ -211,8 +211,9 @@ void dialogue_buttons(const DialogueSharp& s, SDL_Renderer* renderer, const Dial
     }
 }
 
-// The words of a page where the game puts them: each word begins at its own place and takes the same width, so a row
-// ends where the game ends it.
+// The words of a page where the game puts them: each word begins at its own place. Its letters keep their own width, so
+// that no word looks thinner or bolder than its neighbours: they are set wider apart up to the width the game gives the
+// word, and squeezed only when they would reach the next one.
 void dialogue_words(const DialogueSharp& s, SDL_Renderer* renderer, const DialogueView& view) {
     int shown = 0;
     bool known = true;
@@ -239,8 +240,12 @@ void dialogue_words(const DialogueSharp& s, SDL_Renderer* renderer, const Dialog
             };
             while (end < row.size() && row[end].c != ' ') natural += width(row[end++].c);
             if (end > i) {
+                size_t next = end;
+                while (next < row.size() && row[next].c == ' ') next++;
                 const float room = (row[end - 1].x + row[end - 1].w - row[i].x + 0.4f) * s.k;
-                const float fit = std::clamp(room / std::max(natural, 1.0f), 0.8f, 1.12f);
+                const float most = next < row.size() ? std::max(room, (row[next].x - row[i].x - 3.5f) * s.k) : room * 1.25f;
+                const float fit = std::clamp(most / std::max(natural, 1.0f), 0.8f, 1.0f);
+                const float apart = end - i < 2 ? 0 : std::clamp((room - natural) / float(end - i - 1), 0.0f, 0.9f * s.k);
                 const ImVec2 at = s.to(view.text_x + row[i].x, view.text_y + row[i].y - 0.9f);
                 float x = at.x;
                 for (; i < end; i++) {
@@ -252,7 +257,7 @@ void dialogue_words(const DialogueSharp& s, SDL_Renderer* renderer, const Dialog
                         s.dl->AddText(font, px, ImVec2(x, at.y), dialogue_ink(row[i].rgb), text);
                         for (int v = from; v < s.dl->VtxBuffer.Size; v++) s.dl->VtxBuffer[v].pos.x = x + (s.dl->VtxBuffer[v].pos.x - x) * fit;
                     }
-                    x += w * fit;
+                    x += w * fit + apart;
                 }
             }
             while (i < row.size() && row[i].c == ' ') i++;

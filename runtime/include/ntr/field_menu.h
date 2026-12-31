@@ -70,6 +70,8 @@ bool field_menu_view(FieldMenuView& out);
 void field_menu_walkers(FieldMenuView& out);  // only for a drawing that shows them: their faces take time
 // Whoever draws them, ours or the DS's: the bag that opens the menu, and the menu itself.
 bool field_menu_open();
+// The top screen shows what belongs to the DS's menu, and the themes never do: black, until our menu or the field is there.
+bool field_menu_hides_top();
 // What the cartridge calls its points: 0 the motivation, 1 the friendship.
 std::string points_word(int which);
 // Of its three teams to place, as its menu calls them: the challenge's, then the wireless ones.

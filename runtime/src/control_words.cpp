@@ -8,6 +8,7 @@
 #include <iterator>
 #include <limits>
 #include <mutex>
+#include <utility>
 
 #ifndef NTR_CONTROL_WORDS_ALONE
 #include <ntr/guest.h>
@@ -93,6 +94,7 @@ struct Screen {
     bool mixed = false;                                // one of them at least in this frame
     uint8_t dimmed[kH] = {}, dimmed_before[kH] = {};   // of 16, by line: a fade made by the engine's effects
     uint16_t bright = 0;
+    bool missing = false;                              // a line at least of this frame was not given
     std::vector<ControlMark> found;
 };
 Screen g_screens[2];  // engine A, engine B
@@ -237,13 +239,18 @@ void control_words_same_line(bool engine_a, uint32_t line, bool plain, uint16_t 
     s.bright = master_bright;
 }
 
+bool control_words_wanted() { return g_control_words_on && g_control_words_on(); }
+
+void control_words_no_line(bool engine_a) { g_screens[engine_a ? 0 : 1].missing = true; }
+
 void control_words_vblank(bool a_on_top) {
-    const bool on = g_control_words_on && g_control_words_on();
+    const bool on = control_words_wanted();
     for (int i = 0; i < 2; i++) {
         Screen& s = g_screens[i];
         std::vector<ControlMark>& out = g_marks[(i == 0) == a_on_top ? 0 : 1];
         out.clear();
-        if (!on) continue;
+        const bool missing = std::exchange(s.missing, false);
+        if (!on || missing) continue;
         if (std::memcmp(s.now, s.before, sizeof s.now) != 0 || std::memcmp(s.weight, s.weight_before, sizeof s.weight) != 0 ||
             std::memcmp(s.dimmed, s.dimmed_before, sizeof s.dimmed) != 0) {
             std::memcpy(s.before, s.now, sizeof s.now);

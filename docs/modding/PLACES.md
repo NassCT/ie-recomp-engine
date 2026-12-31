@@ -41,6 +41,14 @@ is cut is written again in the patch: share a mod that takes away a few building
 - Not yet: doors into the new building (make a map with MAPS.md and an area for its door), a ground of its own for a
   new model (`floor...`).
 
+## For a building that does not look added
+
+- About 16 pixels of picture for one unit, as the game's: 128 x 64 for a front of 8 by 4. Finer looks pasted, coarser blurred.
+- No pure or flat colour: look at the houses next to it, and paint stains, darker edges, and the shade under what sticks out.
+- Something dark on the ground: `shade.png` in the example, a soft picture partly see-through, on a face a little above
+  the ground. Without it the building floats.
+- A flat face is four corners, not two triangles.
+
 ## How it works inside
 
 `tools/ntr/cut3d.py` reads the drawing lists of the map's models (`mr_nsbmd`), cuts the triangles along the sides of the

@@ -7,12 +7,15 @@ EXE is a game built from your own cartridge (French IE1 or IE2 Firestorm), SAVES
 whose chapters.json leads to CHAPTER's story match (ie2-ch05...). RIVALS and OURS are levels (normal, hard, expert,
 legend): both teams are played by the game, ours moved and its commands chosen as that level does (NTR_MATCH_OURS).
 
-The teams are made even at the kick-off: each rival gets the stats, the techniques, the FP and the TP of our player
+The teams are made even at the kick-off: each rival gets the level, the stats, the techniques, the FP and the TP of our player
 at the same place, the keeper those of our keeper, and the levels add nothing to the stats. --own leaves both teams
 as they are, with the stats of the levels: what a player meets. The bot only answers the menus.
+--seed N gives the match's two random number generators another start: without it every run is the same match.
 One line of JSON per match in WORKDIR/result.json: goals, shots, expected goals, passes, frames.
 """
 import json
+import os
+import random
 import re
 import shutil
 import struct
@@ -22,21 +25,32 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chapters  # noqa: E402
 import drive  # noqa: E402
+import ie2_match  # noqa: E402
 
-# roster, real goals (ours, theirs), clock, ball, scene manager, class of the play screen, the bot's word
-GAMES = {"ie2": (0x020E0300, 0x020CA408, 0x020CA380, 0x020C4940, 0x0219B920, 0x0212A908, ""),
-         "ie1": (0x020E09E0, 0x020CACC6, 0x020CAC40, 0x020C4E80, 0x02197960, 0x02129AF4, " ie1")}
+# roster, real goals (ours, theirs), clock, ball, scene manager, class of the play screen, our command, the bot's word
+GAMES = {"ie2": (0x020E0300, 0x020CA408, 0x020CA380, 0x020C4940, 0x0219B920, 0x0212A908, 0x021319C8, ""),
+         "ie1": (0x020E09E0, 0x020CACC6, 0x020CAC40, 0x020C4E80, 0x02197960, 0x02129AF4, 0x02130BC8, " ie1")}
 ENTRY, STATS, FLAGS, SLOT = 0xFC, 0xD0, 0xF0, 0xF4
 EVEN = "2,4,18,2,2,100,0,0"  # expert's orders without its stats
 PLAYED, KEEPER = 0x40, 0x80
+COMMANDS = ("duel", "shot", "power", "defense", "right", "greyed")  # the bot's names of the choices of a duel
 HALF = 54000
-LIMIT = 90000  # frames
+LIMIT = 120000  # frames
+STUCK = int(os.environ.get("MATCH_STUCK", "9000"))  # frames without play: the longest story scenes take less
 
 
 class Match:
     def __init__(self, g, game: str):
         self.g = g
-        self.roster, self.goals, self.clock, self.ball, self.scenes, self.cls, self.bot = GAMES[game]
+        self.roster, self.goals, self.clock, self.ball, self.scenes, self.cls, self.choice, self.bot = GAMES[game]
+        self.look, ie2_match.screen_state = ie2_match.screen_state, self.screen_state
+
+    def screen_state(self, path: str):
+        """What the bot sees, but the command the level chose for our player stands: no touch over it."""
+        state, image = self.look(path)
+        if state in COMMANDS and struct.unpack("<H", self.g.read(self.choice, 2))[0]:
+            state = "wait"
+        return state, image
 
     def u32(self, a: int) -> int:
         return struct.unpack("<I", self.g.read(a, 4))[0]
@@ -71,12 +85,24 @@ class Match:
         keeper = lambda e: bool(struct.unpack_from("<H", e, FLAGS)[0] & KEEPER)  # noqa: E731
         side = lambda ours: sorted(((not keeper(e), s, a, e) for s, (a, e) in men.items() if (s < 16) == ours))  # noqa: E731
         for (_, _, _, mine), (_, _, a, _) in zip(side(True), side(False)):
-            self.poke(a + 0x94, mine[0x94:0xAA])  # FP, TP, techniques and their levels
+            self.poke(a + 0x94, mine[0x94:0xAB])  # FP, TP, techniques, his level
             # both copies of the stats are his base ones: no bonus, no gear
             self.poke(a + STATS + 8, mine[STATS + 15:STATS + 22] * 2)
         for s, (a, e) in men.items():
             if s < 16:
                 self.poke(a + STATS + 8, e[STATS + 15:STATS + 22] * 2)
+
+    def dice(self, seed: int) -> int:
+        """Other random numbers: the match seeds its two generators with the same value at every run."""
+        step = struct.pack("<QQ", 0x5D588B656C078965, 0x269EC3)
+        ram = b"".join(self.g.read(0x02000000 + i, 0x1000) for i in range(0, 0x3E0000, 0x1000))
+        found, at = 0, ram.find(step)
+        while at >= 0:
+            if at >= 8 and at % 4 == 0:
+                self.poke(0x02000000 + at - 8, random.Random(seed * 100 + found).randbytes(8))
+                found += 1
+            at = ram.find(step, at + 1)
+        return found
 
     def score(self) -> tuple[int, int]:
         return tuple(self.g.read(self.goals, 2))
@@ -97,7 +123,6 @@ def play(exe: str, saves: Path, work: Path, chapter: str, rivals: str, ours: str
         for line in [chapters.BOOT, *entry["match"]]:
             for c in line.split(";"):
                 g.run(c)
-        g.run(f"w {7 * seed}")  # another start, other dice
         turns, half, last, shown = 0, 1, 0, 0
         while not m.playing():
             g.run(f"bot 20 idle{m.bot}" + (" new" if turns == 0 else ""))
@@ -108,6 +133,7 @@ def play(exe: str, saves: Path, work: Path, chapter: str, rivals: str, ours: str
         start = g.frame
         if not own:
             m.even()
+        dice = m.dice(seed)
         score, passes, holder, held, still = (0, 0), [0, 0], -1, [0, 0], b""
         while g.frame - start < LIMIT:
             m.ours_played()
@@ -129,8 +155,11 @@ def play(exe: str, saves: Path, work: Path, chapter: str, rivals: str, ours: str
                 shown = g.frame
             elif half >= 2 and last > 0.97 * HALF and g.frame - shown > 1200:
                 break  # the last whistle
-            elif g.frame - shown > 9000:
+            elif half >= 4 and last > 0.48 * HALF and g.frame - shown > 1200:
+                break  # the end of the extra time
+            elif g.frame - shown > STUCK:
                 g.run("shot stuck")
+                g.run("ss 1")
                 break
         g.run("shot end")
     finally:
@@ -144,7 +173,7 @@ def play(exe: str, saves: Path, work: Path, chapter: str, rivals: str, ours: str
     if not log:
         (work / "log").unlink()
     (work / "inputs.txt").unlink(missing_ok=True)
-    return {"chapter": chapter, "rivals": rivals, "ours": ours, "seed": seed, "own": own, "half": half, "clock": last,
+    return {"chapter": chapter, "rivals": rivals, "ours": ours, "seed": seed, "dice": dice, "own": own, "half": half, "clock": last,
             "goals": score, "shots": shots, "xg": [round(x, 2) for x in chances], "passes": passes, "held": held,
             "frames": g.frame - start}
 
@@ -155,7 +184,8 @@ def table(folders: list[str]) -> None:
     for f in folders:
         for path in Path(f).rglob("result.json"):
             r = json.loads(path.read_text())
-            if r["half"] < 2:
+            # A draw goes on with two halves more (their goals count), then penalties (they do not).
+            if r["half"] < 2 or r["half"] == 2 and r["clock"] < 0.97 * HALF:
                 print("not whole:", path)
                 continue
             order = ["legend", "expert", "hard", "normal"]

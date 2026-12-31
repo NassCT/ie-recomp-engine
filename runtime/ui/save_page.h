@@ -39,7 +39,10 @@ void save_card(ImDrawList* dl, SDL_Renderer* renderer, const SaveCard& c, const 
 
 }  // namespace
 
+int themed_save_page(Config& config, SDL_Renderer* renderer, const SaveView& v, const PageMouse& mouse);  // themed_save.h
+
 int save_page(Config& config, SDL_Renderer* renderer, const SaveView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_save_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, top = 92 * fit, bottom = 492 * fit;

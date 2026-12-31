@@ -79,6 +79,7 @@ int main() {
         click(p, f, kShopPick + 1);
         CHECK(mode_of(p) == ShopMode::Sure);
         CHECK(!click(p, f, kShopPick).sound && !click(p, f, kShopMore).sound && !click(p, f, kShopOk).deal && !click(p, f, kShopNext).sound);
+        p.quiet = 0;  // the question has been there for a while
         CHECK(click(p, f, kShopYes).deal == 1);
         CHECK(!click(p, f, kShopPick).sound);  // a hurried hand
         p.quiet = 0;
@@ -99,13 +100,27 @@ int main() {
         CHECK(r.wear == 12 && r.sound == kSoundWear && mode_of(p) == ShopMode::List);
         CHECK(!click(p, g, kShopPlayer + 1).wear);  // a double click on one
         p.quiet = 0;
-        press(p, g, kA, 0), click(p, g, kShopNo);
+        press(p, g, kA, 0), p.quiet = 0, click(p, g, kShopNo);
         CHECK(!click(p, g, kShopPlayer + 1).wear);  // or on "No", which is over them
         p.quiet = 0;
         CHECK(click(p, g, kShopPlayer + 1).wear == 11 && !click(p, g, kShopPlayer).wear);
         press(p, g, kY, 0);
         keep_in_range(p, f);  // the last one is on somebody
         CHECK(mode_of(p) == ShopMode::List);
+    }
+    {  // a double click on a line, then one on "Back": neither buys nor leaves
+        Page p = open(f);
+        CHECK(click(p, f, kShopPick).sound == kSoundOk && mode_of(p) == ShopMode::Sure);
+        CHECK(!click(p, f, kShopYes).deal && !click(p, f, kShopNo).sound && mode_of(p) == ShopMode::Sure);
+        p.quiet = 0;
+        CHECK(click(p, f, kShopYes).deal == 1);
+        p.quiet = 0;
+        click(p, f, kShopPick);
+        CHECK(!click(p, f, kShopBack).sound && mode_of(p) == ShopMode::Sure);  // a click elsewhere: the second one on the line
+        p.quiet = 0;
+        CHECK(!click(p, f, kShopBack).leave && !click(p, f, kShopBack).leave && mode_of(p) == ShopMode::List);
+        p.quiet = 0;
+        CHECK(click(p, f, kShopBack).leave);
     }
     {  // what the page kept against another state of the game
         Page p = open(f);

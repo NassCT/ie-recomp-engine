@@ -26,6 +26,7 @@ struct BlogLine {
 struct BlogView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     int count = 0, fresh = 0, line = 0, scroll = 0;
     BlogLine shown[kBlogLines];
     std::string title, text, comment;  // of the post under the cursor; no comment: empty

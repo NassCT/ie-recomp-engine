@@ -1297,8 +1297,10 @@ WordPicture text_word_picture(const std::u32string& word, bool bold, float cap, 
         if (i + 1 < word.size()) pen += float(stbtt_GetCodepointKernAdvance(font, int(word[i]), int(word[i + 1])));
     }
     if (high <= low) return out;
-    const float fit = std::clamp(width / ((high - low) * scale), 0.76f, 1.2f), across = scale * fit;
-    const float ink = (high - low) * across;
+    // A word narrower than the game's has its letters set apart, not drawn wider: they would look bolder than the others.
+    const float fit = std::clamp(width / ((high - low) * scale), 0.76f, 1.2f), across = scale * std::min(fit, 1.0f);
+    const float apart = fit > 1 && word.size() > 1 ? (fit - 1) * (high - low) * scale / float(word.size() - 1) : 0;
+    const float ink = (high - low) * across + apart * float(word.size() - 1);
     const int room = int(std::ceil(reach)) + 1;
     out.w = int(std::ceil(ink)) + 2 * room + 1;
     out.h = int(std::ceil(float(top - bottom) * scale)) + 2 * room + 2;
@@ -1309,7 +1311,7 @@ WordPicture text_word_picture(const std::u32string& word, bool bold, float cap, 
     out.fill.assign(size_t(out.w) * size_t(out.h), 0);
     std::vector<uint8_t> letter;
     for (size_t i = 0; i < word.size(); ++i) {
-        const float x = float(room) + (at[i] - low) * across, part = x - std::floor(x);
+        const float x = float(room) + (at[i] - low) * across + apart * float(i), part = x - std::floor(x);
         int x0, y0, x1, y1;
         stbtt_GetCodepointBitmapBoxSubpixel(font, int(word[i]), across, scale, part, 0, &x0, &y0, &x1, &y1);
         const int w = x1 - x0, h = y1 - y0;

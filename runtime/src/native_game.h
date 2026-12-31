@@ -38,6 +38,7 @@ namespace code {
 constexpr uint32_t kEntryByUid = per_game(0x02131074u, 0x02131E74u);
 constexpr uint32_t kPlaySound = per_game(0x0203B33Cu, 0x0203B560u);
 constexpr uint32_t kFadeOut = per_game(0x02132B88u, 0x02133A24u);
+constexpr uint32_t kFadeOutOne = per_game(0x02132BACu, 0x02133A48u);  // (screen, frames): the first routine calls it for each
 constexpr uint32_t kRefreshTeam = per_game(0x0207C6B4u, 0x0207DD4Cu);
 constexpr uint32_t kStat = per_game(0x0207F7CCu, 0x020810A0u);
 constexpr uint32_t kTechniqueLevel = per_game(0x01FFF00Cu, 0x01FFEC40u);
@@ -332,6 +333,7 @@ void take_settings(const Game& game, int area);
 uint32_t scene_object_of(uint32_t screen);  // 0: none, or it is another page's
 
 uint32_t scene_now();             // the first screen's, 0: none
+uint32_t second_scene_now();  // the same for the second screen, the top one on the field
 uint32_t scene_base();            // the mode's own, below the screens that it opened: the field, the multiplayer menus...
 bool page_open(uint32_t scene);   // the page that replaces `scene` has the two screens, and nothing else is asked for
 bool page_shown(uint32_t scene);  // the same, while the pages are asked for: what the window draws

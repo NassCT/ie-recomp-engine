@@ -44,6 +44,7 @@ struct EquipItem {
 struct EquipView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     EquipMode mode = EquipMode::Slots;
     TeamPlayer players[kEquipPlayers];
     int count = 0, player = 0;

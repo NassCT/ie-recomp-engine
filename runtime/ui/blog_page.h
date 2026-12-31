@@ -1,7 +1,10 @@
 // The club's blog as one page (native_blog.h), in the look of theme.h: the posts on the left, the one under the cursor on
 // the right with its comment. Included by ui.cpp only, after page_parts.h.
 
+int themed_blog_page(Config& config, SDL_Renderer* renderer, const BlogView& v, const PageMouse& mouse);  // themed_infos.h
+
 int blog_page(Config& config, SDL_Renderer* renderer, const BlogView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_blog_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1;

@@ -116,6 +116,7 @@ void frame(const Game& game, const PageInput& in) {
     items::keep_in_range(p, f);
     p.frames = int16_t(std::clamp(p.frames + 1, 0, 100));
     if (p.fresh) --p.fresh;
+    if (p.quiet) --p.quiet;
     if (p.leaving) {
         if (p.leaving < 0 || p.leaving > kFadeFrames) p.leaving = kFadeFrames;
         if (--p.leaving == 0) {

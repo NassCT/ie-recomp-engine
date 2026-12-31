@@ -38,7 +38,6 @@ float big_list(const Big& b, const std::vector<FieldMenuLine>& all, std::vector<
 int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& v, const PageMouse& mouse) {
     Big b(config, mouse, v.theme);
     const bool orange = b.orange;
-    const int from = b.dl->VtxBuffer.Size;
     kit_zone(ImVec2(0, 0), b.size, field_menu_area({}));  // a click beside the lines goes back
     b.ground(L("Menu"), "player");
 
@@ -152,6 +151,5 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
     }
     b.action("b", L("Back"), field_menu_area({}));
     if (last && last->available && (!v.team.shown || v.team.opens)) b.action("a", L("Open"), v.cursor.empty() ? -1 : field_menu_area(v.cursor));
-    kit_fade(b.dl, from, v.light);
-    return b.end(0);
+    return b.end(1 - v.light);  // to black with the game, which never shows through: its own menu is under this one
 }

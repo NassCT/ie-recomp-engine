@@ -66,11 +66,13 @@ struct Big {
         if (g_kit.pictures.size() > 160) native_kit_forget();  // before drawing, never between that and the frame
         g_u = s;
         g_key_theme = theme;
+        g_sheet = true;
     }
     int end(float dark) const {  // the area clicked
         if (dark > 0) dl->AddRectFilled(ImVec2(0, 0), size, rgba(0, 0, 0, dark));
         g_u = saved_u;
         g_key_theme = PageTheme::None;
+        g_sheet = false;
         return g_kit.clicked;
     }
 
@@ -143,6 +145,10 @@ struct Big {
         w = std::max(0.0f, w - 1);
         int dot = dot_of(css, face);
         while (dot > 1 && w * float(dot) > room * s + 1) dot--;
+        if (face != Say::Small && dot < dot_of(css, face)) {  // the game's small letters rather than tiny ones
+            const float less = css * 2 / 3;
+            if (dot_of(less, Say::Small) * 8 > dot * 12 && wide(less, text, Say::Small) <= room) return say(x, cy, less, col, text, room, align, Say::Small);
+        }
         const float d = float(dot), left = ox + x * s + (room * s - w * d) * align;
         const float py = std::floor(oy + cy * s - float(font->top + font->bottom) * d / 2);
         draw_letters(dl, *font, std::floor(left), py, d, col, text, nullptr, ox + (x + room) * s + d);  // what still has no room is cut
@@ -155,7 +161,8 @@ struct Big {
     int lines(float x, float y, float css, float step, ImU32 col, const std::string& text, float room, int most, float align = 0, Say face = Say::Plain) const {
         std::vector<std::string> out(1);
         for (size_t i = 0; i < text.size();) {
-            const size_t next = std::min(text.find_first_of(" \n", i), text.size());
+            size_t next = std::min(text.find_first_of(" \n", i), text.size());
+            while (next + 1 < text.size() && text[next] == ' ' && std::strchr("!?:;", text[next + 1])) next = std::min(text.find_first_of(" \n", next + 1), text.size());  // a French sign stays with its word
             const std::string word = text.substr(i, next - i), longer = out.back().empty() ? word : out.back() + " " + word;
             if (!out.back().empty() && int(out.size()) < most && wide(css, longer.c_str(), face) > room) out.push_back(word);
             else out.back() = longer;
@@ -240,7 +247,7 @@ struct Big {
             leaning(x, y, w, h, 9, on ? look.border : look.tile, on ? to : look.tile);
         }
     }
-    ImU32 row_ink(bool chosen, bool on) const { return !on ? look.off : chosen ? look.on_ink : look.ink; }
+    ImU32 row_ink(bool chosen, bool on) const { return !on ? chosen ? faded(look.on_ink, 0.6f) : look.off : chosen ? look.on_ink : look.ink; }
 
     // A small menu and a question, as kit_menu and kit_question.
     void menu(const char* title, const char* const* items, int n, int chosen, int first_area, const bool* can, float cx, float cy) const {
@@ -254,8 +261,8 @@ struct Big {
             say(x + 34, ry + 23, orange ? 36 : 26, row_ink(i == chosen, on), items[i], w - 60, 0, glass ? Say::Bold : Say::Plain);
         }
     }
-    void question(const std::string& text, bool yes, KitAnswers areas) const {
-        const float w = 620, h = 200, x = 330, y = 250;
+    void question(const std::string& text, bool yes, KitAnswers areas, float cx = 640) const {
+        const float w = 620, h = 200, x = cx - w / 2, y = 250;
         panel(x, y, w, h);
         lines(x + 30, y + 44, 24, 34, look.ink, text, w - 60, 3, 0.5f);
         const auto button = [&](float bx, const char* label, bool on, int area) {

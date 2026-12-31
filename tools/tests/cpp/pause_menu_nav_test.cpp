@@ -16,7 +16,8 @@
 // The dialogues' letters are read from the running game (runtime/src/text_hd.cpp): none here.
 namespace ntr {
 struct TracedLetter;
-const TracedLetter* text_game_letter(char32_t) { return nullptr; }
+const TracedLetter* text_game_letter(char32_t, bool) { return nullptr; }
+const TracedLetter* text_mod_letter(char32_t) { return nullptr; }
 namespace window_text {
 struct Letter {
     SDL_Texture* picture = nullptr;

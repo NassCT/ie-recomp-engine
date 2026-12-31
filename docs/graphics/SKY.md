@@ -94,7 +94,7 @@ Footprints are a grid of 1024 x 1024 squares that starts over (`Tracks`). A char
 - A savestate also keeps the enlarged picture of its moment, effect included: loaded with the effect off, it can be seen for a frame.
 - The Japanese IE1 has it in the matches only: where it keeps the name of the place (`NTR_PLACE_MAP`) is not known.
 - The preview of the Display page does not show it.
-- The windows that light up are a list of the games' own pictures, chosen by eye (`runtime/src/sky_windows.h`): a picture changed by a mod or a texture pack, or one the list does not have, stays dark. The street lamps do not light up.
+- The windows that light up are a list of the games' own pictures, chosen by eye (`runtime/src/sky_windows.h`): a picture whose game data a mod changes, or one the list does not have, stays dark; one that a texture pack only replaces on screen still lights up where it is blue. The street lamps do not light up.
 - The effects are drawn on the scene only. In a 2D screen of the game, there are none.
 - At ×10 in a very wide window (only through the file), the graphics card has no room for it: no effect.
 

@@ -49,6 +49,27 @@ void unread_ones() {
     CHECK(press(p, fresh, kA, 0).sound == list::kSoundNo && p.at.line == 1);
 }
 
+void read_ones() {
+    std::vector<uint8_t> fresh(20, 1);
+    Page p;
+    for (int i = 0; i < kReadFrames - 1; i++) stay(p);
+    CHECK(!is_read(p));
+    stay(p);
+    CHECK(is_read(p));  // stopped at
+    for (int i = 0; i < 60; i++) {  // the bar pulled down: nothing it goes past is read
+        if (i % 4 == 0) click(p, fresh, kPageNext), keep_in_range(p, 20);
+        else stay(p);
+        CHECK(p.at.line == 19 || !is_read(p));
+    }
+    p = {};
+    press(p, fresh, 0, kDown);
+    CHECK(p.at.line == 1 && !is_read(p));
+    click(p, fresh, kBlogLine + 3);
+    CHECK(p.at.line == 3 && is_read(p));  // a line clicked is
+    press(p, fresh, kA, 0);
+    CHECK(p.at.line == 4 && is_read(p));
+}
+
 void none() {
     Page p;
     keep_in_range(p, 0);
@@ -61,6 +82,7 @@ void none() {
 int main() {
     cursor();
     unread_ones();
+    read_ones();
     none();
     if (!g_failed) std::printf("ok\n");
     return g_failed != 0;

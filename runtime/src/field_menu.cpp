@@ -377,6 +377,14 @@ std::string multiplayer_word(int which) { return word(kFormation[std::clamp(whic
 
 bool field_menu_open() { return known(); }
 
+// The menu's screen on the top of a DS, the four players and the club: a scene of its own, there before the menu is back
+// from a page and after it has closed. A DS screen that keeps it above its own (IE1's tournament) keeps it here too.
+bool field_menu_hides_top() {
+    if (!g_on || g_our_bag || native::second_scene_now() != 0x8D) return false;
+    const uint32_t scene = native::scene_now();
+    return scene == 0x83 || native::scene_on(scene);
+}
+
 bool field_menu_view(FieldMenuView& out) {
     out = {};
     if (!g_on) return false;
@@ -427,6 +435,7 @@ void field_menu_install_hooks() {}
 void field_menu_walkers(FieldMenuView&) {}
 void field_menu_frame(bool, bool, bool, bool) {}
 bool field_menu_open() { return false; }
+bool field_menu_hides_top() { return false; }
 bool field_menu_settings_asked() { return false; }
 bool field_menu_view(FieldMenuView&) { return false; }
 std::string points_word(int) { return {}; }

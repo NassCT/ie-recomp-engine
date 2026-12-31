@@ -9,6 +9,24 @@ behind the scenery, in the dark, under the menu, after a savestate, during a rew
 between and in photo mode. **Not seen yet:** Blizzard, the
 other languages, Windows, Android, a graphics card (the software renderer only), goal replays, story scenes.
 
+## A second look, `NTR_FIGURES=2`
+
+Nearer to Inazuma Eleven GO. On its maps GO draws 2D sprites too, as these games do: its 3D models are for the matches
+and the films. What its sprites have, and the models of the matches had not on a map:
+
+| | `=1`, the model as it is | `=2` |
+|---|---|---|
+| Head | as in a match | half larger, and raised towards the camera when the character faces it: about three heads tall |
+| Line | none | thin and dark, around the character only |
+| Light | by the direction of each face | soft, in two tones, from the upper left |
+| Shadow | the sprite's own | round and soft, at the feet |
+| Pictures | the cartridge's | four times finer and a little lighter |
+
+The movements are the same in both: those of the matches. The values are at the top of `field_figures.cpp`.
+Seen in the French Firestorm on Linux only: Mark, standing and running, and in one picture of the photo mode. IE1, the
+followers and a graphics card: not seen with it. The line leaves a few dark dots under an arm, and its place is made for
+the game's camera: seen from another side in photo mode it is a little thicker on one side.
+
 ## Who has one
 
 `data_iz/model/char` has the head, the face and the clothes of 1729 of the 2064 characters of IE2: those who can play.
@@ -31,8 +49,8 @@ The skin is eight colours of `logic/palskin3d.dat` (`unitbase.dat` +0x47), in th
   half way from the wait to the run.
 - `runtime/src/field_figures.cpp` runs at each SWAP_BUFFERS. For each of the 24 places of CharacterManager
   ([`IE2-HOOKS.md`](../online/IE2-HOOKS.md)), it finds the sprite in the frame's list as the online players do, gives it a
-  clear picture, and adds the model's triangles there, turned as the character is, with the sprite's tint. The run's
-  beat comes from how far the character went. The sprite's shadow stays.
+  clear picture, and adds the model's triangles there, turned as the character is (its left hand at +x), with the sprite's tint. The run's
+  beat comes from how far the character went. The sprite's shadow stays (`=1`).
 - `gpu3d_add_host_triangle` puts them in the frame over the game's 2048 polygons: about 450 a character.
 
 ## What is missing to make it a feature

@@ -88,6 +88,13 @@ struct Gpu3dLayers {
     // The outlines drawn again (gpu2d.cpp, pack_cut_pixels): a pixel with kCutPixel has its place there in bits 12-30.
     static constexpr uint32_t kCutPixel = 0x80000000u, kMaxCutWords = 1u << 19;
     uint32_t cuts_at = 0, covers_at = 0;
+    // What of `words` is new since the backend last sent them, for the layers changed where they are (layers_there):
+    // else all of it.
+    struct Range {
+        uint32_t at, count;
+    };
+    bool whole = true;
+    std::vector<Range> changed;
 };
 
 class Gpu3dBackend {
@@ -98,6 +105,10 @@ public:
     virtual bool scene(int slot, Gpu3dScene&& s) = 0;
     // The 2D layers of screen `engine` (0: A, 1: B) over the 3D frame of `slot`, for this frame.
     virtual bool layers(int engine, int slot, Gpu3dLayers&& l) = 0;
+    // The layers it was given last for that screen, to be changed there instead of made again (NTR_NATIVE_2D), then
+    // shown by layers_again. Null: give them all.
+    virtual Gpu3dLayers* layers_there(int) { return nullptr; }
+    virtual bool layers_again(int, int) { return false; }
     // What host_present gets instead of pixels for that screen; host.cpp asks for the picture.
     virtual const uint32_t* token(int engine) const = 0;
     // Draws a frame at once and brings its pixels back (photo mode, checks): width * height words

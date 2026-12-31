@@ -59,6 +59,7 @@ struct Page {
     uint8_t mode = 0, place = 0, carried = 0, dragged = 0;
     uint8_t option = 0, leave = 0, refused = 0, moved = 0;
     uint8_t swapped[2] = {};
+    uint8_t quiet = 0, unused[3] = {};     // team::kHurried
     int16_t line = 0, scroll = 0;
     int16_t frames = 0, leaving = 0;
     uint16_t captain = 0;                  // of the wireless team as the page opened
@@ -282,8 +283,9 @@ inline Result confirm(Page& p, const Facts& f) {
 }
 
 inline Result back(Page& p) {
+    if (mode_of(p) == FormMode::Team) return {kSoundBack, Leave::Back};
+    p.quiet = team::kHurried;
     switch (mode_of(p)) {
-        case FormMode::Team: return {kSoundBack, Leave::Back};
         case FormMode::Carry: p.place = p.carried; return let_go(p);
         default: set(p, FormMode::Team); return {kSoundBack};
     }
@@ -384,7 +386,7 @@ inline Result click(Page& p, const Facts& f, int area) {
             return {kSoundMove};
         }
         case kFormOk: return mode != FormMode::Options ? confirm(p, f) : Result{};
-        case kFormBack: return back(p);
+        case kFormBack: return mode == FormMode::Team && p.quiet ? Result{} : back(p);
         case kFormLetGo: return mode == FormMode::Carry ? back(p) : Result{};
         case kFormOptionsOpen: return options(p);
         case kFormChange: return change_form(p, f);

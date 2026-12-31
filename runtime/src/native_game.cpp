@@ -316,7 +316,8 @@ bool pages_on() { return g_on && hooked(); }
 PageTheme theme_on() { return !g_on && g_theme != PageTheme::None && hooked() ? g_theme : PageTheme::None; }
 bool scene_on(uint32_t scene) {
     if (pages_on()) return true;
-    return theme_on() != PageTheme::None && (scene == kTeamPage.scene || scene == kSoloTeamPage.scene || scene == kMultiTeamPage.scene || scene == kItemsPage.scene);
+    constexpr const Page* kThemed[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kTechniquesPage, &kFormationPage, &kSavePage, &kBlogPage, &kRecordsPage, &kHelpPage, &kShopPage};
+    return theme_on() != PageTheme::None && std::any_of(std::begin(kThemed), std::end(kThemed), [&](const Page* page) { return page->scene == scene; });
 }
 int take_page_area() { return std::exchange(g_area, -1); }
 void drop_page_areas() {
@@ -334,6 +335,10 @@ uint32_t scene_object_of(uint32_t screen) {
     return manager ? rd32(manager + 0x80u + 4 * screen) : 0;
 }
 
+uint32_t second_scene_now() {
+    const uint32_t entry = scene_entry(1);
+    return entry ? rd32(entry + 4) : 0;
+}
 uint32_t scene_now() {
     const uint32_t entry = scene_entry(0);
     return entry ? rd32(entry + 4) & ~kOurs : 0;

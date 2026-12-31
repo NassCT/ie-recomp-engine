@@ -195,6 +195,7 @@ struct Pass {
     float margin = 0;      // frames: how late the nearest opponent is on its path
     float time = 0;        // the frames the receiver has before a duel
     float value = -1e9f;
+    bool playable() const { return value > -1e8f; }
 };
 
 Pass weigh_pass(const Field& f, const Man& from, const Man& to) {
@@ -220,6 +221,29 @@ Pass weigh_pass(const Field& f, const Man& from, const Man& to) {
               KNOB(keeper, 0.05f) * better(f, to, keep_ball) +
               0.05f * std::min(1.0f, p.margin / 25.0f);
     return p;
+}
+
+// The chance of a goal if the receiver shoots where he gets it (0: out of his range, or tackled before).
+float finish(const Field& f, const Pass& p, const BrainShot* shots) {
+    const BrainShot& s = shots[p.to->slot];
+    if (dist(p.x, p.y, f.pitch.goal_x, f.his_goal) > s.range || p.time < KNOB(ready, 6)) return 0;
+    return s.chance;
+}
+
+// What the best pass after this one adds to it, the others where they are now.
+float next_pass(const Field& f, const Man& from, const Pass& p, const BrainShot* shots) {
+    Man there = *p.to;
+    there.x = p.x;
+    there.y = p.y;
+    float best = 0;
+    if (p.time < 0) return 0;
+    for (int i = 0; i < f.n; i++) {
+        const Man& m = f.men[i];
+        if (!m.mine || m.keeper || &m == p.to || &m == &from) continue;
+        const Pass then = weigh_pass(f, there, m);
+        if (then.playable()) best = std::max(best, then.value + KNOB(finish, 0.0f) * finish(f, then, shots) - p.value);
+    }
+    return best;
 }
 
 void send(const Man& m, const Field& f, float x, float y) {
@@ -534,7 +558,7 @@ void match_brain_shot(int slot) {
 
 void match_brain_state(StateIo& io) { io.value(g_learned); }
 
-BrainMove match_brain_decide(uint32_t entry, float goal_chance) {
+BrainMove match_brain_decide(uint32_t entry, float goal_chance, const BrainShot* shots) {
     BrainMove move;
     Field f;
     if (!read_field(rival(entry), f)) return move;
@@ -552,7 +576,10 @@ BrainMove match_brain_decide(uint32_t entry, float goal_chance) {
     for (int i = 0; i < f.n; i++) {
         const Man& m = f.men[i];
         if (!m.mine || m.keeper || &m == h) continue;
-        const Pass p = weigh_pass(f, *h, m);
+        Pass p = weigh_pass(f, *h, m);
+        if (!p.playable()) continue;
+        // What he can do with it: shoot from there if he has the time, or give it on.
+        p.value += KNOB(finish, 0.0f) * finish(f, p, shots) + KNOB(next, 0.0f) * next_pass(f, *h, p, shots);
         if (p.value > best.value) best = p;
     }
     const float stay = here + ease(press);
@@ -577,7 +604,7 @@ void match_brain_answers(bool, int, float[3]) {}
 float match_brain_price(uint32_t, float, bool) { return 1; }
 void match_brain_shot(int) {}
 void match_brain_state(StateIo&) {}
-BrainMove match_brain_decide(uint32_t, float) { return {}; }
+BrainMove match_brain_decide(uint32_t, float, const BrainShot*) { return {}; }
 bool match_brain_dribble(uint32_t, float&, float&) { return false; }
 bool match_brain_in_range(uint32_t, float) { return false; }
 float match_brain_distance(uint32_t) { return 0; }

@@ -2,3 +2,5 @@ newmtl paving
 map_Kd paving.png
 newmtl stone
 map_Kd stone.png
+newmtl shade
+map_Kd shade.png

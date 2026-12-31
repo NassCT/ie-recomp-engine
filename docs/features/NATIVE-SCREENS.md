@@ -17,15 +17,17 @@ screens are put aside, not removed: `NTR_INTERFACE=native` shows them.
 
 - **Theme**, `[video] theme`: the look of the pause menu and of our menus. The launcher writes its own choice there before it starts
   the game and reads it back afterwards, so that there is only one.
-- **Game menus**, `[video] game_menus`: `original` (the start: the DS's own screens) or `modern`: the game's menu, the **Players** and
-  **Items** pages in the theme, over the DS's other screens. The pause menu has the theme either way.
+- **Game menus**, `[video] game_menus`: `original` (the start: the DS's own screens) or `modern`: the game's menu and the **Players**,
+  **Items**, **Equipment**, **Techniques**, **Formation**, **Shop**, **Save**, **Blog**, **Records** (IE2) and **Help** pages in the
+  theme (`kThemed` in `scene_on`, `runtime/src/native_game.cpp`), over the DS's other screens. The pause menu has the theme either way.
 
 A file from before, with `original`, `orange` or `white`, is read as `inazuma`, `arcade` or `victory_light`, with modern menus
 for the last two; `night`, `flame` and `snow`, their names for one evening, too.
 To hide both settings, set `kThemesOffered` in `runtime/src/host.cpp` to `false`: every player then has the DS's menus and the base
 pause menu, and the settings file keeps what was chosen. The launcher has the same switch, `themesOffered`.
 
-In a test, `NTR_THEME` replaces both: `original`, or a theme with the modern menus.
+In a test, `NTR_THEME` replaces both: `original`, or a theme with the modern menus. With a second window (`second_window`), the game
+keeps the DS's menu and all its screens (`theme_setting`).
 
 | Theme | `theme` | What it shows |
 |---|---|---|
@@ -36,7 +38,15 @@ In a test, `NTR_THEME` replaces both: `original`, or a theme with the modern men
 
 They share the rules of the pages below (`team_rules.h`; only `TeamLayout`, the shape of the lists the arrows walk through,
 differs) and are drawn on a sheet of 1280 × 720 put to the window's size (`runtime/ui/themes.h`, `themed_team.h`,
-`themed_menu.h`, `themed_items.h`). The pause menu keeps its pages and its rules: `runtime/ui/look.h` has the colours and the shapes its
+`themed_menu.h`, `themed_items.h`, `themed_equipment.h`, `themed_techniques.h`, `themed_formation.h`, `themed_shop.h`,
+`themed_save.h`, `themed_infos.h` for the blog and the records, `themed_help.h`; what they share is in `themed_parts.h`). Each is called at the top
+of the page it stands for (`if (v.theme != PageTheme::None)`), takes the same view and gives the same areas, so that the keys, the mouse
+and the bots know one page. They offer what the DS's screen offers and nothing more: no « Best equipment », and « Put on » in the shops of IE2
+only, whose screen asks it after a purchase.
+The DS's menu never shows between two of them: the menu goes to black with the game instead of letting it through, and the top screen is black
+while it has the scene of the DS's menu (0x8D, `field_menu_hides_top`), but under a DS screen that keeps it (IE1's tournament).
+A click does not count twice: for 12 of the menu's frames (0.4 s) after "Back", "Leave" takes none, nor do the answers of a question just asked (`team::kHurried`),
+which is drawn away from the line that asks it. `tools/tests/test_themed_pages.py` draws them all offscreen and clicks on every place. The pause menu keeps its pages and its rules: `runtime/ui/look.h` has the colours and the shapes its
 widgets take while it draws itself (`g_look`, set by `Dressed`); the high-contrast look, the online rooms and the phone's layout keep theirs. The page notes its theme each frame, so a quick save made in one opens in another.
 
 The text of the DS's screens has its own setting beside it, **Game font** (`text_font`): `ds` (« Original »),
@@ -521,7 +531,9 @@ Y goes to the next post not read, and the page opens on the first of them, else 
 
 Four bytes a post at the end of the save's profile: its number, what is known of it (bit 0 not read yet, bit 1 its
 comment is shown), whom it is about. The texts are `blogpost.dat` and `blogres.dat`. IE1 skips the numbers its French
-version left as drafts. A post is read as soon as the page shows it: the DS screen waits for a line to be chosen.
+version left as drafts. A post is read once the page has stopped on it for a third of a
+second, or at once when its line is clicked or the next one not read is asked for: those the arrows or the bar go past stay new. The DS
+screen waits for a line to be chosen.
 
 Its parts: `blog_rules.h`, `native_blog.cpp`, `native_blog.h` and `blog_page.h`.
 

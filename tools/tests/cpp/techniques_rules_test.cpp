@@ -176,6 +176,17 @@ int main() {
         p.fresh = 3;
         CHECK(click(p, f, kTechLearn + 8).sound == 0 && p.line == 7);  // a second click on what moved up
     }
+    {  // a second click of a hurried hand: neither "Yes" nor "Leave"
+        const Facts f = made_up();
+        Page p = ready(f);
+        set(p, TechMode::Forget);
+        click(p, f, kTechSlot + kTechOwn);
+        CHECK(mode_of(p) == TechMode::Sure && !click(p, f, kTechYes).learn && mode_of(p) == TechMode::Sure);
+        p.quiet = 0;
+        CHECK(click(p, f, kTechYes).learn && mode_of(p) == TechMode::Slots && click(p, f, kTechBack).leave == Leave::No);
+        p.quiet = 0;
+        CHECK(click(p, f, kTechBack).leave == Leave::Back);
+    }
     std::printf(g_failed ? "%d failed\n" : "ok\n", g_failed);
     return g_failed != 0;
 }

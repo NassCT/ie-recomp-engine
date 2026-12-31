@@ -24,6 +24,7 @@
 namespace ntr::team {
 
 constexpr int kPlaces = kTeamPlaces, kTeamSize = kTeamPlayers, kReserve = kPlaces - kTeamSize;
+constexpr int kHurried = 12;       // of the menu's frames, 30 a second, after "Back": a second click there is not for "Leave", which took its place
 constexpr int kElevenAndSubs = 12;  // under 12 players, one of the match's team cannot leave the club
 
 // What a player's own flags forbid (the roster's, as the game keeps them).

@@ -60,7 +60,8 @@ struct Page {
     uint8_t fits[kTechSlots][kTechMates] = {};
     uint8_t can_mate[kTechPlayers + 1] = {};      // for the place being chosen
     uint8_t mates_asked = 0;                      // the same of `fits` and `can_mate`
-    uint8_t unused[2] = {};
+    uint8_t quiet = 0;                            // team::kHurried, after "Back" and around a question
+    uint8_t unused = 0;
     uint8_t can[kTechManuals] = {};               // TechCan, by line
 };
 static_assert(std::has_unique_object_representations_v<Page>);
@@ -151,6 +152,7 @@ inline Result learn(Page& p, const Facts& f) {
     for (int i = kTechOwn; i < kTechSlots; i++) {
         if (f.known[i].id) continue;
         p.slot = uint8_t(i), p.yes = 1;
+        p.quiet = team::kHurried;
         set(p, TechMode::Sure);
         return {kSoundOk};
     }
@@ -161,11 +163,13 @@ inline Result learn(Page& p, const Facts& f) {
 
 inline Result ask_sure(Page& p) {  // one is lost for good: the answer is not ready made
     p.yes = 0;
+    p.quiet = team::kHurried;
     set(p, TechMode::Sure);
     return {kSoundOk};
 }
 
 inline Result answer(Page& p) {
+    p.quiet = team::kHurried;
     if (!p.yes) {
         set(p, TechMode::Manuals);
         return {kSoundBack};
@@ -246,6 +250,7 @@ inline Result back(Page& p, const Facts& f) {
         case TechMode::Places: p.asked = 0; [[fallthrough]];
         default: set(p, TechMode::Slots);
     }
+    p.quiet = team::kHurried;
     return {kSoundBack};
 }
 
@@ -310,11 +315,11 @@ inline bool only_over(int area) { return area >= kTechOver && area < kTechOver +
 inline Result click(Page& p, const Facts& f, int area) {
     const TechMode mode = mode_of(p);
     if (area == kTechYes || area == kTechNo) {
-        if (mode != TechMode::Sure) return {};
+        if (mode != TechMode::Sure || p.quiet) return {};
         p.yes = area == kTechYes;
         return answer(p);
     }
-    if (area == kTechBack) return back(p, f);
+    if (area == kTechBack) return mode == TechMode::Slots && p.quiet ? Result{} : back(p, f);
     if (mode == TechMode::Sure) return {};
     if (area >= kTechOption && area < kTechOption + kTechOptions) {
         if (mode != TechMode::Options) return {};
@@ -333,7 +338,7 @@ inline Result click(Page& p, const Facts& f, int area) {
         const int line = area - (over ? kTechOver : kTechLearn);
         if (choosing_mates(p) || line >= f.lines_count) return {};
         if (over && mode != TechMode::Manuals) return {};  // on its way to a button
-        if (!over && p.fresh) return {};  // the list has just changed: a second click is not for what took the line
+        if (!over && (p.fresh || p.quiet)) return {};  // the list has just changed: a second click is not for what took the line
         p.line = int16_t(line);
         set(p, TechMode::Manuals);
         return over ? Result{} : learn(p, f);
@@ -346,6 +351,7 @@ inline Result click(Page& p, const Facts& f, int area) {
     }
     if (area >= kTechPlayer && area < kTechPlayer + kTechPlayers) return to_player(p, f, area - kTechPlayer);
     if (area >= kTechSlot && area < kTechSlot + kTechSlots) {
+        if (p.quiet) return {};
         const int slot = area - kTechSlot;
         const Result r = to_slot(p, slot);
         return can_set(p, f) ? open_mates(p, f) : r;

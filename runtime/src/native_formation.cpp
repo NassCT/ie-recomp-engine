@@ -24,7 +24,7 @@ using namespace native;
 namespace {
 
 constexpr uint32_t kScene = 0x5A;
-constexpr uint32_t kMark = kept_mark(kScene, 3);  // the version goes up when form::Page changes
+constexpr uint32_t kMark = kept_mark(kScene, 4);  // the version goes up when form::Page changes
 constexpr uint32_t kScreenOpen = moved(0x020F9720u) + 0xAADu;  // IE2: set while its screen shows
 constexpr uint32_t kCaptain = 0x2E, kOurTeam = 0x17C;  // our team's captain; our team, from the tables
 
@@ -223,6 +223,7 @@ void frame(const Game& game, const PageInput& in) {
     form::keep_in_range(p, now.f);
     p.frames = int16_t(std::clamp(p.frames + 1, 0, 100));
     if (p.moved) --p.moved;
+    if (p.quiet) --p.quiet;
     if (p.leaving) {
         if (p.leaving < 0 || p.leaving > kFadeFrames) p.leaving = kFadeFrames;
         if (--p.leaving == 0) {
@@ -252,6 +253,8 @@ void off(const Game& game) {
     if (load_kept<form::Page>().mark != kMark) return;
     if (saved_teams()) game(code::kStoreSavedTeam, {tables(), saved_team()});  // the cartridge's screen takes it out again
     game(code::kMembersBySpot, {tables(), side(), challenge()});
+    if (wireless())  // the match's captain again, as when the page closes: the cartridge's screen keeps the one it finds
+        if (const uint32_t e = entry_by_uid(game, load_kept<form::Page>().captain)) game(code::kLeadBack, {tables(), e});
 }
 
 }  // namespace
@@ -262,6 +265,7 @@ bool native_formation_view(FormationView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     form::Page p = load_kept<form::Page>();
     if (p.mark != kMark) return true;
     const Look now = look();

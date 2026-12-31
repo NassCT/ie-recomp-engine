@@ -88,6 +88,14 @@ class WritersTest(unittest.TestCase):
         with self.assertRaises(nitro3d.Nitro3dError):
             nsbmd.write_textures([nsbmd.Picture("odd", 10, 8, [(0, 0, 0, 255)] * 80)])
 
+    def test_partly_seen(self):
+        shade = nsbmd.Picture("shade", 8, 8, [(16, 24, 16, 255 * (i % 8) // 7) for i in range(64)])
+        btx = nsbmd.write_textures([shade, nsbmd.Picture("full", 8, 8, [(248, 0, 0, 255)] * 64)])
+        found = {t.name: t for t in nitro3d.textures(btx)}
+        self.assertEqual([found["shade"].format, found["full"].format], [1, 3])
+        self.assertEqual(nitro3d.texture_pixels(btx, found["shade"])[1:8], [(*(v | v >> 5 for v in (16, 24, 16)), 255 * i // 7) for i in range(1, 8)])
+        self.assertEqual(nitro3d.texture_pixels(btx, found["full"])[0][1:], (0, 0, 255))
+
     def test_model(self):
         corner = lambda at: (at, (at[0] / 4, 20 + at[2] / 4), (255, 128, 0))  # noqa: E731
         part = nsbmd.Part("few", [tuple(corner(at) for at in t) for t in SQUARE])

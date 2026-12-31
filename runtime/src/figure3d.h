@@ -31,6 +31,9 @@ struct Mesh {
     std::vector<std::pair<uint16_t, Corner>> corners;  // three a triangle, each with the joint that carries it
 };
 
+// The same picture four times as large, its edges kept sharp and its colours a little clearer: seen from close, on a map.
+Picture finer(const Picture& from);
+
 // The movements of a skeleton: where each node stands from the one above it, at a frame.
 class Moves {
 public:
@@ -89,7 +92,8 @@ public:
 
     // The triangles, feet at the origin, looking along +z, `height` tall. `run`: 0 to 1 around the run, `wait`
     // around the wait; `effort`: 0 stands, 1 runs, between the two walks. The corners follow each mesh's, in its order.
-    bool pose(float run, float wait, float effort, std::vector<std::vector<Corner>>& out) const;
+    // `head`: how much larger than the matches' its head is; `up`: how far it looks up, in radians.
+    bool pose(float run, float wait, float effort, std::vector<std::vector<Corner>>& out, float head = 1, float up = 0) const;
     const std::vector<const Mesh*>& meshes() const { return meshes_; }
     float height() const { return height_; }  // in its own units, standing
 

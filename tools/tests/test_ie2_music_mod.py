@@ -96,14 +96,14 @@ class Ie2MusicModTest(unittest.TestCase):
         self.assertIn("[music] m206: the mod's track starts", self.out)
 
     def test_title_stream(self):
-        # The track loads in the background while the game runs flat out: it starts between 50.8 and
-        # 51.3 s from one run to the next, and always fades out from 51.9 s.
-        start = int(51.4 * self.rate)
-        count = self.rate // 2
-        self.assertGreater(tone_share(self.samples, 0, start, count, self.rate, 440), 0.98)
-        self.assertGreater(tone_share(self.samples, 1, start, count, self.rate, 660), 0.98)
+        # The track loads in the background while the game runs flat out: the faster the machine, the later it starts
+        # (from 50.8 s), and it always fades out from 51.8 s. The best fifth of a second between the two is the track's.
+        count = self.rate // 5
+        for channel, tone in ((0, 440), (1, 660)):
+            best = max(tone_share(self.samples, channel, self.rate * s // 20, count, self.rate, tone) for s in range(1016, 1034))
+            self.assertGreater(best, 0.98)
         # stopped with the game's stream: not in the menu that follows
-        later = [tone_share(self.samples, 0, s * self.rate, count, self.rate, 440) for s in range(54, 70, 3)]
+        later = [tone_share(self.samples, 0, s * self.rate, self.rate // 2, self.rate, 440) for s in range(54, 70, 3)]
         self.assertLess(max(later), 0.05, later)
 
     def test_the_mod_plays_instead_of_the_game(self):

@@ -67,7 +67,8 @@ struct Page {
     uint16_t item = 0;       // the one `order` was made for
     uint16_t given_to = 0;
     int16_t given_fp = 0, given_tp = 0;
-    int16_t kept_line = 0, unused = 0;       // of the other tab
+    int16_t kept_line = 0;                   // of the other tab
+    uint8_t quiet = 0, unused = 0;           // team::kHurried
     uint8_t order[kItemsPlayers] = {};
 };
 static_assert(std::has_unique_object_representations_v<Page>);
@@ -292,6 +293,7 @@ inline Result confirm(Page& p, const Facts& f) {
 inline Result back(Page& p) {
     if (mode_of(p) == ItemsMode::List) return {kSoundBack, Leave::Back};
     set(p, ItemsMode::List);
+    p.quiet = team::kHurried;
     return {kSoundBack};
 }
 
@@ -370,7 +372,7 @@ inline Result click(Page& p, const Facts& f, int area) {
     }
     switch (area) {
         case kItemsOk: return free ? confirm(p, f) : Result{};
-        case kItemsBack: return back(p);
+        case kItemsBack: return mode == ItemsMode::List && p.quiet ? Result{} : back(p);
         case kItemsOptionsOpen: return options(p);
         case kItemsHeal: return to_heal(p, f);
         case kItemsYes: case kItemsNo:

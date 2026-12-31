@@ -19,6 +19,7 @@ enum HelpArea : int { kHelpBack = 1, kHelpNext, kHelpBefore, kHelpTab = 0x10, kH
 struct HelpView {
     bool ready = false, ie1 = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     int tab = 0, subject = 0;           // the one with the cursor
     int count = 0;                      // the subjects of the tab
     bool known[kHelpSubjects] = {};     // the story has explained it; the game shows « ? » for the others

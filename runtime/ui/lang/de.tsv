@@ -582,8 +582,11 @@ Extra time	Verlängerung
 Penalty shoot-out	Elfmeterschießen
 Full time	Abpfiff
 Match disputed (Elo %s)	Spiel angefochten (Elo %s)
+Match disputed	Spiel angefochten
 Match cancelled (Elo %s)	Spiel abgesagt (Elo %s)
+Match cancelled	Spiel abgesagt
 Match completed (Elo %s)	Spiel beendet (Elo %s)
+Match completed	Spiel beendet
 Disconnected	Getrennt
 Reconnecting...	Verbindung wird wiederhergestellt...
 Reconnected	Wieder verbunden
@@ -1286,7 +1289,7 @@ Theme	Design
 The look of the launcher, of this menu and of the modern menus.	Das Aussehen des Launchers, dieses Menüs und der modernen Menüs.
 Game menus	Spielmenüs
 Modern menus	Modern
-DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's.	Original-DS: die Bildschirme der Konsole. Modern: das Menü, Spieler und Items auf großen Seiten, in deinem Design. Die anderen Bildschirme bleiben die des DS.
+DS original: the console's own screens. Modern: the menu, its pages, the shops and the save, in your theme. The other screens stay the DS's.	Original-DS: die Bildschirme der Konsole. Modern: das Menü, seine Seiten, die Läden und das Speichern, in deinem Design. Die anderen Bildschirme bleiben die des DS.
  is not in the mod	 ist nicht in der Mod
  is larger than 16 MiB	 ist größer als 16 MiB
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 liegt außerhalb von files/, data/, overlays/, hd/ und music/ (ignoriert)
@@ -1400,3 +1403,12 @@ Won %s. The next team is stronger! Hold L + R to stop here.	%s gewonnen. Die nä
 %s: the tournament ends here.	%s: Das Turnier endet hier.
 The tournament is over. Your game is as you left it.	Das Turnier ist vorbei. Dein Spielstand ist, wie du ihn verlassen hast.
 The match could not start. Your game is as you left it.	Das Spiel konnte nicht beginnen. Dein Spielstand ist, wie du ihn verlassen hast.
+TRAVEL	REISE
+Train between the two games	Zug zwischen den beiden Spielen
+At the station, an agent takes you to the other game, and back. Your game is saved before the train leaves.	Am Bahnhof bringt dich ein Bahnmitarbeiter in das andere Spiel und wieder zurück. Dein Spiel wird vor der Abfahrt gespeichert.
+%s is missing: add its cartridge in the launcher.	%s fehlt: Füge das Modul im Launcher hinzu.
+%s has no save yet: start a game there first.	%s hat noch keinen Spielstand: Beginne dort zuerst ein Spiel.
+Restart the game for this change. Quick saves made with the train and without it are kept apart.	Starte das Spiel für diese Änderung neu. Schnellspeicherstände mit und ohne Zug werden getrennt aufbewahrt.
+In your save of %s, the station is still closed: go on with the story there.	In deinem Spielstand von %s ist der Bahnhof noch geschlossen: Spiele dort die Geschichte weiter.
+You came by train: it runs until you close both games.	Du bist mit dem Zug gekommen: Er fährt, bis du beide Spiele schließt.
+The train cannot run with the mods in use.	Der Zug kann mit den verwendeten Mods nicht fahren.

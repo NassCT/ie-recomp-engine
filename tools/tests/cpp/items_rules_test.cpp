@@ -170,6 +170,15 @@ int main() {
         for (Player& who : well.team) who.fp = who.fp_max, who.tp = who.tp_max;
         CHECK(heal_plan(well).empty() && press(p, well, kX, 0).sound == kSoundNo && mode_of(p) == ItemsMode::List);
     }
+    {  // "Leave" takes the place of "Back": a double click there does not close the page
+        const Facts f = bag();
+        Page p;
+        keep_in_range(p, f);
+        set(p, ItemsMode::Options);
+        CHECK(click(p, f, kItemsBack).leave == Leave::No && mode_of(p) == ItemsMode::List && click(p, f, kItemsBack).leave == Leave::No);
+        p.quiet = 0;
+        CHECK(click(p, f, kItemsBack).leave == Leave::Back);
+    }
     if (!g_failed) std::printf("ok\n");
     return g_failed ? 1 : 0;
 }

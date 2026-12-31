@@ -44,20 +44,39 @@ void help_wheel(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float fit) {
     }
 }
 
+// The page before is large, and made again when it comes back.
+void help_picture_changed(uint32_t id) {
+    static uint32_t last = 0;
+    if (last == id) return;
+    if (const auto old = g_kit.pictures.find(last); old != g_kit.pictures.end()) SDL_DestroyTexture(old->second), g_kit.pictures.erase(old);
+    last = id;
+}
+
+// A page of the cartridge, or one of our cards in its place.
+void help_picture(Config& config, SDL_Renderer* renderer, const HelpView& v, ImVec2 a, ImVec2 b, float round) {
+    const float s = (b.x - a.x) / 256;
+    const bool card = !v.marks.empty() && v.marks[0].what >= ControlPicture::Announce;
+    if (SDL_Texture* const t = card ? nullptr : kit_texture(renderer, v.picture_id, v.picture, kHelpWidth, kHelpHeight))
+        ImGui::GetBackgroundDrawList()->AddImageRounded(as_texture_ref(t), a, b, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, round);
+    for (const ControlMark& mark : v.marks) {
+        const float k = g_overlay_scale;
+        const SDL_FRect at{(a.x + float(mark.x) * s) / k, (a.y + float(mark.y) * s) / k, float(mark.w) * s / k, float(mark.h) * s / k};
+        control_picture(config, mark, at, at);
+    }
+}
+
 }  // namespace
 
+int themed_help_page(Config& config, SDL_Renderer* renderer, const HelpView& v, const PageMouse& mouse);  // themed_help.h
+
 int help_page(Config& config, SDL_Renderer* renderer, const HelpView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_help_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, top = 92 * fit, bottom = f.H - 62 * fit;
     float x = page_title(f, L("Help"));
     if (!v.ready) return f.end(v.dark);
-    // The page before is large, and made again when it comes back.
-    static uint32_t last = 0;
-    if (last != v.picture_id) {
-        if (const auto old = g_kit.pictures.find(last); old != g_kit.pictures.end()) SDL_DestroyTexture(old->second), g_kit.pictures.erase(old);
-        last = v.picture_id;
-    }
+    help_picture_changed(v.picture_id);
 
     x += f.key("l", x, 50 * fit) + U(10);
     x = page_tab(dl, x, 50 * fit, L("Controls"), v.tab == 0, true, kHelpTab);
@@ -87,14 +106,7 @@ int help_page(Config& config, SDL_Renderer* renderer, const HelpView& v, const P
         } else {
             const float s = std::min((out.x - in.x) / 256, (out.y - in.y) / 192), w = 256 * s, tall = 192 * s;
             const ImVec2 a(std::floor((in.x + out.x - w) / 2), std::floor((in.y + out.y - tall) / 2)), b(a.x + w, a.y + tall);
-            const bool card = !v.marks.empty() && v.marks[0].what >= ControlPicture::Announce;
-            if (SDL_Texture* const t = card ? nullptr : kit_texture(renderer, v.picture_id, v.picture, kHelpWidth, kHelpHeight))
-                dl->AddImageRounded(as_texture_ref(t), a, b, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, U(kTheme.round_line));
-            for (const ControlMark& mark : v.marks) {
-                const float k = g_overlay_scale;
-                const SDL_FRect at{(a.x + float(mark.x) * s) / k, (a.y + float(mark.y) * s) / k, float(mark.w) * s / k, float(mark.h) * s / k};
-                control_picture(config, mark, at, at);
-            }
+            help_picture(config, renderer, v, a, b, U(kTheme.round_line));
         }
         if (more) kit_zone(in, out, kHelpNext);
         if (more) {  // where we are in the subject: a dot a page

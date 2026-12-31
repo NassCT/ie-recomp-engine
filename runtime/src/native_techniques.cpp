@@ -161,6 +161,7 @@ void frame(const Game& game, const PageInput& in) {
     const techniques::Facts f = read();
     p.frames = int16_t(std::clamp(p.frames + 1, 0, 100));
     if (p.fresh) --p.fresh;
+    if (p.quiet) --p.quiet;
     if (p.leaving) {
         if (p.leaving < 0 || p.leaving > kFadeFrames) p.leaving = kFadeFrames;
         if (--p.leaving == 0) {
@@ -194,6 +195,7 @@ bool native_techniques_view(TechView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     techniques::Page p = load_kept<techniques::Page>();
     if (p.mark != kMark) return true;
     const techniques::Facts f = look(p);

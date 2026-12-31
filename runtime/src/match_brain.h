@@ -23,7 +23,12 @@ struct BrainMove {
     int receiver = -1;   // his slot
     float x = 0, y = 0;  // where the pass goes (pixels)
 };
-BrainMove match_brain_decide(uint32_t entry, float goal_chance);
+// A shot of a player now, by the game's own formulas (by slot).
+struct BrainShot {
+    float chance = 0;  // of beating the keeper; 0 too when he is far from his range
+    float range = 0;   // pixels from the goal
+};
+BrainMove match_brain_decide(uint32_t entry, float goal_chance, const BrainShot* shots);
 
 bool match_brain_dribble(uint32_t entry, float& x, float& y);   // where he runs if he keeps it
 bool match_brain_in_range(uint32_t entry, float range);         // of the goal he attacks

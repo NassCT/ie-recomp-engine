@@ -61,6 +61,7 @@ struct TechManual {
 struct TechView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     TechMode mode = TechMode::Slots;
     TeamPlayer players[kTechPlayers + 1];
     int count = 0, player = 0;

@@ -119,9 +119,7 @@ class Ie1DiscordAndAchievementsTest(unittest.TestCase):
         tmp = Path(cls.tmp.name)
         cls.discord = FakeDiscord(tmp / "discord-ipc-0")
         cls.discord.start()
-        # The presence goes out at most every 4 seconds (discord.cpp, kSendGapNs): the video
-        # and the title screen are each given more frames than the other tests give them
-        # (a few seconds of a fast run), or one of the two states may never be sent.
+        # The presence goes out at most every 4 seconds, every quarter of a second in a test (discord.cpp).
         # The presence speaks the interface's language, English by default: French here.
         (tmp / "test.ini").write_text("[ui]\nlanguage = fr\n", encoding="utf-8")
         env = dict(os.environ, NTR_HEADLESS="1", NTR_FAST="1", NTR_MUTE="1", NTR_EXIT_FRAME=str(PRESENCE_EXIT),
@@ -146,7 +144,7 @@ class Ie1DiscordAndAchievementsTest(unittest.TestCase):
         states = [a.get("state") for a in self.discord.activities]
         self.assertIn("Regarde une cinématique", states, states)
         self.assertIn("Écran titre", states, states)
-        self.assertLess(states.index("Regarde une cinématique"), states.index("Écran titre"))
+        self.assertIn("Écran titre", states[states.index("Regarde une cinématique"):], states)  # the video follows a glimpse of it
         last = self.discord.activities[-1]
         self.assertTrue(last["assets"]["large_image"].endswith("/logo.png"))
 

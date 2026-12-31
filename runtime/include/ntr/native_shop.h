@@ -51,6 +51,7 @@ struct ShopPlayer {
 struct ShopView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     std::string name;                  // the shop's
     bool selling = false;
     ShopMode mode = ShopMode::List;

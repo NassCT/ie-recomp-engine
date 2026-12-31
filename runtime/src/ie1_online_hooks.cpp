@@ -1538,14 +1538,15 @@ bool challenge_refused(std::string_view code) {
     return std::find(std::begin(kCodes), std::end(kCodes), code) != std::end(kCodes);
 }
 
-const char* result_notice(MatchStatus status) {
+// `rated`: the result moved the player's Elo. A friendly match never does.
+const char* result_notice(MatchStatus status, bool rated) {
     switch (status) {
         case MatchStatus::Active:
         case MatchStatus::Completed: break;
-        case MatchStatus::Disputed: return L("Match disputed (Elo %s)");
-        case MatchStatus::Cancelled: return L("Match cancelled (Elo %s)");
+        case MatchStatus::Disputed: return rated ? L("Match disputed (Elo %s)") : L("Match disputed");
+        case MatchStatus::Cancelled: return rated ? L("Match cancelled (Elo %s)") : L("Match cancelled");
     }
-    return L("Match completed (Elo %s)");
+    return rated ? L("Match completed (Elo %s)") : L("Match completed");
 }
 
 }  // namespace
@@ -2022,7 +2023,7 @@ void OnlineSessionController::apply_server_message(const ServerMessage& msg, uin
                             {std::to_string(recon->session.score_home), std::to_string(recon->session.score_away)}, now_ms);
         } else if (const auto* done = std::get_if<ServerMatchCompleted>(&msg)) {
             const std::string elo = (done->elo_delta >= 0 ? "+" : "") + std::to_string(done->elo_delta);
-            set_notice_text(result_notice(done->status), {elo}, now_ms);
+            set_notice_text(result_notice(done->status, done->elo_delta != 0), {elo}, now_ms);
         }
         return;
     }

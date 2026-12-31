@@ -879,6 +879,86 @@ void native_mix(int64_t& sum_l, int64_t& sum_r) {
     }
 }
 
+// --- native voices (NTR_NATIVE_VOICES) ----------------------------------------------------
+//
+// IE2's voices are recorded at 16 364 Hz. The game brings them to the mixer's rate itself, each sample followed by the
+// average of it and the next one: that dulls them from 4 kHz on, and leaves a mirror of them above 8 kHz. The samples
+// between are worked out again here, from the 24 recorded ones around with a band-limited filter. A stream is a looped
+// PCM16 ring outside the wave banks, one sample per mixed sample; whether it is a voice is read in its samples, so it
+// needs no file name and holds after a savestate or with a mod's voice: every other one, over the filter's whole
+// reach, is that average. Any other sample goes out as it is. The ring ahead may not be written yet, so what is played
+// is kVoiceDelay behind it (0.7 ms), for every stream alike: both sides stay together.
+constexpr int kVoiceReach = 24;                   // recorded samples in the filter
+constexpr int kVoiceDelay = kVoiceReach - 1;
+constexpr int kVoicePast = kVoiceReach * 2 - 1;  // samples it spans, the averages included
+
+struct NativeVoice {
+    bool on = false;
+    bool loaded = false;                // after a savestate: `past` is to be read back from the ring
+    int32_t past[kVoicePast * 2] = {};  // twice, so that kVoicePast in a row are always there
+    int at = 0;                         // of the oldest
+    int averages[2] = {};               // in a row that are one, up to the last sample: every other sample
+};
+NativeVoice g_native_voice[kVoiceCount];
+bool g_native_voices = [] {
+    const char* e = std::getenv("NTR_NATIVE_VOICES");
+    return e && *e == '1';
+}();
+
+// Channel `ch` starts, or is playing after a savestate.
+void native_voice_start(int ch, bool loaded = false) {
+    const Voice& v = g_voices[ch];
+    bool music = false;
+    g_native_voice[ch] = {};
+    g_native_voice[ch].on = g_native_voices && v.format == kPcm16 && v.loop == 1 && bank_at(v.addr, music).empty();
+    g_native_voice[ch].loaded = loaded;
+}
+
+// Takes the sample channel `ch` is at and returns the one to play.
+int32_t native_voice(NativeVoice& s, int32_t raw) {
+    static const std::array<float, kVoiceReach> filter = [] {
+        const double pi = 3.14159265358979323846, beta = 7;
+        const auto bessel = [](double x) {
+            double sum = 1, term = 1;
+            for (int k = 1; k < 32; k++) sum += term *= (x / (2 * k)) * (x / (2 * k));
+            return sum;
+        };
+        std::array<double, kVoiceReach> tap{};
+        double sum = 0;
+        for (int k = 0; k < kVoiceReach; k++) {
+            const double x = k - kVoiceReach / 2 + 0.5, r = x / (kVoiceReach / 2);
+            sum += tap[k] = std::sin(pi * x) / (pi * x) * bessel(beta * std::sqrt(1 - r * r));
+        }
+        std::array<float, kVoiceReach> out{};
+        for (int k = 0; k < kVoiceReach; k++) out[k] = float(tap[k] / sum);
+        return out;
+    }();
+    s.past[s.at] = s.past[s.at + kVoicePast] = raw;
+    s.at = (s.at + 1) % kVoicePast;
+    const int32_t* const past = s.past + s.at;  // the oldest first
+    // the sample before `raw`: the average of its neighbours, however the game rounds it?
+    const int32_t off = 2 * past[kVoicePast - 2] - past[kVoicePast - 3] - raw;
+    std::swap(s.averages[0], s.averages[1]);
+    s.averages[0] = off >= -1 && off <= 1 ? std::min(s.averages[0] + 1, kVoiceDelay) : 0;
+    const int32_t middle = past[kVoiceDelay];
+    if (s.averages[0] < kVoiceDelay) return middle;
+    float out = 0;
+    for (int k = 0; k < kVoiceReach; k++) out += filter[k] * float(past[k * 2]);
+    return std::clamp(int32_t(std::lround(out)), -0x8000, 0x7FFF);
+}
+
+// After a savestate: what channel `v` played before its sample `index` is still in its ring, just behind.
+void native_voice_reload(NativeVoice& s, const Voice& v, int32_t index) {
+    s.loaded = false;
+    uint32_t head, total;
+    wave_bounds(v, head, total);
+    if (total < head + kVoicePast) return;
+    for (int32_t p = index - kVoicePast; p < index; p++) {
+        const int32_t i = p < int32_t(head) ? p + int32_t(total - head) : p;
+        native_voice(s, index < 0 ? 0 : int16_t(rd16(v.addr + uint32_t(i) * 2)));
+    }
+}
+
 // Decodes music/<name>.wav on the shared joinable music loader thread (mod_music.cpp) and
 // publishes completion through a lock-free atomic slot.
 std::shared_ptr<MusicLoadState> load_track(const std::string& name) { return music_load_track_slot(name); }
@@ -1057,6 +1137,10 @@ void mix_sample(int16_t out[2]) {
             if (v.active && (v.volume != 0 || bank[0] == '\x01')) music_heard(g_voice_bank[&v - g_voices], v);
             continue;
         }
+        if (NativeVoice& s = g_native_voice[&v - g_voices]; s.on && v.timer == kTimerTicksPerSample) {
+            if (s.loaded) native_voice_reload(s, v, v.index - 1);  // already stepped
+            raw = native_voice(s, raw);
+        }
         if (raw == 0) continue;
         const int64_t level = int64_t((raw * 16) >> kShift[v.shift & 3]) * factor(v.volume);  // 16.11
         const int32_t pan = factor(v.pan & 127);
@@ -1089,6 +1173,7 @@ void set_running(const uint32_t* arg, bool start) {
         if (start) {
             voice_key_on(g_voices[i]);
             music_key_on(i);
+            native_voice_start(i);
         } else {
             g_voices[i].active = false;
         }
@@ -1230,6 +1315,12 @@ void arm7_sound_init() {
 
 void sound_set_interpolation(SoundInterpolation mode) { g_interpolation = mode; }
 
+void sound_set_native_voices(bool on) {
+    g_native_voices = on;
+    if (!on)
+        for (NativeVoice& s : g_native_voice) s.on = false;
+}
+
 void sound_set_native(bool on, bool reverb) {
     if (on == g_native && reverb == g_native_reverb) return;
     g_native = on;
@@ -1331,6 +1422,7 @@ void sound_state(StateIo& io) {
         g_stream_ring.clear();
         for (int ch = 0; ch < kVoiceCount; ch++) {
             g_voice_bank[ch].clear();
+            native_voice_start(ch, true);
             if (!g_music_on || g_voices[ch].format == kPsg) continue;
             bool music = false;
             const std::string name = bank_at(g_voices[ch].addr, music);

@@ -21,7 +21,7 @@ using enum ntr::team::Key;
 constexpr int kGoods = 32;             // in one shop, at most
 constexpr int kMostOfOne = 99, kMostMoney = 999999;
 constexpr int kFreshFrames = 90;       // the last deal is told
-constexpr int kHurried = 20;           // after a deal or a question: a second click is not for what is under it
+constexpr int kHurried = 20;           // after a deal: a second click is not for what is under it
 constexpr int kManyAtOnce = 10;        // L and R
 
 struct Line {
@@ -44,7 +44,7 @@ struct Facts {
 struct Page {
     uint32_t mark = 0;
     uint8_t mode = 0, selling = 0, shop = 0;
-    uint8_t yes = 0, fresh = 0, player = 0, quiet = 0;  // quiet: frames during which a line or a player takes no click
+    uint8_t yes = 0, fresh = 0, player = 0, quiet = 0;  // quiet: frames during which a line, a player, the answers and "Leave" take no click
     uint8_t goods_count = 0;
     int16_t line = 0, scroll = 0, amount = 1;
     int16_t frames = 0, leaving = 0;
@@ -128,6 +128,7 @@ inline Result ask(Page& p, const Facts& f) {
     const Line* const l = chosen(p, f);
     if (!l || !most(*l, f)) return {kSoundNo};
     p.yes = 1;
+    p.quiet = team::kHurried;
     set(p, ShopMode::Sure);
     return {kSoundOk};
 }
@@ -164,7 +165,7 @@ inline Result confirm(Page& p, const Facts& f) {
 inline Result back(Page& p) {
     if (mode_of(p) == ShopMode::List) return {.sound = kSoundBack, .leave = true};
     set(p, ShopMode::List);
-    p.quiet = kHurried;
+    p.quiet = team::kHurried;
     return {kSoundBack};
 }
 
@@ -216,10 +217,10 @@ inline Result click(Page& p, const Facts& f, int area) {
             return mode == ShopMode::List ? move_line(p, f, area == kShopNext ? 1 : -1, false) : Result{};
         case kShopLess: case kShopMore: return mode == ShopMode::List ? change_amount(p, f, area == kShopMore ? 1 : -1) : Result{};
         case kShopOk: return mode == ShopMode::Sure ? Result{} : confirm(p, f);
-        case kShopBack: return back(p);
+        case kShopBack: return mode != ShopMode::Who && p.quiet ? Result{} : back(p);
         case kShopWear: return to_players(p, f);
         case kShopYes: case kShopNo:
-            if (mode != ShopMode::Sure) return {};
+            if (mode != ShopMode::Sure || p.quiet) return {};
             p.yes = area == kShopYes;
             return confirm(p, f);
         default: return {};

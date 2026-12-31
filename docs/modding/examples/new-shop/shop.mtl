@@ -8,7 +8,13 @@ newmtl awning
 map_Kd awning.png
 newmtl roof
 map_Kd roof.png
+newmtl edge
+map_Kd edge.png
 newmtl machine
 map_Kd machine.png
+newmtl metal
+map_Kd metal.png
 newmtl crate
 map_Kd crate.png
+newmtl shade
+map_Kd shade.png

@@ -22,7 +22,7 @@ using namespace native;
 namespace {
 
 constexpr uint32_t kScene = 0x63;
-constexpr uint32_t kMark = kept_mark(kScene, 1);  // the version goes up when blog::Page changes
+constexpr uint32_t kMark = kept_mark(kScene, 2);  // the version goes up when blog::Page changes
 constexpr uint32_t kPosts = per_game(0x020D4280u, 0x020D3B60u) + 0x648u, kMostPosts = 188;
 constexpr uint32_t kDsPage = per_game(0x020CB540u, 0x020CAC80u) + (kIe1 ? 0xF4u : 0xFCu);  // where the DS screen opens: four posts a page
 constexpr uint8_t kFresh = 1, kCommented = 2;
@@ -116,7 +116,8 @@ void frame(const Game& game, const PageInput& in) {
             fade_out(game);
         }
         blog::keep_in_range(p, int(all.size()));
-        if (!all.empty()) {  // what is under the cursor is read
+        blog::stay(p);
+        if (!all.empty() && blog::is_read(p)) {
             const Post& post = all[size_t(p.at.line)];
             if (post.is & kFresh) wr8(post.at + 1, uint8_t(post.is & ~kFresh));
         }
@@ -134,6 +135,7 @@ bool native_blog_view(BlogView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     blog::Page p = load_kept<blog::Page>();
     if (p.mark != kMark) return true;
     const std::vector<Post> all = posts();

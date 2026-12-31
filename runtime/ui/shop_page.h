@@ -71,7 +71,10 @@ void shop_player(ImDrawList* dl, SDL_Renderer* renderer, const ShopView& v, int 
 
 }  // namespace
 
+int themed_shop_page(Config& config, SDL_Renderer* renderer, const ShopView& v, const PageMouse& mouse);  // themed_shop.h
+
 int shop_page(Config& config, SDL_Renderer* renderer, const ShopView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_shop_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, gap = 7 * fit;

@@ -3,11 +3,14 @@ N: the pair's number (its own accounts, ports and folder run-dN), so several can
   net=60,5,1      each player's link: one way ms, +- ms, % of packets sent again
   hurry[=S]       the clock is written near the end of each period after S seconds of it (20)
   kicks           no goal kept in normal time: goals are written back to 0 - 0 before each period's end, so a shoot-out comes
+  goal            the first team is given a goal (written) at the end of the second half: a short match, with no shoot-out
   idle            nobody presses anything (the time limits answer)
   quick           explicit private friendly queue on both clients; requires a fresh run number
   cut=T,D         player B's network is silent D seconds, T seconds after the kick-off
   quit=T          B's game is closed T seconds after the kick-off
   exb=EXE sb=SAVE cb=CART      B's game      win      two windows on :95 and :96      time=S   at most
+  rematch=H,H...  after each result, another match asked with the card's buttons (with win), captures in run-dN. H: yes (A asks, B
+                  accepts), both (at the same moment), no (B refuses, then asks), gone (A leaves, B asks: the end)
   ie2 ca= cb=     IE2; another language (BEEP, BEEI, BEES) needs its first save, sav/en-ie2-ch01.sav (it, es), made by chapters.copy_save"""
 import os,re,signal,subprocess,sys,threading,time
 S=os.path.dirname(os.path.abspath(__file__)); E='/home/user/ie-recomp-engine-private'; C='/home/user/chapter-saves'
@@ -63,8 +66,29 @@ def say(l): out.write(f'{time.time()-t0:6.0f}s {l}\n'); out.flush()
 if 'manual' in O: print('ready',R,flush=True); pr.wait(); sys.exit()
 H=float(O['hurry'] or 20) if 'hurry' in O else None; cut=[float(v) for v in O['cut'].split(',')] if 'cut' in O else None; q=float(O['quit']) if 'quit' in O else None
 gone=set(); lost=0
+again=[h for h in O.get('rematch','').split(',') if h]; played=0
+def key(g,*k): subprocess.run(['xdotool','key','--delay','120',*k],env={**os.environ,'DISPLAY':f':{95+(g=="b")}'})
+def click(g): subprocess.run(['xdotool','mousemove','640','322','click','1'],env={**os.environ,'DISPLAY':f':{95+(g=="b")}'})  # the other player, beside
+def stop(g):
+    for l in subprocess.run(['pgrep','-f','/ie[12](en|it|es)?( |$)'],capture_output=True,text=True).stdout.split():
+        try:
+            if os.readlink(f'/proc/{l}/fd/1').startswith(f'{R}/{g}/'): os.kill(int(l),signal.SIGTERM)
+        except OSError: pass
+def cap(nm):
+    for g in 'ab': subprocess.run(['import','-window','root',f'{R}/{nm}-{g}.png'],env={**os.environ,'DISPLAY':f':{95+(g=="b")}'})
 while time.time()-t0<float(O.get('time','1200')):
-    if all(b'back in the world' in log(g) for g in 'ab' if g not in gone): say('back'); break
+    if all(log(g).count(b'back in the world')>played for g in 'ab' if g not in gone):
+        say('back'); played+=1
+        if played>len(again) or gone: break
+        how=again[played-1]; ask('w 90'); cap(f'result{played}'); say(f'rematch: {how}')
+        if how=='both': key('a','Return'); key('b','Return')          # at the same moment
+        elif how=='no':                                                # B goes on, is asked, says no; then asks A in turn
+            key('b','Down','Return'); ask('w 40'); key('a','Return'); ask('w 60'); cap(f'asked{played}'); key('b','f'); ask('w 40'); cap(f'card{played}')
+            key('b','Down','Return'); ask('w 40'); cap(f'no{played}'); ask('w 240'); click('b'); ask('w 60'); key('b','Down','Return'); ask('w 60'); cap(f'again{played}'); key('a','f'); ask('w 40'); key('a','Return')
+        elif how=='gone':                                              # A leaves, B asks
+            stop('a'); ask('b w 120'); cap(f'left{played}'); key('b','Return'); ask('b w 90'); cap(f'gone{played}'); break
+        else: key('a','Return'); say('A asks'); ask('w 60'); cap(f'asked{played}'); key('b','Return'); say('B says yes')
+        ask('w 60'); cap(f'yes{played}'); per=(None,0); hurried=set(); last=0; continue
     try: ask('w 60' if 'idle' in O else 'bot 60')
     except Exception as e: say(f'driver {e!r}'); break
     if 'endless' in O and per[0]==12 and not gone:  # the shoot-out never ends: 3 - 3 again at the start of a round
@@ -82,15 +106,12 @@ while time.time()-t0<float(O.get('time','1200')):
     if H and late and time.time()-per[1]>H*60/float(O.get('fps','60')) and a[1] not in hurried:
         hurried.add(a[1])
         if 'kicks' in O: ask(f'a poke {at["a"][0]+at["a"][4]:x} 0000; b poke {at["b"][0]+at["b"][4]:x} 0000')
+        if 'goal' in O and a[1]==4: ask(' ; '.join(f'{g} poke {at[g][0]+at[g][4]:x} 0100' for g in 'ab'))
         ask(f'a poke {at["a"][0]:x} a0d20000a0d20000; b poke {at["b"][0]:x} a0d20000a0d20000'); say('hurried')
     if cut and kick and time.time()-kick>cut[0]:
         d=cut[1]; cut=None; f=f'cut-{B}'; open(f,'w').close(); threading.Timer(d,lambda: os.path.exists(f) and os.remove(f)).start(); say(f'cut {d}')
     if q and kick and time.time()-kick>q:
-        q=None; gone.add('b'); say('quit b'); 0
-        for l in subprocess.run(['pgrep','-f','/ie[12](en|it|es)?( |$)'],capture_output=True,text=True).stdout.split():
-            try:
-                if os.readlink(f'/proc/{l}/fd/1').startswith(f'{R}/b/'): os.kill(int(l),signal.SIGTERM)
-            except OSError: pass
+        q=None; gone.add('b'); say('quit b'); stop('b')
 try: ask('shot end'); ask('quit')
 except Exception: pass
 time.sleep(1.5)

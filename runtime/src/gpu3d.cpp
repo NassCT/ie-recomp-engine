@@ -1327,6 +1327,7 @@ bool g_light_front = false;
 std::vector<Polygon> g_front_list;
 int g_front_list_margin = 0;
 bool g_page_shown = false;  // a page of 2D hides the whole 4:3 part of it (page_over_scene)
+bool g_menu_only = false;       // that 2D is there, and reaches neither side
 bool g_nothing_beside = false;  // it has 2D only (nothing_beside)
 bool g_front_list_valid = false;
 
@@ -5444,7 +5445,7 @@ uint16_t gpu3d_host_texture_add(uint32_t teximage, const uint8_t* rgba5, size_t 
     if (auto it = g_host_texture_slots.find(key); it != g_host_texture_slots.end()) {
         return g_host_textures[it->second - 1].texels.size() == w * h ? it->second : 0;
     }
-    if (!rgba5 || texels != w * h || w * h > 128 * 128) return 0;  // (no picture: only a lookup)
+    if (!rgba5 || texels != w * h || w * h > 256 * 256) return 0;  // (no picture: only a lookup)
     if (g_host_textures.size() >= kMaxHostTextures) return 0;
     std::vector<Texel> data(texels);
     for (size_t i = 0; i < texels; i++) {
@@ -5723,7 +5724,7 @@ static bool backend_frame_start() {
 
 static void draw_front(bool due);
 static bool page_over_scene(const std::vector<Polygon>& list);
-static bool nothing_beside(const std::vector<Polygon>& list);
+static bool nothing_beside(const std::vector<Polygon>& list, bool& neither);
 
 void gpu3d_frame_start() {
     g_tween_shown = false;
@@ -5781,7 +5782,7 @@ static void draw_front_picture(bool due) {
     if (g_frame_dump_3d) g_frame_dump_3d();
     if (g_sky_look.lying() > 0 && !g_round_frozen.frame.polys.empty()) g_sky.walk(g_round_frozen.frame, g_tween.clock, g_sky_match);
     g_page_shown = g_frozen_margin > 0 && page_over_scene(gx.frozen);  // its textures are the game's now
-    g_nothing_beside = g_frozen_margin > 0 && nothing_beside(gx.frozen);
+    g_nothing_beside = g_frozen_margin > 0 && nothing_beside(gx.frozen, g_menu_only);
     if (backend_draws() && backend_frame_start()) return;
     const uint64_t since = SDL_GetTicksNS();
     {
@@ -5848,7 +5849,8 @@ static bool page_over_scene(const std::vector<Polygon>& list) {
 
 // A menu: everything at the same distance, as an orthographic projection puts it, and only the end of a
 // line or two past the DS's screen. A match is drawn that way too, but its pitch fills both sides.
-static bool nothing_beside(const std::vector<Polygon>& list) {
+static bool nothing_beside(const std::vector<Polygon>& list, bool& neither) {
+    neither = false;
     const float w = list.empty() ? 1 : list[0].vert[0].w;
     const float from = float(g_frozen_margin), to = from + kScreenWidth;
     float left = 0, right = 0;  // how much of each side the polygons cover, in pixels
@@ -5862,11 +5864,14 @@ static bool nothing_beside(const std::vector<Polygon>& list) {
         left += std::max(0.0f, from - x0) * (p.y_bottom - p.y_top);
         right += std::max(0.0f, x1 - to) * (p.y_bottom - p.y_top);
     }
-    return std::min(left, right) < from * kScreenHeight / 2;
+    const float some = from * kScreenHeight / 2;
+    neither = !list.empty() && std::max(left, right) < some;
+    return std::min(left, right) < some;
 }
 
 bool gpu3d_page_shown() { return g_page_shown; }
 bool gpu3d_menu_shown() { return g_nothing_beside && !gx.frozen.empty(); }
+bool gpu3d_menu_only() { return g_nothing_beside && g_menu_only; }
 bool gpu3d_sides_empty() { return g_page_shown || g_nothing_beside; }
 
 Gpu3dBackend* gpu3d_backend() { return g_backend; }

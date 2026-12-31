@@ -16,6 +16,8 @@ namespace ntr {
 
 struct Gpu3dNativeStats {
     uint64_t scenes = 0, drawn = 0, composed = 0, downloads = 0;
+    uint64_t left = 0;               // pictures without anything new, left as they were
+    uint64_t layer_words_sent = 0;
     uint64_t texels_uploaded = 0, heap_resets = 0;
     size_t gpu_bytes = 0;
     uint64_t gpu_ns = 0;  // time from submitting to finished, only while timing (set_timing)

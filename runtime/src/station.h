@@ -18,6 +18,22 @@ struct StationOther {
     bool open = false;  // its station is
 };
 
+// What the pause menu says of the train, read from the files again at each call, whatever the option.
+enum class StationNews {
+    NoLine,   // never a train for this cartridge, or not here (online, a phone)
+    NoGame,   // the other game is not prepared beside this one
+    NoSave,   // it is, without a save (or none that can be read)
+    Closed,   // the station of its save is not open yet
+    Ready,
+};
+struct StationReport {
+    StationNews news = StationNews::NoLine;
+    bool to_ie2 = false;  // the other game is Inazuma Eleven 2
+};
+StationReport station_report();
+
+bool station_failed();                // it was asked for and the other game is there, but this game's files or program refuse it
+bool station_forced();                // the train runs whatever the option says: it opened this game, or NTR_STATION=1
 bool station_on();                    // there is a train: the option is on and the other game is there
 const StationOther& station_other();
 void station_put_agent();             // the agent in the chapters' scripts; before game_files_commit()

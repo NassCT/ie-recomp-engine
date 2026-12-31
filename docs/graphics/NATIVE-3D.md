@@ -35,7 +35,7 @@ game left it after VBlank. The frame is described at line 0 (`build_scene`): tex
 that moment, and copied. What the game writes later cannot reach it. A decoded texture has a serial number and is
 uploaded once; the cache of `prepare_textures` says when texture or palette memory changed (generation of each 16 KiB).
 
-**The 2D and the 3D.** The big picture never comes back. Instead, the 2D layers go up (about 400 KB per frame) and are
+**The 2D and the 3D.** The big picture never comes back. Instead, the 2D layers go up (about 400 KB per frame; only what changed with `NTR_NATIVE_2D=1`, see [`PERFORMANCE.md`](PERFORMANCE.md)) and are
 put together there. The game itself only needs the 3D when it captures the display into its own memory; the processor
 then draws that frame at the DS's size (`ensure_native`), exactly as with `resolution_3d = 1` (above it, the processor
 renderer samples its large picture for this, which can differ on the edges). So **what the game can read never depends on the graphics card**

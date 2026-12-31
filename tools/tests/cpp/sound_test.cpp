@@ -793,6 +793,70 @@ void test_native() {
 
 }  // namespace
 
+// IE2's voices with sound_set_native_voices: a ring where every other sample is the average of its neighbours loses
+// the mirror above 8 kHz and gets its treble back; its recorded samples, and any other stream, come out as they are.
+double energy(const std::vector<int16_t>& out, double hz) {
+    double re = 0, im = 0;
+    const size_t n = out.size() / 2, from = 400;
+    for (size_t i = from; i < n; i++) {
+        const double window = 0.5 - 0.5 * std::cos(2 * 3.14159265358979 * double(i - from) / double(n - from));
+        const double a = 2 * 3.14159265358979 * hz * double(i) / 32768;
+        re += window * out[i * 2] * std::cos(a), im += window * out[i * 2] * std::sin(a);
+    }
+    return 4 * std::hypot(re, im) / double(n - from);
+}
+void test_native_voices() {
+    constexpr double pi = 3.14159265358979;
+    constexpr int kSize = 1024, kLate = 23;
+    const uint32_t ring = kRam + 0x80000;
+    const auto fill = [&](double hz, bool voice, int first) {  // `hz` a multiple of 32: the ring loops on it
+        const auto tone = [&](int i) { return int(std::lround(10000 * std::sin(2 * pi * hz * i / 32768))); };
+        for (int i = 0; i < kSize; i++)
+            wr16(ring + i * 2, uint16_t(int16_t(!voice || (i + first) % 2 == 0 ? tone(i) : (tone(i - 1) + tone(i + 1)) >> 1)));
+    };
+    const auto play = [&](bool native, uint32_t loop = 1, uint32_t timer = 0x200) {
+        reset();
+        sound_set_native_voices(native);
+        send({setup_pcm(8, 1, ring, loop, 0, kSize / 2, 127, 0, timer, 0), start(1u << 8)});
+        return run(8592);
+    };
+    const auto same = [&](const std::vector<int16_t>& a, const std::vector<int16_t>& b, int late, int every, int first) {
+        bool ok = true;
+        for (int i = 64 + first; i < 8000; i += every) ok &= a[i * 2] == b[(i + late) * 2];
+        return ok;
+    };
+    for (int first : {0, 1}) {
+        fill(5120, true, first);
+        const std::vector<int16_t> game = play(false), voice = play(true);
+        expect(std::fabs(energy(game, 5120) - 7778) < 60, "the game's voice: a 5 kHz tone 2.2 dB down");
+        expect(energy(game, 16384 - 5120) > 2000, "the game's voice has its mirror");
+        expect(std::fabs(energy(voice, 5120) - 10000) < 20, "a native voice: its tone, at its level");
+        expect(energy(voice, 16384 - 5120) < 10, "a native voice has no mirror (-60 dB)");
+        expect(same(game, voice, kLate, 2, 1 + first), "a native voice: the recorded samples, untouched");
+    }
+    // a savestate in the middle of a voice: it goes on as if nothing happened
+    for (int into : {5000, 7180}) {  // the second just after the ring went round
+        play(true);
+        run(uint32_t(into));
+        std::vector<uint8_t> state;
+        StateIo save(state, false);
+        sound_state(save);
+        const uint64_t now = g_now;
+        const std::vector<int16_t> on = run(300);
+        g_now = now;
+        StateIo load(state, true);
+        sound_state(load);
+        expect(run(300) == on, "a native voice after a savestate: the same sound");
+    }
+    fill(3072, false, 0);
+    expect(same(play(false), play(true), kLate, 1, 0), "a stream that is no voice: the same, 0.7 ms later");
+    fill(5120, true, 0);
+    expect(play(false, 2) == play(true, 2), "a sample played once: unchanged");
+    expect(play(false, 1, 0x300) == play(true, 1, 0x300), "a ring at another rate: unchanged");
+    sound_set_native_voices(false);
+    reset();
+}
+
 int main() {
     map_ram();
     {
@@ -825,6 +889,7 @@ int main() {
     test_music_replace();
     test_stream_replace();
     test_native();
+    test_native_voices();
     if (g_failures == 0) std::printf("ok\n");
     return g_failures == 0 ? 0 : 1;
 }

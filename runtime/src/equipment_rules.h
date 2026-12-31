@@ -56,7 +56,8 @@ struct Page {
     int16_t line = 0, scroll = 0;
     int16_t frames = 0, leaving = 0;
     int16_t stats[kEquipStats] = {};
-    uint8_t yes = 0, unused = 0;
+    uint8_t yes = 0;
+    uint8_t quiet = 0;         // team::kHurried
 };
 static_assert(std::has_unique_object_representations_v<Page>);
 
@@ -228,6 +229,7 @@ inline Result confirm(Page& p, const Facts& f) {
 inline Result back(Page& p) {
     if (mode_of(p) == EquipMode::Slots) return {kSoundBack, Leave::Back};
     set(p, EquipMode::Slots);
+    p.quiet = team::kHurried;
     return {kSoundBack};
 }
 
@@ -292,7 +294,7 @@ inline Result click(Page& p, const Facts& f, int area) {
         case kEquipPlayerBefore: return next_player(p, f, -1);
         case kEquipPlayerAfter: return next_player(p, f, 1);
         case kEquipOk: return free ? confirm(p, f) : Result{};
-        case kEquipBack: return back(p);
+        case kEquipBack: return mode == EquipMode::Slots && p.quiet ? Result{} : back(p);
         case kEquipOptionsOpen: return options(p);
         case kEquipBest: return to_best(p, f);
         case kEquipYes: case kEquipNo:

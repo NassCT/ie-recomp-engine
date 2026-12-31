@@ -98,12 +98,27 @@ def _rgb555(c) -> int:
     return c[0] >> 3 | c[1] >> 3 << 5 | c[2] >> 3 << 10
 
 
+def _nearest(colours: list[tuple], colour: tuple, first: int = 0) -> int:
+    return min(range(first, len(colours)), key=lambda i: sum((a - b) ** 2 for a, b in zip(colours[i], colour)))
+
+
 def write_textures(pictures: list[Picture]) -> bytes:
-    """An NSBTX: each picture in 16 colours when that is enough, in 256 otherwise; below half seen, a pixel is a hole."""
+    """An NSBTX: each picture in 16 colours when that is enough, in 256 otherwise; below half seen, a pixel is a hole.
+    A picture partly seen over more than an eighth of it, a shadow or a window, is in 32 colours and 8 degrees of that."""
     data, palettes, infos, looks = bytearray(), bytearray(), [], []
     for p in pictures:
         if p.width not in TEXTURE_SIZES or p.height not in TEXTURE_SIZES:
             raise Nitro3dError(f"{p.name}: {p.width}x{p.height}, a texture is 8, 16, 32, 64, 128, 256, 512 or 1024 wide and high")
+        if 8 * sum(24 <= px[3] < 232 for px in p.pixels) > len(p.pixels):
+            seen = [tuple(v >> 3 << 3 for v in px[:3]) for px in p.pixels if px[3] >= 24]
+            colours = sorted(set(few_colours(seen, 32)))
+            near = {c: _nearest(colours, c) for c in {tuple(v >> 3 << 3 for v in px[:3]) for px in p.pixels}}
+            info = len(data) >> 3 | TEXTURE_SIZES.index(p.width) << 20 | TEXTURE_SIZES.index(p.height) << 23 | 1 << 26
+            infos.append((p.name, struct.pack("<II", info, p.width | p.height << 11 | 1 << 31)))
+            looks.append((p.name + "_pl", struct.pack("<HH", len(palettes) >> 3, 0)))
+            data += bytes(near[tuple(v >> 3 << 3 for v in px[:3])] | (px[3] * 7 + 127) // 255 << 5 for px in p.pixels)
+            palettes += struct.pack("<32H", *([_rgb555(c) for c in colours] + [0] * (32 - len(colours))))
+            continue
         holes = any(px[3] < 128 for px in p.pixels)
         solid = [tuple(v >> 3 << 3 for v in px[:3]) for px in p.pixels if px[3] >= 128]
         distinct = sorted(set(solid)) or [(0, 0, 0)]
@@ -113,7 +128,7 @@ def write_textures(pictures: list[Picture]) -> bytes:
             colours.insert(0, (0, 0, 0))
         near = {}
         for c in distinct:
-            near[c] = min(range(int(holes), len(colours)), key=lambda i, c=c: sum((a - b) ** 2 for a, b in zip(colours[i], c)))
+            near[c] = _nearest(colours, c, int(holes))
         indices = [0 if px[3] < 128 else near[tuple(v >> 3 << 3 for v in px[:3])] for px in p.pixels]
         info = (len(data) >> 3 | TEXTURE_SIZES.index(p.width) << 20 | TEXTURE_SIZES.index(p.height) << 23
                 | (3 if room == 16 else 4) << 26 | int(holes) << 29)

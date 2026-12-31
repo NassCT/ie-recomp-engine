@@ -54,7 +54,7 @@ class SpeedrunStatsWiringTest(unittest.TestCase):
         host = (ROOT / "runtime" / "src" / "host.cpp").read_text(encoding="utf-8")
         self.assertIn('speedrun_frame(!online_rules() && g_app.config.get_bool("ui", "speedrun_timer")', host)
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")
-        self.assertIn("if (solo && g_session.options.trials) general_speedrun();", ui)
+        self.assertIn("if (solo && g_session.options.trials) train_rows(), general_speedrun();", ui)
 
     def test_training_is_local_trial(self):
         ui = (ROOT / "runtime" / "ui" / "ui.cpp").read_text(encoding="utf-8")

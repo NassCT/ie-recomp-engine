@@ -143,6 +143,15 @@ struct SettingsOptions {
     bool photo_available = false;
     std::string replay_unavailable;
     std::function<bool()> save_refused;  // is the last save still missing from the file (the disk refused it)?
+    // The train between IE1 and IE2 (station.h), asked for when the menu opens. `line`: this cartridge has one.
+    struct Train {
+        bool line = false, prepared = false, saved = false, open = false;  // the other game, its save, the station in it
+        bool running = false;                                             // the agent is in the game now
+        bool failed = false;                                              // this game, as its mods leave it, refused him
+        bool forced = false;                                              // whatever the option: the train opened this game
+        std::string other;                                                // the other game's name
+    };
+    Train train;
     bool ground_marks = false;  // the techniques can mark the pitch (not on the Japanese cartridges)
     bool match_duels = false;  // on Hard and Expert the rivals choose their duels too (not IE1 Japan)
     // The cartridge's own settings (ntr/game_settings.h), on the Sound and Controls pages; a change is told, and shown at once.

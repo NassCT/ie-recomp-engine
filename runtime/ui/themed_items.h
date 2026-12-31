@@ -13,7 +13,7 @@ void big_box(const Big& b, float x, float y, float w, float h) {
 void big_words(const Big& b, float x, float y, float w, float h, const std::string& words, int lines) {
     if (b.orange) b.box(x - 8, y - 8, w + 16, h + 16, kEmberDeep), b.box(x - 4, y - 4, w + 8, h + 8, kEmberLine), b.box(x, y, w, h, kEmber);
     else b.card(x, y, w, h, 9);
-    const float step = std::min(28.0f, h / float(lines));
+    const float step = std::min(26.0f, h / float(lines));
     std::string flat = words;
     std::replace(flat.begin(), flat.end(), '\n', ' ');  // the cartridge breaks its lines for a DS screen
     const float css = b.orange ? 24 : 21;

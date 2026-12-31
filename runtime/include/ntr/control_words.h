@@ -57,6 +57,10 @@ void control_words_line(bool engine_a, uint32_t line, const uint16_t* pixels, co
                         uint16_t master_bright, uint8_t dimmed = 0);
 // Or the line is as it was in the last frame (kept_2d.h). `plain`: control_words_line was given one.
 void control_words_same_line(bool engine_a, uint32_t line, bool plain, uint16_t master_bright);
+// Or the line was not put together, as nobody reads it: no mark is looked for on that screen in this frame. Only while
+// control_words_wanted is false.
+void control_words_no_line(bool engine_a);
+bool control_words_wanted();
 void control_words_vblank(bool a_on_top);
 // The marks of the frame shown now: 0 the top screen, 1 the bottom one.
 const std::vector<ControlMark>& control_marks(int screen);

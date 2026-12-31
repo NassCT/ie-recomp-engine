@@ -258,6 +258,18 @@ uint32_t best_command(Cpu& c, uint32_t match, int level, uint32_t me, uint32_t o
 #ifdef NTR_MATCH_FN_HOLDER
 // --- The brain's holder (match_brain.cpp) ------------------------------------------------------
 
+// The game settles some shots before it compares the powers (Match_ResolveDuel, 0x0217DA60 on the French IE2): a man
+// it plays, more than 6 levels above the other, is given the shot or the save with this chance.
+float settled(uint32_t man, uint32_t other, int from) {
+    static constexpr int kSteps[8][2] = {{20, 90}, {18, 50}, {16, 40}, {14, 30}, {12, 20}, {10, 10}, {8, 8}, {6, 5}};
+    if ((rd16(man + NTR_MATCH_ROSTER_FLAGS) & 0x40) == 0) return 0;
+    const int above = int(rd8(man + NTR_MATCH_ROSTER_LEVEL)) - int(rd8(other + NTR_MATCH_ROSTER_LEVEL));
+    for (const auto& step : kSteps) {
+        if (above >= step[0] + from) return float(step[1]) / 100.0f;
+    }
+    return 0;
+}
+
 // The chance (0-1) that a shot of `shooter` beats the other team's keeper, each with his best command.
 float goal_chance(Cpu& c, uint32_t match, uint32_t shooter) {
     const uint32_t keeper = ask(c, NTR_MATCH_FN_KEEPER_OF, match, rd8(shooter + NTR_MATCH_ROSTER_TEAM) ^ 1u);
@@ -280,7 +292,8 @@ float goal_chance(Cpu& c, uint32_t match, uint32_t shooter) {
     consider(basics(kShoot, false)[0]);
     consider(basics(kShoot, false)[1]);
     for (int i = 0, n = techniques(c, match, shooter, keeper, kShoot, list); i < n; i++) consider(list[i]);
-    return best;
+    const float given = settled(shooter, keeper, 0);
+    return (1 - settled(keeper, shooter, 1)) * (given + (1 - given) * best);
 }
 
 // SetAction with a kick target (1/4096 of a pixel).
@@ -292,6 +305,24 @@ void kick(Cpu& c, uint32_t match, uint32_t player, uint32_t action, int receiver
     wr32(target + 4, y);
     ask(c, NTR_MATCH_FN_SET_ACTION, match, player, action, uint32_t(receiver), 0, target, 0);
     c = saved;
+}
+
+float shot_range(Cpu& c, uint32_t match, uint32_t player) {
+    return float(int32_t(ask(c, NTR_MATCH_FN_SHOT_RANGE, match, player))) / 4096.0f / 0.8f;
+}
+
+// What the team mates of `me` could do with a shot, for those who may be in range when a pass reaches them.
+void shots_of_team(Cpu& c, uint32_t match, uint32_t me, BrainShot shots[32]) {
+    const bool rivals = int16_t(rd16(me + NTR_MATCH_ROSTER_SLOT)) >= 16;
+    for (uint32_t i = 0; i < NTR_MATCH_ROSTER_COUNT; i++) {
+        const uint32_t e = roster_entry(i);
+        if (!e || e == me || (rd16(e + NTR_MATCH_ROSTER_FLAGS) & NTR_MATCH_KEEPER_FLAG) != 0) continue;
+        const int slot = int16_t(rd16(e + NTR_MATCH_ROSTER_SLOT));
+        if (slot < 0 || slot >= 32 || (slot >= 16) != rivals || !match_in_ram(rd32(e + NTR_MATCH_ROSTER_ORDER))) continue;
+        BrainShot& s = shots[slot];
+        s.range = shot_range(c, match, e);
+        if (match_brain_in_range(e, s.range + 60)) s.chance = goal_chance(c, match, e);
+    }
 }
 
 bool brain_plays(uint32_t player) {
@@ -307,9 +338,10 @@ int holder_instead(IeHookCall* call, void*) {
     BrainMove move;
     float chance = 0;
     if (rd8(match + NTR_MATCH_STORY_SHOT) == 0 && brain_plays(me)) {
-        const float range = float(int32_t(ask(c, NTR_MATCH_FN_SHOT_RANGE, match, me))) / 4096.0f / 0.8f;
-        chance = match_brain_in_range(me, range) ? goal_chance(c, match, me) : 0;
-        move = match_brain_decide(me, chance);
+        chance = match_brain_in_range(me, shot_range(c, match, me)) ? goal_chance(c, match, me) : 0;
+        BrainShot shots[32];
+        shots_of_team(c, match, me, shots);
+        move = match_brain_decide(me, chance, shots);
     }
     if (!move.known) {
         modhooks::call_original(call);

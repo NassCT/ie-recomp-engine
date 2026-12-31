@@ -161,6 +161,7 @@ bool native_help_view(HelpView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     Kept p = load_kept<Kept>();
     if (p.mark != kMark) return true;
     keep_in_range(p);

@@ -50,6 +50,7 @@
 #include "frame_dump.h"
 #include "gpu3d_backend.h"
 #include "kept_2d.h"
+#include "page_surround.h"
 #include "line_layers.h"
 #include "pool.h"
 #include "runtime.h"
@@ -180,6 +181,12 @@ struct Engine {
     uint8_t side_window[kHeight][2] = {};
     bool side_window_valid[kHeight] = {};
     std::unique_ptr<Redraw> redraw;  // while the 2D is redrawn
+    // Another number whenever the line is drawn again, in `screen` or big_lines; never 0.
+    uint32_t drawn[kHeight] = {};
+    void drew(uint32_t y) {
+        if (++drawn[y] == 0) drawn[y] = 1;
+    }
+    bool left_out[kHeight] = {};  // not in `screen` (picture_unread): draw_left_out
 
     bool is_a() const { return io_base == 0; }
 };
@@ -1591,6 +1598,76 @@ void pack_cut_pixels(const Redraw& d, Gpu3dLayers& l) {
 }
 
 // What build_big_line works from, packed for compose.comp.hlsl.
+// Line y of the layers. Its HD letters go at the end of l.words; `letters` counts them.
+void pack_line(const Engine& e, int y, bool keep_overlay, bool black_sides, Gpu3dLayers& l, uint32_t& letters) {
+    using L = Gpu3dLayers;
+    const int scale = l.scale, margin = l.margin;
+    const BigLine& line = e.big_lines[size_t(y)];
+    uint32_t* head = l.words.data() + y * L::kLineWords;
+    uint32_t* px = l.words.data() + l.pixels_at + size_t(y) * L::kLinePixels * 2;
+    const uint32_t k = std::min<uint32_t>(line.bright & 31u, 16);
+    const uint32_t bright = k ? uint32_t(line.bright >> 14) << 8 | k : 0;
+    if (!line.with_3d) {  // finished pixels: one colour each
+        const uint32_t* src = e.screen + y * kWidth;
+        auto put = [px](int x, uint32_t argb) {
+            px[x * 2] = (argb >> 19 & 31) | (argb >> 11 & 31) << 5 | (argb >> 3 & 31) << 10;
+            px[x * 2 + 1] = 0;
+        };
+        for (int x = 0; x < kWidth; x++) put(x, src[x]);
+        const uint32_t side = margin > 0 ? non_3d_side_pixel(src, kWidth) : 0;
+        put(kWidth, side), put(kWidth + 1, side);
+        head[0] = head[1] = 0;
+    } else {
+        head[0] = 1;
+        head[1] = bright;
+        head[2] = uint32_t(line.bg0_hofs);
+        head[4] = line.fx.mode | line.fx.targets1 << 8 | line.fx.targets2 << 16;
+        head[5] = line.fx.eva | line.fx.evb << 8 | line.fx.evy << 16;
+        auto put = [&](int x, const BigPixel& p) {
+            const bool visible = line.bg0_shown && (p.window & 1) && line.bg0_key < p.key[1];
+            const uint32_t blend = p.obj_blend == 0xFF ? 31 : p.obj_blend;
+            px[x * 2] = uint32_t(p.color[0] & kRgb) | uint32_t(p.color[1] & kRgb) << 15 | uint32_t(visible) << 30 |
+                        uint32_t(line.bg0_key < p.key[0]) << 31;
+            px[x * 2 + 1] = uint32_t(p.layer[0]) | uint32_t(p.layer[1]) << 3 | uint32_t((p.window & 0x20) != 0) << 6 | blend << 7;
+        };
+        for (int x = 0; x < kWidth; x++) put(x, line.px[x]);
+        if (margin > 0) {
+            const uint16_t backdrop = line_backdrop(line, kWidth, palette_at(e.pal_base) & kRgb);
+            BigPixel sides[2] = {side_pixel(line.px[0], line.bg0_key, backdrop, keep_overlay),
+                                 side_pixel(line.px[kWidth - 1], line.bg0_key, backdrop, keep_overlay)};
+            for (int i = 0; i < 2; i++) {
+                if (e.side_window_valid[y]) sides[i].window = e.side_window[y][i];
+                clear_side(sides[i], line.bg0_key, black_sides);
+                put(kWidth + i, sides[i]);
+            }
+        }
+    }
+    if (!line.with_text) return;
+    // The HD letters: the colour of each of the scale x scale pixels, kNoColor where none is drawn.
+    // On a line without 3D the shader adds no brightness: it is already in those pixels.
+    for (int x = 0; x < kWidth; x++) {
+        const BigLetter& letter = line.letters[x];
+        if (!letter.tag) continue;
+        const uint32_t own = ink_of(letter.tag);
+        const size_t at = l.words.size();
+        l.words.resize(at + l.letter_words, uint32_t(kNoColor) << 16 | kNoColor);
+        bool any = false;
+        for (int i = 0; i < scale * scale; i++) {
+            const int v = letter_value(letter.tag, (float(i % scale) + 0.5f) / float(scale), (float(i / scale) + 0.5f) / float(scale));
+            if (v < 0 || letter.color[v] == kNoColor || (line.with_3d && uint32_t(v) == own)) continue;
+            uint16_t c = letter.color[v] & kRgb;
+            if (!line.with_3d && bright) c = (bright >> 8) == 1 ? lighten(c, k) : (bright >> 8) == 2 ? dim(c, k) : c;
+            uint32_t& word = l.words[at + size_t(i / 2)];
+            word = i % 2 ? (word & 0xFFFF) | uint32_t(c) << 16 : (word & 0xFFFF0000u) | c;
+            any = true;
+        }
+        // (Not through px: the letters made the vector grow.)
+        if (any) l.words[l.pixels_at + size_t(y * L::kLinePixels + x) * 2 + 1] |= ++letters << 12;
+        else l.words.resize(at);
+    }
+}
+
+// The layers of an engine for the graphics card (gpu3d_backend.h).
 Gpu3dLayers pack_layers(const Engine& e, int scale, int margin, const bool* keep_overlay, bool black_sides, bool cuts) {
     using L = Gpu3dLayers;
     L l;
@@ -1602,73 +1679,69 @@ Gpu3dLayers pack_layers(const Engine& e, int scale, int margin, const bool* keep
     l.words.resize(l.letters_at);
     uint32_t letters = 0;
     for (int y = 0; y < kHeight; y++) {
-        const BigLine& line = e.big_lines[size_t(y)];
-        uint32_t* head = l.words.data() + y * L::kLineWords;
-        uint32_t* px = l.words.data() + l.pixels_at + size_t(y) * L::kLinePixels * 2;
-        const uint32_t k = std::min<uint32_t>(line.bright & 31u, 16);
-        const uint32_t bright = k ? uint32_t(line.bright >> 14) << 8 | k : 0;
-        if (!line.with_3d) {  // finished pixels: one colour each
-            const uint32_t* src = e.screen + y * kWidth;
-            auto put = [px](int x, uint32_t argb) {
-                px[x * 2] = (argb >> 19 & 31) | (argb >> 11 & 31) << 5 | (argb >> 3 & 31) << 10;
-                px[x * 2 + 1] = 0;
-            };
-            for (int x = 0; x < kWidth; x++) put(x, src[x]);
-            const uint32_t side = margin > 0 ? non_3d_side_pixel(src, kWidth) : 0;
-            put(kWidth, side), put(kWidth + 1, side);
-            head[0] = head[1] = 0;
-        } else {
-            l.with_3d = true;
-            head[0] = 1;
-            head[1] = bright;
-            head[2] = uint32_t(line.bg0_hofs);
-            head[4] = line.fx.mode | line.fx.targets1 << 8 | line.fx.targets2 << 16;
-            head[5] = line.fx.eva | line.fx.evb << 8 | line.fx.evy << 16;
-            auto put = [&](int x, const BigPixel& p) {
-                const bool visible = line.bg0_shown && (p.window & 1) && line.bg0_key < p.key[1];
-                const uint32_t blend = p.obj_blend == 0xFF ? 31 : p.obj_blend;
-                px[x * 2] = uint32_t(p.color[0] & kRgb) | uint32_t(p.color[1] & kRgb) << 15 | uint32_t(visible) << 30 |
-                            uint32_t(line.bg0_key < p.key[0]) << 31;
-                px[x * 2 + 1] = uint32_t(p.layer[0]) | uint32_t(p.layer[1]) << 3 | uint32_t((p.window & 0x20) != 0) << 6 | blend << 7;
-            };
-            for (int x = 0; x < kWidth; x++) put(x, line.px[x]);
-            if (margin > 0) {
-                const uint16_t backdrop = line_backdrop(line, kWidth, palette_at(e.pal_base) & kRgb);
-                BigPixel sides[2] = {side_pixel(line.px[0], line.bg0_key, backdrop, keep_overlay[y]),
-                                     side_pixel(line.px[kWidth - 1], line.bg0_key, backdrop, keep_overlay[y])};
-                for (int i = 0; i < 2; i++) {
-                    if (e.side_window_valid[y]) sides[i].window = e.side_window[y][i];
-                    clear_side(sides[i], line.bg0_key, black_sides);
-                    put(kWidth + i, sides[i]);
-                }
-            }
-        }
-        if (!line.with_text) continue;
-        // The HD letters: the colour of each of the scale x scale pixels, kNoColor where none is drawn.
-        // On a line without 3D the shader adds no brightness: it is already in those pixels.
-        for (int x = 0; x < kWidth; x++) {
-            const BigLetter& letter = line.letters[x];
-            if (!letter.tag) continue;
-            const uint32_t own = ink_of(letter.tag);
-            const size_t at = l.words.size();
-            l.words.resize(at + l.letter_words, uint32_t(kNoColor) << 16 | kNoColor);
-            bool any = false;
-            for (int i = 0; i < scale * scale; i++) {
-                const int v = letter_value(letter.tag, (float(i % scale) + 0.5f) / float(scale), (float(i / scale) + 0.5f) / float(scale));
-                if (v < 0 || letter.color[v] == kNoColor || (line.with_3d && uint32_t(v) == own)) continue;
-                uint16_t c = letter.color[v] & kRgb;
-                if (!line.with_3d && bright) c = (bright >> 8) == 1 ? lighten(c, k) : (bright >> 8) == 2 ? dim(c, k) : c;
-                uint32_t& word = l.words[at + size_t(i / 2)];
-                word = i % 2 ? (word & 0xFFFF) | uint32_t(c) << 16 : (word & 0xFFFF0000u) | c;
-                any = true;
-            }
-            // (Not through px: the letters made the vector grow.)
-            if (any) l.words[l.pixels_at + size_t(y * L::kLinePixels + x) * 2 + 1] |= ++letters << 12;
-            else l.words.resize(at);
-        }
+        l.with_3d |= e.big_lines[size_t(y)].with_3d;
+        pack_line(e, y, keep_overlay[y], black_sides, l, letters);
     }
     if (cuts) pack_cut_pixels(*e.redraw, l);
     return l;
+}
+
+// What the lines of an engine's layers were packed from the last time (NTR_NATIVE_2D).
+struct PackedFrom {
+    struct Line {
+        uint32_t drawn = 0;  // Engine::drawn, or 0: always packed again
+        uint32_t sides = 0;  // what the widescreen columns depend on besides
+        bool operator==(const Line&) const = default;
+    };
+    Line line[kHeight];
+    std::vector<uint32_t> row, letters;  // while packing
+};
+PackedFrom g_packed[2];  // by engine
+
+// Changes `l`, the layers of the last frame, into those of this one: only the lines drawn again are packed, and what
+// is not as it was goes in l.changed. False when they cannot be the same but for some lines.
+bool pack_changed_lines(const Engine& e, int scale, int margin, const bool* keep_overlay, bool black_sides, Gpu3dLayers& l, PackedFrom& from) {
+    using L = Gpu3dLayers;
+    if (l.scale != scale || l.margin != margin || l.cuts_at || l.words.size() < l.letters_at) return false;
+    from.letters.assign(l.words.begin() + l.letters_at, l.words.end());
+    l.words.resize(l.letters_at);
+    l.with_3d = false;
+    const auto changed = [&l](size_t at, size_t count) {
+        if (l.whole) return;
+        for (L::Range& r : l.changed) {
+            if (at >= r.at && at + count <= r.at + r.count) return;
+            if (at == r.at + r.count) {  // lines that follow: one piece
+                r.count += uint32_t(count);
+                return;
+            }
+        }
+        if (l.changed.size() < 64) l.changed.push_back({uint32_t(at), uint32_t(count)});
+        else l.whole = true;
+    };
+    constexpr size_t kRow = size_t(L::kLinePixels) * 2;
+    const uint32_t sides = margin > 0 ? uint32_t(black_sides) | uint32_t(gpu3d_page_shown()) << 1 | uint32_t(gpu3d_menu_shown()) << 2 |
+                                            uint32_t(palette_at(e.pal_base) & kRgb) << 4 : 0;
+    uint32_t letters = 0;
+    for (int y = 0; y < kHeight; y++) {
+        const BigLine& line = e.big_lines[size_t(y)];
+        l.with_3d |= line.with_3d;
+        const PackedFrom::Line now = {line.with_text ? 0 : e.drawn[y], sides | uint32_t(keep_overlay[y]) << 3};
+        const bool same = now.drawn && now == from.line[y];
+        from.line[y] = now;
+        if (same) continue;
+        const size_t head_at = size_t(y) * L::kLineWords, row_at = l.pixels_at + size_t(y) * kRow;
+        uint32_t head[L::kLineWords];
+        std::memcpy(head, &l.words[head_at], sizeof head);
+        from.row.assign(l.words.begin() + std::ptrdiff_t(row_at), l.words.begin() + std::ptrdiff_t(row_at + kRow));
+        std::memset(&l.words[head_at], 0, sizeof head);
+        std::memset(&l.words[row_at], 0, kRow * sizeof(uint32_t));
+        pack_line(e, y, keep_overlay[y], black_sides, l, letters);
+        if (std::memcmp(head, &l.words[head_at], sizeof head) != 0) changed(head_at, L::kLineWords);
+        if (std::memcmp(from.row.data(), &l.words[row_at], kRow * sizeof(uint32_t)) != 0) changed(row_at, kRow);
+    }
+    const size_t count = l.words.size() - l.letters_at;
+    if (count && (count > from.letters.size() || std::memcmp(from.letters.data(), &l.words[l.letters_at], count * sizeof(uint32_t)) != 0)) changed(l.letters_at, count);
+    return true;
 }
 
 // Whether a letter of the line may show the 3D under or around it: its HD version then takes
@@ -1767,6 +1840,7 @@ struct KeptLine {
     bool valid = false;  // `from` is what the layers and the line's settings were made of
     bool whole = false;  // and nothing else was: without the picture of the 3D
     bool plain = false;  // control_words_line was given one
+    bool composed = true;  // the DS's own picture was made (else picture_unread)
     kept2d::Source<kLineWords> from;
     KeptLayer bg[4];
     KeptSprites sprites;
@@ -1783,6 +1857,8 @@ void forget_kept() {
     for (auto& kept : g_kept)
         if (kept)
             for (KeptLine& line : kept->line) line.valid = false;
+    for (Engine& e : g_engines)
+        for (uint32_t y = 0; y < uint32_t(kHeight); y++) e.drew(y);
 }
 
 // NTR_NATIVE_2D=2: what would be left as it is is drawn all the same, and compared.
@@ -1792,6 +1868,8 @@ void kept_checked(bool wrong, const char* what, uint32_t y) {
     if (wrong && bad <= 20) NTR_LOG("[2d] kept %s of line %u: not what is drawn\n", what, y);
     if ((right + bad) % 1000000 == 0) NTR_LOG("[2d] kept and drawn again: %llu right, %llu wrong\n", (unsigned long long)right, (unsigned long long)bad);
 }
+
+bool g_words_wanted = true;  // control_words_wanted, asked once per frame
 
 // Everything a line reads besides the memory: its registers but those of the screen's timing, the points the
 // rotated backgrounds start from, and the settings of the port.
@@ -1804,7 +1882,7 @@ void line_words(const Engine& e, const Regs& r, uint32_t y, uint32_t (&words)[kL
     words[n++] = words[0] & 0x1000 ? g_table[e.is_a() ? 0 : 1].line[y] : 0;
     words[n++] = uint32_t(noting(e.is_a())) | uint32_t(g_find_letters.load(std::memory_order_relaxed)) << 1 |
                  uint32_t(g_over_window.load(std::memory_order_relaxed)) << 2 | uint32_t(gpu3d_backend() != nullptr) << 3 |
-                 uint32_t(g_hide_map_words.load(std::memory_order_relaxed)) << 4 |
+                 uint32_t(g_hide_map_words.load(std::memory_order_relaxed)) << 4 | uint32_t(g_words_wanted) << 5 |
                  uint32_t(g_hidden_layers.load(std::memory_order_relaxed)) << 8;
     static_assert(1 + (0x60 - kBgCnt) / 4 + 1 + 4 + 1 + 1 == kLineWords);
 }
@@ -2009,6 +2087,22 @@ int frame_margin(const Engine& e) {
     return 0;
 }
 
+// Whether an engine's picture is made of colours the processor put in memory, pixel by pixel: a movie.
+std::atomic<bool> g_pixels_shown[2] = {};
+bool g_pixels_seen[2] = {};  // since line 0 of the frame being drawn
+
+// Whether a line shows such a picture: a VRAM bank, or a bitmap of direct colours.
+bool pixels_line(const Regs& r, uint32_t dispcnt, uint32_t display, bool engine_a) {
+    if (display == 2) return true;
+    if (display != 1 || (dispcnt & 0x80)) return false;
+    for (int bg = 2; bg < 4; bg++) {
+        if (!(dispcnt & (0x100u << bg)) || bg_type(dispcnt, bg) != BgType::Extended) continue;
+        if (engine_a && (g_hidden_layers.load(std::memory_order_relaxed) >> bg & 1) && !g_capture_on) continue;
+        if ((r.h(kBgCnt + 2 * bg) & 0x84) == 0x84) return true;
+    }
+    return false;
+}
+
 // The BG2/BG3 reference points move by (PB, PD) after each line.
 void move_ref_points(Engine& e, const Regs& r) {
     for (int i = 0; i < 2; i++) {
@@ -2027,6 +2121,34 @@ bool line_same(const Engine& e, const KeptLine& kept, const uint32_t (&words)[kL
     return kept2d::changes.none(kept.from.pieces, kept.from.since);
 }
 
+// Whether nobody reads the DS's own picture of a line that shows the 3D of the graphics card: the card puts the line
+// together itself, from big_lines. Its letters take their colours there, and so do the words of the controls.
+bool picture_unread(const Scanline& s) {
+    if (!kept2d::changes.on || g_redraw || g_keep_all || g_big_at_native || text_hd_debug() || g_words_wanted) return false;
+    if (!g_find_letters.load(std::memory_order_relaxed)) return true;
+    uint32_t tags = 0;
+    for (const auto& of_layer : s.letter)
+        for (const uint32_t tag : of_layer) tags |= tag;
+    return !tags;
+}
+
+// Puts the lines left out in Engine::screen, for what reads it after all (a light frame's picture, a savestate): the
+// 2D without the 3D, as when the lines are composed.
+void draw_left_out(Engine& e) {
+    for (uint32_t y = 0; y < uint32_t(kHeight); y++) {
+        if (!std::exchange(e.left_out[y], false) || e.big_lines.size() != size_t(kHeight)) continue;
+        const BigLine& line = e.big_lines[y];
+        uint16_t composed[kWidth];
+        const bool top3d[kWidth] = {};
+        for (int x = 0; x < kWidth; x++) {
+            const BigPixel& p = line.px[x];
+            const int layer[2] = {p.layer[0], p.layer[1]};
+            composed[x] = apply_effects(line.fx, p.color, layer, p.window, true, 31, p.obj_blend);
+        }
+        emit(line.bright, composed, top3d, kWidth, e.screen + y * kWidth);
+    }
+}
+
 void draw_line(Engine& e, bool engine_a, uint32_t y) {
     Scanline& s = g_scan;
     const Regs r(e);
@@ -2041,6 +2163,8 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
     s.mixed = false;
     s.dimmed = 0;
     if (!powered) {
+        e.drew(y);
+        e.left_out[y] = false;
         std::memset(s.composed, 0, sizeof s.composed);
         control_words_line(engine_a, y, s.composed, nullptr, nullptr, 0);
         emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
@@ -2051,11 +2175,13 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
     }
 
     const uint32_t display = (dispcnt >> 16) & (engine_a ? 3u : 1u);
+    // before the lines kept from the last frame, which are not looked at again
+    if (pixels_line(r, dispcnt, display, engine_a)) g_pixels_seen[engine_a ? 0 : 1] = true;
     const bool capturing = engine_a && g_capture_on;
     KeptLine* kept = nullptr;
     bool same = false, known = false;  // known: same, but all is drawn to compare it
     struct LineLeft {
-        bool whole, plain;
+        bool whole, plain, composed;
         uint32_t screen[kWidth];
         BigLine big;
         std::unique_ptr<Veil> veil;
@@ -2073,19 +2199,22 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         same = !capturing && line_same(e, *kept, words);
         if (same) kept->from.since = kept2d::changes.now;
         if (same && kept2d::changes.check) {
-            before.emplace(LineLeft{kept->whole, kept->plain, {}, {}, kept->veil.made ? std::make_unique<Veil>(kept->veil) : nullptr});
+            before.emplace(LineLeft{kept->whole, kept->plain, kept->composed, {}, {}, kept->veil.made ? std::make_unique<Veil>(kept->veil) : nullptr});
             std::memcpy(before->screen, out, sizeof before->screen);
             if (noting(engine_a)) std::memcpy(static_cast<void*>(&before->big), &e.big_lines[y], sizeof(BigLine));
             known = true;
             same = false;
         }
         if (same && kept->whole && !g_redraw && !g_keep_all) {
-            control_words_same_line(engine_a, y, kept->plain, r.h(kMasterBright));
+            if (kept->composed) control_words_same_line(engine_a, y, kept->plain, r.h(kMasterBright));
+            else control_words_no_line(engine_a);
             if (noting(engine_a)) e.big_frame |= e.big_lines[y].with_3d;
             move_ref_points(e, r);
             return;
         }
         if (same && kept->veil.made && !g_redraw && !g_keep_all) {
+            e.drew(y);
+            e.left_out[y] = false;
             std::memset(s.bg[0], 0, sizeof s.bg[0]);
             draw_3d_bg(r, y, s);
             compose_veiled(r, s, kept->veil);
@@ -2105,6 +2234,8 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         kept->valid = false;
         g_met_letters = false;
     }
+    if (!before || !before->whole) e.drew(y);
+    bool composed = true;  // `s.composed` and the rest of compose_line's are there
     bool with_3d = false;  // the line has the 3D's own picture in it
 
     if (display == 0 || (dispcnt & 0x80)) {  // display off or forced blank: white
@@ -2155,7 +2286,8 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         // The same is under and over the 3D for the third time: it may stay so. (Much of the game moves at every
         // second frame.)
         if (kept && (same || known) && with_3d && !g_met_letters && ++kept->times > 1) kept->veil.made = make_veil(e, r, s, shown, kept->veil);
-        compose_line(e, r, s, shown);
+        composed = !(without_3d && shown[0] && picture_unread(s));
+        if (composed) compose_line(e, r, s, shown);
         if (before && before->veil) {
             const auto drawn = std::make_unique<Scanline>(s);
             compose_veiled(r, s, *before->veil);
@@ -2181,17 +2313,23 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         }
         capture(y, source_a);
     }
-    control_words_line(engine_a, y, s.composed, s.mixed || s.dimmed ? s.plain : nullptr, s.plain_weight, r.h(kMasterBright), s.dimmed);
-    emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
+    e.left_out[y] = !composed;
+    if (composed) {
+        control_words_line(engine_a, y, s.composed, s.mixed || s.dimmed ? s.plain : nullptr, s.plain_weight, r.h(kMasterBright), s.dimmed);
+        emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
+    } else {
+        control_words_no_line(engine_a);
+    }
     if (noting(engine_a)) note_line(e, r, y, s, shown, layered, same);
     if (kept) {
         kept->valid = !g_met_letters && !capturing && display < 2;
         kept->whole = !with_3d;
         kept->plain = s.mixed || s.dimmed;
+        kept->composed = composed;
         kept->from.since = kept2d::changes.now;
     }
     if (before) {
-        kept_checked(g_met_letters || (before->whole && (before->plain != kept->plain || std::memcmp(before->screen, out, sizeof before->screen) != 0)) ||
+        kept_checked(g_met_letters || (before->whole && before->composed && composed && (before->plain != kept->plain || std::memcmp(before->screen, out, sizeof before->screen) != 0)) ||
                          (noting(engine_a) && std::memcmp(static_cast<void*>(&before->big), &e.big_lines[y], sizeof(BigLine)) != 0), "picture", y);
     }
     if (g_redraw || g_keep_all) keep_layers(e, r, y, s, shown, layered);
@@ -2261,11 +2399,14 @@ void gpu2d_keep_frame(bool on) {
 void gpu_render_line(uint32_t line) {
     if (g_keep_all) g_kept_lines = line == 0 ? 1 : g_kept_lines + 1;
     if (line == 0) {
+        g_words_wanted = control_words_wanted();
         g_capture_on = load32(memory().io.data() + kDispCapCnt) & 0x80000000;
         if (g_capture_on) g_last_capture = g_picture_number.load(std::memory_order_relaxed);
     }
     draw_line(g_engines[0], true, line);
     draw_line(g_engines[1], false, line);
+    if (line != uint32_t(kHeight) - 1) return;
+    for (int i = 0; i < 2; i++) g_pixels_shown[i].store(std::exchange(g_pixels_seen[i], false), std::memory_order_relaxed);
 }
 
 namespace {
@@ -2277,6 +2418,7 @@ struct Picture {
     bool cuts = false;  // redrawn too, by the graphics card
     bool keep_overlay[kHeight] = {};
     bool black_sides = false;  // picture_behind (widescreen.h), and no 3D on the sides
+    bool page_sides = false;   // gpu2d_page_sides
 };
 Picture g_pictures[2];
 
@@ -2299,7 +2441,15 @@ void build_picture(int i, int scale, bool again) {
             find_cuts();
             find_cut_pixels(e);
         }
-        p.on_card = gpu3d_backend()->layers(i, gpu3d_shown_slot(), pack_layers(e, scale, margin, p.keep_overlay, p.black_sides, p.cuts));
+        const auto pack = [&] { return pack_layers(e, scale, margin, p.keep_overlay, p.black_sides, p.cuts); };
+        Gpu3dLayers* there = kept2d::changes.on && !p.cuts ? gpu3d_backend()->layers_there(i) : nullptr;
+        if (there && pack_changed_lines(e, scale, margin, p.keep_overlay, p.black_sides, *there, g_packed[i])) {
+            if (kept2d::changes.check) kept_checked(there->words != pack().words, "layers", 0);
+            p.on_card = gpu3d_backend()->layers_again(i, gpu3d_shown_slot());
+        } else {
+            for (PackedFrom::Line& line : g_packed[i].line) line = {};
+            p.on_card = gpu3d_backend()->layers(i, gpu3d_shown_slot(), pack());
+        }
         gpu_add_scaled_work(uint64_t(std::chrono::nanoseconds(std::chrono::steady_clock::now() - since).count()), false);
         if (p.on_card && !(gpu3d_compare_due() && gpu3d_supersampling() == 1 && !host_fast_forward())) return;
         // Refused: the processor draws the 3D of this frame again, and the pictures from here on.
@@ -2308,6 +2458,7 @@ void build_picture(int i, int scale, bool again) {
         if (gpu3d_scale() != shown || gpu3d_margin() != (margin ? margin : gpu3d_margin())) {
             if (e.redraw)
                 for (art2d::Layer& layer : e.redraw->layer) layer.forget();
+            draw_left_out(e);
             p = {};  // the DS's own picture, at its size
             return;
         }
@@ -2351,6 +2502,26 @@ const uint32_t* picture_pixels(int i) {
 
 int top_engine() { return load32(memory().io.data() + kPowCnt1) & 0x8000 ? 0 : 1; }  // POWCNT1 bit 15: engine A on top
 
+// Whether the 4:3 part of this picture is a page the host may carry on (page_surround.h). A menu is. So is a card with
+// nothing in 3D (the two teams, the formation before a match), or with a picture behind (black_sides), if its edges are
+// plain; those of the town map are not, and the black stays beside it.
+bool page_sides(Engine& e, bool black_sides) {
+    static PageVerdict verdict;
+    const bool nothing = gpu3d_sides_empty() && !gpu3d_page_shown() && !gpu3d_menu_shown();
+    if (!nothing && !(black_sides && gpu3d_menu_only())) {
+        verdict = {};
+        return gpu3d_page_shown() || gpu3d_menu_only();
+    }
+    draw_left_out(e);
+    static PageEdges edges;
+    edges.left.resize(size_t(kHeight)), edges.right.resize(size_t(kHeight));
+    for (size_t y = 0; y < size_t(kHeight); y++) {
+        const uint32_t* row = e.screen + y * kWidth;
+        edges.left[y] = row[0] & 0xFFFFFF, edges.right[y] = row[kWidth - 1] & 0xFFFFFF;
+    }
+    return verdict.plain(edges.plain());
+}
+
 // The pictures of the two engines, from the lines written down and the 3D frame.
 void build_pictures(int scale, bool light) {
     for (int i = 0; i < 2; i++) {
@@ -2365,6 +2536,7 @@ void build_pictures(int scale, bool light) {
         p.redraw = g_redraw && e.redraw && on_processor;
         p.cuts = g_redraw && e.redraw && !on_processor && scale > 1 && scale <= art2d::kMaxScale;
         if ((scale == 1 && margin == 0 && !gpu3d_backend() && !g_big_at_native && !p.redraw) || !e.big_frame || e.big_lines.size() != size_t(kHeight) || light) {
+            draw_left_out(e);
             e.big_frame = false;
             continue;
         }
@@ -2375,6 +2547,7 @@ void build_pictures(int scale, bool light) {
         if (margin > 0) {
             compute_keep_overlay(e.big_lines.data(), kHeight, kWidth, p.keep_overlay);
             p.black_sides = gpu3d_sides_empty() && picture_behind(e.big_lines.data(), kHeight, kWidth);
+            p.page_sides = page_sides(e, p.black_sides);
         }
         build_picture(i, scale, false);
         e.big_frame = p.big;
@@ -2480,6 +2653,9 @@ void window_letters_3d(const Engine& e, std::vector<WindowGlyph>& out) {
 }
 
 }  // namespace
+
+bool gpu2d_page_sides() { return g_pictures[1 - top_engine()].page_sides; }
+bool gpu2d_movie(int screen) { return g_pixels_shown[screen == 0 ? top_engine() : 1 - top_engine()].load(std::memory_order_relaxed); }
 
 bool gpu2d_captures() {
     return load32(memory().io.data() + kDispCapCnt) & 0x80000000 || g_last_capture + 3 >= g_picture_number.load(std::memory_order_relaxed);
@@ -2587,6 +2763,7 @@ void gpu2d_state(StateIo& io) {
     io.section("GPU2");
     if (io.loading()) forget_kept();
     for (Engine& e : g_engines) {
+        draw_left_out(e);
         io.value(e.ref_x);
         io.value(e.ref_y);
         io.value(e.screen);
@@ -2611,6 +2788,7 @@ void gpu2d_state(StateIo& io) {
 void gpu2d_frame_inputs(StateIo& io) {
     if (io.loading()) forget_kept();
     for (Engine& e : g_engines) {
+        draw_left_out(e);
         io.value(e.screen);
         io.value(e.big_frame);
         io.vector(e.big_lines);

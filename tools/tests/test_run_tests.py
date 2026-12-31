@@ -18,8 +18,8 @@ class PartsTest(unittest.TestCase):
 
     def test_ci_runs_all_the_parts(self):
         text = WORKFLOW.read_text(encoding="utf-8")
-        for part in ("1/2", "2/2", "1/1"):
-            self.assertIn(f'part: "{part}"', text)
+        for part in ("1/2", "2/2"):
+            self.assertEqual(text.count(f'part: "{part}"'), 2)  # Linux, Windows
 
 
 if __name__ == "__main__":

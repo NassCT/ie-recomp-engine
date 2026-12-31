@@ -24,7 +24,8 @@ Any program that writes an OBJ with its materials does. In Blender: File › Exp
 - **Size.** A player is 2 high and walks 4.7 a second or so. `y` goes up, the camera looks from the south (`+z`) down to
   the north. The game's rooms are about 25 by 20. Nothing further than 500 from the middle.
 - **Materials.** One image texture each, PNG, its sides 8, 16, 32... 1024. 16 colours are best, 256 the most; what is
-  half see-through or more is a hole. A texture repeats over a face as the UVs say.
+  half see-through or more is a hole. When more than an eighth of a picture is partly see-through, such as a soft
+  shadow or a window, it stays so, in 8 degrees and 32 colours. A texture repeats over a face as the UVs say.
 - **Light.** There is none: paint it on the vertices (the colour multiplies the texture). Without colours, the sides are
   drawn a little darker than the tops.
 - **Faces** are seen from the front only. Two faces at the same height flicker: leave 0.05 between them.

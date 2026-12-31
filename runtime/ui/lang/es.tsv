@@ -582,8 +582,11 @@ Extra time	Prórroga
 Penalty shoot-out	Tanda de penaltis
 Full time	Final del partido
 Match disputed (Elo %s)	Partido en disputa (Elo %s)
+Match disputed	Partido en disputa
 Match cancelled (Elo %s)	Partido cancelado (Elo %s)
+Match cancelled	Partido cancelado
 Match completed (Elo %s)	Partido terminado (Elo %s)
+Match completed	Partido terminado
 Disconnected	Desconectado
 Reconnecting...	Reconectando...
 Reconnected	Reconectado
@@ -1286,7 +1289,7 @@ Theme	Tema
 The look of the launcher, of this menu and of the modern menus.	El aspecto del launcher, de este menú y de los menús modernos.
 Game menus	Menús del juego
 Modern menus	Modernos
-DS original: the console's own screens. Modern: the menu, Players and Items on large pages, in your theme. The other screens stay the DS's.	DS original: las pantallas de la consola. Modernos: el menú, Jugadores y Objetos en páginas grandes, con tu tema. Las demás pantallas siguen siendo las de la DS.
+DS original: the console's own screens. Modern: the menu, its pages, the shops and the save, in your theme. The other screens stay the DS's.	DS original: las pantallas de la consola. Modernos: el menú, sus páginas, las tiendas y el guardado, con tu tema. Las demás pantallas siguen siendo las de la DS.
  is not in the mod	 no está en el mod
  is larger than 16 MiB	 supera los 16 MiB
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 está fuera de files/, data/, overlays/, hd/ y music/ (ignorado)
@@ -1400,3 +1403,12 @@ Won %s. The next team is stronger! Hold L + R to stop here.	Has ganado %s. ¡El 
 %s: the tournament ends here.	%s: el torneo termina aquí.
 The tournament is over. Your game is as you left it.	El torneo ha terminado. Tu partida está como la dejaste.
 The match could not start. Your game is as you left it.	El partido no ha podido empezar. Tu partida está como la dejaste.
+TRAVEL	VIAJE
+Train between the two games	Tren entre los dos juegos
+At the station, an agent takes you to the other game, and back. Your game is saved before the train leaves.	En la estación, un empleado te lleva al otro juego y te trae de vuelta. La partida se guarda antes de que salga el tren.
+%s is missing: add its cartridge in the launcher.	Falta %s: añade su cartucho en el launcher.
+%s has no save yet: start a game there first.	%s aún no tiene partida guardada: empieza una primero.
+Restart the game for this change. Quick saves made with the train and without it are kept apart.	Reinicia el juego para aplicar el cambio. Los guardados rápidos hechos con el tren y sin él se guardan por separado.
+In your save of %s, the station is still closed: go on with the story there.	En tu partida de %s, la estación aún está cerrada: avanza en su historia.
+You came by train: it runs until you close both games.	Has venido en tren: funciona hasta que cierres los dos juegos.
+The train cannot run with the mods in use.	El tren no puede funcionar con los mods en uso.

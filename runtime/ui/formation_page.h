@@ -70,11 +70,11 @@ void form_card(ImDrawList* dl, SDL_Renderer* renderer, const FormationView& v, c
     }
 }
 
-// What the mouse does with a card between two pictures, and the face that follows it.
-void form_drag(ImDrawList* dl, SDL_Renderer* renderer, const FormationView& v, float side) {
+// What the mouse does with a card between two pictures. True: the one carried follows it.
+bool form_drag(const FormationView& v) {
     FormDrag& d = g_form_drag;
     const PageMouse& m = g_kit.mouse;
-    if (!m.inside) return;
+    if (!m.inside) return false;
     const int over = std::exchange(d.over, -1);
     if (m.clicked && !m.lost) {  // before the button's end: a quick click can hold both
         if (v.mode == FormMode::Carry && over >= 0) g_kit.clicked = kFormPick + over;
@@ -87,19 +87,25 @@ void form_drag(ImDrawList* dl, SDL_Renderer* renderer, const FormationView& v, f
         else if (d.place >= 0 && !m.lost && over == d.place) g_kit.clicked = kFormPick + over;  // pressed and let go: a click
         d.place = -1;
         d.moving = false;
-        return;
+        return false;
     }
-    if (d.place < 0) return;
+    if (d.place < 0) return false;
     if (!d.moving) {
-        if (std::hypot(m.x - d.from.x, m.y - d.from.y) < U(6)) return;
+        if (std::hypot(m.x - d.from.x, m.y - d.from.y) < U(6)) return false;
         d.moving = true;
         d.before = d.place;
         g_kit.clicked = kFormDrag + d.place;
-        return;
+        return false;
     }
-    if (!v.dragged || v.carried < 0) return;  // not yet, or refused
+    if (!v.dragged || v.carried < 0) return false;  // not yet, or refused
     if (over >= 0 && over != d.before) g_kit.clicked = kFormOver + (d.before = over);
-    const float high = side * 0.31f;  // a plate that follows the mouse
+    return true;
+}
+
+// The plate that follows the mouse.
+void form_held(ImDrawList* dl, SDL_Renderer* renderer, const FormationView& v, float side) {
+    const PageMouse& m = g_kit.mouse;
+    const float high = side * 0.31f;
     const ImVec2 lo(m.x - side * 0.3f, m.y - high * 0.6f), hi(lo.x + side, lo.y + high);
     TeamView held;
     held.team[0] = v.players[v.carried];
@@ -111,7 +117,10 @@ void form_drag(ImDrawList* dl, SDL_Renderer* renderer, const FormationView& v, f
 
 }  // namespace
 
+int themed_formation_page(Config& config, SDL_Renderer* renderer, const FormationView& v, const PageMouse& mouse);  // themed_formation.h
+
 int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_formation_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1;
@@ -198,7 +207,7 @@ int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& 
         }
         if (v.count > kFormShown) page_scroll(dl, x1 - 5 * fit, list, end, v.scroll, kFormShown, (v.count + kFormColumns - 1) / kFormColumns * kFormColumns);
 
-        form_drag(dl, renderer, v, plate);
+        if (form_drag(v)) form_held(dl, renderer, v, plate);
         const TeamPlayer& who = v.players[v.place];
         switch (v.mode) {
             case FormMode::Team:

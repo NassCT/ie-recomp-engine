@@ -210,6 +210,15 @@ int main() {
         keep_in_range(p, f);
         CHECK(p.mode <= int(FormMode::Options) && p.place < kFormPlaces && p.carried < kFormPlaces && p.line == 0 && p.scroll == 0 && p.swapped[1] < kFormPlaces);
     }
+    {  // "Leave" takes the place of "Back": a double click there does not close the page
+        const Facts f = eleven();
+        Page p;
+        keep_in_range(p, f);
+        set(p, FormMode::Shapes);
+        CHECK(click(p, f, kFormBack).leave == Leave::No && mode_of(p) == FormMode::Team && click(p, f, kFormBack).leave == Leave::No);
+        p.quiet = 0;
+        CHECK(click(p, f, kFormBack).leave == Leave::Back);
+    }
     if (!g_failed) std::printf("ok\n");
     return g_failed != 0;
 }

@@ -31,6 +31,7 @@ against 11) with `NTR_WATCH` (who reads and writes a RAM range), `NTR_POKE` and 
 | 0x94 | 2 | FP now (goes down as he runs, up when he rests) |
 | 0x96 | 2 | TP now |
 | 0x98 | 6 × 2 | The ids of his six techniques (0: none); their levels at 0xA4 |
+| 0xAA | 1 | His level |
 | 0xD0 | 0x16 | The match stats: two halfwords and their resets (+0x04, +0x06), then at **+0x08 the 7 stats the match uses** and at **+0x0F the 7 base stats**, in the order kick, body, control, guard, speed, stamina, guts (as `units.dat`, [`IE2-DATA.md`](IE2-DATA.md)) |
 | 0xE8 | 4 | Pointer to the player's place |
 | 0xEC | 4 | Pointer to the player's order |
@@ -110,8 +111,10 @@ takes a teammate within 32 px. It does not look for the most open receiver.
 
 - Duel results: `0x0217DA60` (ov094) compares the two players' powers (`0x0206A130` for an action type 4 to
   10: 4, 5 and 6 the holder's three commands, 7 and 8 the defender's, 9 and 10 the special cases), with a
-  random chance by the difference of a stat (+0xAA) for the cases decided outright (`rand(100)` against 90, 50,
-  40… %).
+  first roll on the **levels** (+0xAA): a keeper the game plays, more than 6 levels above the shooter, saves outright
+  5 % of the shots, 8 % above 8, 10 % above 10, 20 % above 12, 30 % above 14, 40 % above 16, 50 % above 18, 90 % above
+  20; a shooter the game plays scores outright by the same table (from 6). The powers are compared only after that. The
+  same code in IE1 (ov087). Read in the code and seen in matches: shots stronger than the save, held.
 - Field duels (the duel screen, match state `0x0B`): `0x02076570` (main) calls `0x02076280`, which takes the
   power of both commands with `0x0206A130` (match, player, command, type): type 1 for the holder's basic command,
   3 for the defender's (see "The commands of a duel").

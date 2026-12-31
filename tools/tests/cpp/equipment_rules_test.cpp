@@ -145,6 +145,15 @@ int main() {
         press(p, g, kX, 0);
         CHECK(press(p, g, kA, 0).best && mode_of(p) == EquipMode::Slots && !click(p, g, kEquipYes).best);
     }
+    {  // "Leave" takes the place of "Back": a double click there does not close the page
+        const Facts f = bag();
+        Page p;
+        keep_in_range(p, f);
+        set(p, EquipMode::List);
+        CHECK(click(p, f, kEquipBack).leave == Leave::No && mode_of(p) == EquipMode::Slots && click(p, f, kEquipBack).leave == Leave::No);
+        p.quiet = 0;
+        CHECK(click(p, f, kEquipBack).leave == Leave::Back);
+    }
     if (!g_failed) std::printf("ok\n");
     return g_failed != 0;
 }

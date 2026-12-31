@@ -5,7 +5,16 @@ other game, without the launcher. Only the trip: no item or level goes from one 
 either, unless the guest below is turned on.
 
 `[game] station = true` in the settings file of the game one leaves from (or `NTR_STATION=1`). The game the train opens
-has its train too, to come back, whatever its own setting. Nothing in the pause menu.
+has its train too, to come back, whatever its own setting.
+
+**The switch** is « Train between the two games » on the pause menu's Game page, shown with `NTR_TRIALS=1` only until the
+owner has seen it. It counts from the next start of the game. As the square stays empty when the other game is not
+ready, a line under it says why (`station_report`, read again each time the menu opens): the other game is not beside
+this one, it has no save, its station is still closed, the game must be
+restarted, or a mod changed the scripts the agent goes into. During a trip the switch is greyed: the train runs until both
+games are closed. A cartridge without a train shows
+the switch greyed. The launcher has the same switch and the same lines (`src-tauri/src/train.rs`), one setting for both
+games.
 
 ## What the player sees
 
@@ -77,7 +86,8 @@ Jim Wraith in IE2's eleven and "Défi", with the ball in a match.
 Known and rare: the same player joining by himself between the exclusion and the next save is taken for the guest; quick
 saves made after he left say they are empty at the next launch.
 
-Still to do before it is offered to players: Windows, Blizzard, the other languages, a guest's technique in IE2.
+Still to do before it is offered to players: Windows, Blizzard, the other languages. Seen in IE2: Jim Wraith (IE1) in the
+eleven, using his technique « Spirale de défense » in a match, and dribbling past an opponent.
 
 ## Limits
 

@@ -19,6 +19,7 @@ struct RecordsLine {
 struct RecordsView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     int hours = 0, minutes = 0;
     int friendlies = 0, challenges = 0, recruited = 0, members = 0;
     int index = 0, shirts = 0;  // in hundredths

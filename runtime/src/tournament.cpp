@@ -25,6 +25,8 @@ constexpr uint32_t per_game(uint32_t ie1, uint32_t ie2) { return moved(NTR_BP_GA
 
 constexpr uint32_t kMatch = per_game(0x020E8E00u, 0x020E8720u);
 constexpr uint32_t kChooseMatch = per_game(0x0206CD78u, 0x0206DC84u);  // (match, record of games.dat): 0 when there is none
+constexpr uint32_t kRuleFlags = kMatch + 0x22C + 6;  // of the match's rule: what may follow a half
+constexpr uint16_t kCupRule = 0x04 | 0x08 | 0x10;    // extra time, its second half, the shoot-out
 constexpr uint32_t kSetLevel = per_game(0x0206CCA4u, 0x0206DB94u);     // (match, level or 0, 0: from the average of the team)
 constexpr uint32_t kTeamLevel = per_game(0x0206B4B8u, 0x0206C2A8u);    // (match, team): the average level
 constexpr uint32_t kAskMode = per_game(0x0203E2FCu, 0x0203E400u);      // the application's next mode
@@ -204,6 +206,8 @@ void tournament_frame(const TournamentWorld& world) {
         }
         break;
     case Phase::Match:
+        // As in the cup of the story: a friendly stops at a draw. The game reads its rule again while the match opens.
+        if (world.in_match) wr16(kRuleFlags, rd16(kRuleFlags) | kCupRule);
         if (!g.playing) {
             g.playing = world.in_match && rd8(kOver) == 0;
             if (g.playing) rewind_clear();  // it stops at this match

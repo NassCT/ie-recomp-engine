@@ -266,15 +266,24 @@ and losses). Each match below was recorded as `completed`, both reports alike, a
 | IE2 (31 December): English, both; French and English; English and Spanish | none added | clock hurried, goals put back to 0: a shoot-out | 5 - 4 each time, 12 kicks, 0 different |
 | IE2 (31 December): Italian (host) against French | 40 ms ± 10, 1 % | the same | 0 - 3, 6 kicks, 0 different |
 | IE2 (31 December): French against English Blizzard | 20 ms ± 5 | the same | 4 - 3, 10 kicks, 0 different |
+| IE2 (31 December): French Firestorm against Italian Blizzard | 20 ms ± 5 | the same | 4 - 5, 12 kicks, 0 different |
+| IE2 (31 December): Spanish Blizzard (host) against French Blizzard | 40 ms ± 10, 1 % | the same | 7 - 6, 18 kicks, 0 different |
+| IE1 (31 December): French against Italian | 20 ms ± 5 | the same | 4 - 5, 12 kicks, 0 different |
 | IE1 (31 December): French and Spanish, met through the friendly queue | 20 ms ± 5 | the same | 12 - 11, 26 kicks, 0 different |
 
 A player who closes the game: the other one is back in the world at once; when that last word is lost, after the server's 30 s. The same when that
 player's connection is taken over by a second game (30.5 s measured on 31 December; before, the other one waited for ever).
 
+The rematch on IE1 (31 December, French, two windows, no delay added, `win rematch=H,H...`, the clock hurried): five matches in two
+sessions, each recorded as `completed` with both reports alike. The first pair played two whole matches to a shoot-out (4 - 5, then
+1 - 3; 21 kicks, 0 different), the second asked with "Rematch" and accepted from the other card. The second pair (short matches, one goal
+written in memory) asked at the same moment (one match opens); then one player went on, was asked at the top of the screen and refused,
+and asked in turn from the other's card, which was accepted. A player who has left: "is no longer online".
+
 `fps=` above 120 sends more than the server's 7200 messages a minute: they are dropped until the minute ends, the match stalls and can
 end with « the link is too far behind ». The bench only: a real game sends 60 a second.
 
-Not checked: the Italian IE1 through a server; more than 32 real kicks; the rematch on IE1; a full match at full speed; a real
+Not checked: more than 32 real kicks; a full match at full speed; a real
 gamepad; two PCs over the Internet; a person playing instead of the bot; Windows.
 
 The shoot-out, kick by kick on both sides: two games linked on one PC, the pictures not drawn, the choices answered early, at

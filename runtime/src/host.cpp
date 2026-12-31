@@ -192,6 +192,7 @@
 #include "host_helpers.h"
 #include "gpu3d_backend.h"
 #include "host_native3d.h"
+#include "page_surround.h"
 #include "perf_warning.h"
 #include "photo_camera.h"
 #include "phone_lifecycle.h"
@@ -512,6 +513,8 @@ struct Video {
     SDL_Texture* smaa_weights[2] = {};
     uint64_t smaa_edges_frame[2] = {}, smaa_weights_frame[2] = {};
     SDL_Texture* post[2] = {};
+    SDL_Texture* page_edges = nullptr;    // the colours beside a 4:3 page, a column for each side (page_surround.h)
+    int page_edges_h = 0;                 // its rows; 0 without the picture's pixels: the picture's own columns then
     SDL_Texture* small_fading = nullptr;  // the small screen while it fades (draw_small_fading)
     uint64_t post_frame[2] = {};
 
@@ -1720,7 +1723,7 @@ Interface interface_setting() {
 }
 
 // [video] theme and game_menus (Display page): the look of our menus, and whether the game shows them or the DS's own. The
-// phone, the online game and a replay keep the game's screens. The pause menu has the theme either way.
+// phone, a second window, the online game and a replay keep the game's screens. The pause menu has the theme either way.
 // One switch for the themes. false: only Inazuma and "DS original" are listed, the DS's own menus and the pause menu's own look, whatever the settings
 // file says (it is kept). The launcher has the same switch (`themesOffered` in source.ts). NTR_THEME asks for one in a test.
 constexpr bool kThemesOffered = false;
@@ -1730,7 +1733,7 @@ bool themes_offered() {
 }
 
 PageTheme theme_setting() {
-    if (!themes_offered() || interface_setting() == Interface::New || g_video.phone || online_rules()) return PageTheme::None;
+    if (!themes_offered() || interface_setting() == Interface::New || g_video.phone || g_video.second_window || online_rules()) return PageTheme::None;
     if (!same_text(g_app.config.get("video", "game_menus"), "modern")) return PageTheme::None;
     const std::string v = g_app.config.get("video", "theme");
     return same_text(v, "arcade") ? PageTheme::Arcade : same_text(v, "victory_light") ? PageTheme::VictoryLight : same_text(v, "victory_dark") ? PageTheme::VictoryDark : PageTheme::Inazuma;
@@ -4296,6 +4299,10 @@ void draw_one(int place, int which, const SDL_FRect& at) {
     else if (SDL_Texture* src = screen_source(which)) SDL_RenderTexture(g_video.renderer, src, nullptr, &dst);
     window_text::draw(g_video.renderer, which, dst, std::max(0, g_video.margin[which]), output_scale());
     if (cut) SDL_SetRenderClipRect(g_video.renderer, nullptr);
+    if (which == 0 && field_menu_hides_top()) {
+        SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
+        SDL_RenderFillRect(g_video.renderer, &at);
+    }
 }
 
 void draw_stylus_cursor_in(SDL_Renderer* renderer, const SDL_FRect& r);  // below, with overlays
@@ -4343,20 +4350,44 @@ bool menu_panel_here() {
     return state && state->on_field() && gpu2d_light() <= 0;
 }
 
-// The large picture moved beside the small screen (overlay_main_rect): the band it leaves takes the
-// colour its side columns have there, line by line.
-void draw_beside_band(int which, const SDL_FRect& r, float ox, float k) {
-    if (which != 1 || g_video.margin[1] <= 0 || !gpu3d_sides_empty()) return;
-    SDL_Texture* src = screen_source(which);
-    float tw = 0, th = 0;
-    if (!src || !SDL_GetTextureSize(src, &tw, &th)) return;
+// A page of the game in a wide window: nothing beside its 4:3 part, and no movie.
+bool page_in_wide_window(int margin) {
+    return g_video.widescreen > 0 && (margin <= 0 || gpu3d_sides_empty()) && !gpu2d_movie(1);
+}
+
+// The side columns the bands start from: those of the picture when it has its own (a sky, the black beside the town map, a
+// pitch on one side), none for a page: its 4:3 part then goes on.
+int page_side_columns(int margin) { return margin <= 0 || gpu2d_page_sides() ? 0 : margin; }
+
+// What a 4:3 page leaves of the large screen's area, beside it and around it (it moves and shrinks for the small screen,
+// overlay_main_rect): the page's edges carried on (page_surround.h). `r` is the whole picture, side columns included.
+void draw_page_bands(int which, const SDL_FRect& r, float ox, float oy, float k) {
+    const int margin = std::max(0, g_video.margin[1]);
+    if (which != 1 || !page_in_wide_window(margin)) return;
     int w, h;
     logical_size(w, h);
-    const float from = ox, to = ox + float(w) * k;
-    const SDL_FRect last = {tw - 1, 0, 1, th}, first = {0, 0, 1, th};
-    const SDL_FRect right = {r.x + r.w, r.y, to - r.x - r.w, r.h}, left = {from, r.y, r.x - from, r.h};
-    if (right.w > 0) SDL_RenderTexture(g_video.renderer, src, &last, &right);
-    if (left.w > 0) SDL_RenderTexture(g_video.renderer, src, &first, &left);
+    const SDL_FRect area = overlay_main_area(float(w), float(h));
+    const float x0 = ox + area.x * k, y0 = oy + area.y * k;
+    const int own = page_side_columns(margin), skip = margin - own;
+    const float columns = float(kScreenWidth + 2 * margin), side = r.w * float(skip) / columns;
+    SurroundRect part = {0, 0, 2, float(g_video.page_edges_h)};
+    float tw = 2, th = part.h;
+    SDL_Texture* tex = g_video.page_edges;
+    if (!g_video.page_edges_h || !tex) {
+        tex = screen_source(which);
+        if (!tex || !SDL_GetTextureSize(tex, &tw, &th)) return;
+        part = {tw * float(skip) / columns, 0, tw * float(kScreenWidth + 2 * own) / columns, th};
+    }
+    static constexpr int kIndex[6] = {0, 1, 2, 0, 2, 3};
+    for (const SurroundQuad& quad : page_surround({r.x + side - x0, r.y - y0, r.w - 2 * side, r.h}, area.w * k, area.h * k, part, tw, th)) {
+        if (quad[1].x <= quad[0].x) continue;
+        SDL_Vertex v[4];
+        for (size_t i = 0; i < 4; i++) {
+            const SurroundPoint& p = quad[i];
+            v[i] = {{x0 + p.x, y0 + p.y}, {p.light, p.light, p.light, 1.0f}, {p.u, p.v}};
+        }
+        SDL_RenderGeometry(g_video.renderer, tex, v, 4, kIndex, 6);
+    }
 }
 
 void draw_dialogue_in(const SDL_FRect& area, bool live);  // below, with the overlays
@@ -4371,6 +4402,7 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
     if (with_stylus) g_map.shown = 0, g_dialogue.shown = false, g_dialogue.answers.clear(), g_dialogue.area = {}, g_button.shown = false, g_button.places.clear();
     auto place = [&](int slot, int which, const SDL_FRect& r) {
         draw_one(slot, which, scaled(r));
+        if (g_video.free_shape && !g_video.phone && !g_video.second_window && which == overlay_main()) draw_page_bands(which, scaled(r), ox, oy, k);
         if (which == 1) {
             int w, h;
             logical_size(w, h);  // it may go beside the large 4:3 picture, never above or below it
@@ -4401,7 +4433,6 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
     if (g_video.free_shape) {
         const int big = overlay_main(), small = 1 - big;
         if (screen_rect(big, r)) {
-            draw_beside_band(big, scaled(r), ox, k);
             place(big, big, r);
             if (with_stylus && big == 1) draw_stylus_cursor_in(g_video.renderer, scaled(r));
         }
@@ -4478,6 +4509,36 @@ bool upload_screen_texture(SDL_Renderer* r, SDL_Texture*& tex, int& cur_w, int& 
 // [accessibility]: colour-vision filter and flash limiter on the finished screens (accessibility.h).
 a11y::ScreenFilters g_a11y;
 
+// The colours the bands beside the touch screen's page take (draw_page_bands).
+void upload_page_edges(const uint32_t* pixels, int scale, int margin) {
+    g_video.page_edges_h = 0;
+    if (!page_in_wide_window(margin) || native3d::on_card(pixels)) return;
+    static PageEdges edges;
+    const int width = (kScreenWidth + 2 * margin) * scale, height = kScreenHeight * scale;
+    const int skip = (margin - page_side_columns(margin)) * scale;
+    edges.left.resize(size_t(height)), edges.right.resize(size_t(height));
+    for (int y = 0; y < height; y++) {
+        const uint32_t* row = pixels + size_t(y) * width;
+        edges.left[y] = row[skip] & 0xFFFFFF, edges.right[y] = row[width - 1 - skip] & 0xFFFFFF;
+    }
+    edges.clean();
+    static std::vector<uint32_t> columns;
+    columns.resize(size_t(height) * 2);
+    for (size_t y = 0; y < size_t(height); y++) columns[2 * y] = edges.left[y], columns[2 * y + 1] = edges.right[y];
+    float had = 0;
+    if (g_video.page_edges && SDL_GetTextureSize(g_video.page_edges, nullptr, &had) && int(had) != height) {
+        SDL_DestroyTexture(g_video.page_edges);
+        g_video.page_edges = nullptr;
+    }
+    if (!g_video.page_edges) {
+        g_video.page_edges = SDL_CreateTexture(g_video.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 2, height);
+        if (!g_video.page_edges) return;
+        SDL_SetTextureBlendMode(g_video.page_edges, SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(g_video.page_edges, SDL_SCALEMODE_LINEAR);
+    }
+    if (SDL_UpdateTexture(g_video.page_edges, nullptr, columns.data(), 2 * 4)) g_video.page_edges_h = height;
+}
+
 void upload_screens(const uint32_t* top, int top_scale, int top_margin, const uint32_t* bottom, int bottom_scale,
                     int bottom_margin, bool again = false) {
     const uint32_t* pixels[2] = {top, bottom};
@@ -4518,6 +4579,7 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
             g_video.margin[i] = margins[i];
         }
     }
+    if (bottom_scale > 0 && pixels[1]) upload_page_edges(pixels[1], bottom_scale, bottom_margin);
     if (g_sub.renderer) {
         const int sub = second_win::secondary_screen(g_video.swap);
         upload_second_screen(sub, pixels[sub], scales[sub], margins[sub]);
@@ -4985,6 +5047,8 @@ void shutdown_sdl() {
     for (SDL_Texture*& t : g_video.smaa_edges) drop_tex(t);
     for (SDL_Texture*& t : g_video.smaa_weights) drop_tex(t);
     drop_tex(g_video.small_fading);
+    drop_tex(g_video.page_edges);
+    g_video.page_edges_h = 0;
     for (SDL_Texture*& t : g_video.post) drop_tex(t);
     if (g_video.renderer) {
         window_text::forget();
@@ -9601,6 +9665,11 @@ ui::SettingsOptions menu_options() {
         card_retry_save();  // card_frame does not run in the menu
         return card_save_unwritten();
     };
+    if (opts.trials && !opts.online) {  // hidden for now: the save of the other game is not read for nothing
+        const StationReport r = station_report();
+        opts.train = {r.news != StationNews::NoLine, r.news >= StationNews::NoSave, r.news >= StationNews::Closed,
+                      r.news == StationNews::Ready, station_on(), station_failed(), station_forced(), r.to_ie2 ? "Inazuma Eleven 2" : "Inazuma Eleven"};
+    }
     opts.match_duels = match_ai_duels_supported();
     opts.ground_marks = sky_has_ground();
     opts.match_difficulty = match_ai_supported() && !online_rules();  // off online: not shown there
