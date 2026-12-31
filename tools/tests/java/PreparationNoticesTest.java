@@ -136,7 +136,7 @@ public final class PreparationNoticesTest {
         try {
             Files.createSymbolicLink(new File(root, NOTICE).toPath(), secret.toPath());
             // Java before 24 does not follow a link on Windows: only Android and Linux can tell it here.
-            if (!new File(root, NOTICE).getCanonicalFile().equals(new File(root, NOTICE).getAbsoluteFile())) fails(kit::readNotices);
+            if (new File(root, NOTICE).getCanonicalFile().equals(secret.getCanonicalFile())) fails(kit::readNotices);
         } catch (UnsupportedOperationException | java.nio.file.FileSystemException ignored) {
             // Some test hosts prohibit symlink creation.
         }

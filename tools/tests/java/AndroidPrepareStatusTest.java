@@ -70,6 +70,11 @@ public final class AndroidPrepareStatusTest {
             first.destroyForcibly();
             check(first.waitFor(10, TimeUnit.SECONDS), "compiler killed");
             s = state.read();
+            // Windows gives back the lock of an ended process a little later.
+            for (int i = 0; s.active && i < 100; i++) {
+                Thread.sleep(50);
+                s = state.read();
+            }
             check(s.interrupted() && s.percent == 35, "interruption retained after process death");
         } finally {
             if (first.isAlive()) first.destroyForcibly();

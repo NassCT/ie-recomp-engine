@@ -137,6 +137,11 @@ public final class AndroidPrepareStatusV2Test {
             child.destroyForcibly();
             check(child.waitFor(10, TimeUnit.SECONDS), "compiler killed");
             PrepareStatus.Snapshot stopped = state.read();
+            // Windows gives back the lock of an ended process a little later.
+            for (int i = 0; stopped.active && i < 100; i++) {
+                Thread.sleep(50);
+                stopped = state.read();
+            }
             check(stopped.interrupted() && stopped.stage == PrepareStatus.STAGE_UNKNOWN && stopped.compile == null
                     && stopped.elapsedMs == 1234, "interrupted snapshot has no live measurement");
         } finally { if (child.isAlive()) child.destroyForcibly(); }
