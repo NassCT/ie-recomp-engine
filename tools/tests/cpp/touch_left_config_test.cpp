@@ -57,5 +57,15 @@ int main(int argc, char** argv) {
     CHECK(ntr::config_load(path.string(),restored));
     CHECK(!restored.get_bool("touch","left_handed"));
     trials(false);
+    // The changed rules of a match: in no default text, yet a saved file keeps them where they are read.
+    {
+        std::ofstream out(path);
+        out << "[game]\nmatch_rules = luck 0, elements 200\n[touch]\ncontrols = auto\n";
+    }
+    CHECK(ntr::config_load(path.string(),cfg));
+    CHECK(ntr::config_save(saved.string(),cfg));
+    ntr::Config kept;
+    CHECK(ntr::config_load(saved.string(),kept));
+    CHECK(kept.get("game","match_rules")=="luck 0, elements 200" && kept.get("touch","controls")=="auto");
     std::puts("ok");
 }

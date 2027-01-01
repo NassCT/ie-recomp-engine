@@ -75,6 +75,7 @@
 #include "game_files.h"
 #include "game_text.h"
 #include "known_dumps.h"
+#include "match_rules.h"
 #include "mod_data.h"
 #include "mod_program.h"
 #include "mods_native.h"
@@ -155,6 +156,7 @@ struct ActiveMod {
 };
 std::vector<ActiveMod> g_active_mods;
 std::vector<std::string> g_left_out;  // mods_left_out_online
+std::vector<std::string> g_refused;   // mods_refused
 
 // A file of a mod in use that the runtime reads itself, when it needs it.
 struct ModAsset {
@@ -1088,6 +1090,7 @@ uint64_t apply_data(bool& overrides_text) {
         std::string error;
         if (!mod_data_apply(mod.data, mod.folder, data_source(mod), owners, out, warnings, error)) {
             NTR_LOG("[mods] %s: error: %s: %s (its other files stay on)\n", mod.folder.c_str(), kModDataFile, error.c_str());
+            g_refused.push_back(mod.name);
             continue;
         }
         for (const std::string& w : warnings) NTR_LOG("[mods] %s: %s: %s\n", mod.folder.c_str(), kModDataFile, w.c_str());
@@ -1149,6 +1152,7 @@ AppliedMods apply_mods() {
         for (const std::string& e : mod.errors) NTR_LOG("[mods] %s: error: %s\n", mod.folder.c_str(), e.c_str());
         if (!mod.errors.empty()) {
             NTR_LOG("[mods] %s is off because of the errors above\n", mod.folder.c_str());
+            g_refused.push_back(mod.name.empty() ? mod.folder : mod.name);
             continue;
         }
         const bool versioned = !mod.version.empty();
@@ -1276,6 +1280,7 @@ AppliedMods apply_mods() {
 
 void mods_apply() {
     match_ai_install_hooks();  // the runtime's own hooks come before the native mods'
+    match_rules_install_hooks();
     closed_services_install_hooks();
     button_play_install_hooks();
     native_pages_install_hooks();
@@ -1305,6 +1310,7 @@ void mods_apply() {
 }
 
 const std::vector<std::string>& mods_left_out_online() { return g_left_out; }
+const std::vector<std::string>& mods_refused() { return g_refused; }
 
 void mods_shutdown() {
     mods_native_shutdown();

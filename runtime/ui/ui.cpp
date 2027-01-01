@@ -628,8 +628,9 @@ float sk_width(const char* label, const char* icon_name, SkSize size) {
 // rest of the line; the content is centred or, with `left`, starts at the padding. It is an
 // invisible button underneath, so keyboard and gamepad navigation treat it like any other.
 bool sk(const char* label, const char* icon_name, Tone tone, SkSize size, float width = 0, bool left = false,
-        const char* id = nullptr) {
-    const SkMetrics m = metrics(size);
+        const char* id = nullptr, float height_css = 0) {
+    SkMetrics m = metrics(size);
+    if (height_css > 0) m.height = height_css;
     const float natural = sk_width(label, icon_name, size);
     if (width == 0) width = natural;
     if (width < 0) width = ImGui::GetContentRegionAvail().x;
@@ -1514,6 +1515,8 @@ struct LastDevice {
 };
 LastDevice g_last_device;
 // The stylus (a click in the game, a finger) used after any key or button: the game's own pictures and words stay.
+SDL_JoystickID g_held_pad = 0;  // the gamepad used last, with no key nor click since; 0: none
+bool g_pad_gone = false;        // it was unplugged, and nothing was pressed since
 bool g_stylus_last = false;
 
 bool pad_connected() {
@@ -2029,9 +2032,9 @@ void font_row() {
     if (was_ds && !same(get("video", "text_font"), "ds") && config_3d_scale(*g_session.config, kMax3dScale) == 1) store("video", "resolution_3d", "auto");
 }
 
-// [video] theme and game_menus: the look of our menus, and where they show. The phone's layout keeps the game's screens.
+// [video] theme and game_menus: the look of our menus, and where they show. An upright phone keeps the game's screens.
 void theme_rows() {
-    if (!g_session.options.pages || same(get("video", "layout"), "phone")) return;
+    if (!g_session.options.pages || (!g_session.options.themes && same(get("video", "layout"), "phone"))) return;
     section(L("APPEARANCE"));
     if (!g_session.options.themes) {  // the others are kept in the code, out of the list
         list_row(L("Theme"), L("The look of the launcher and of this menu."), "theme", {"Inazuma"}, 0);
@@ -2222,7 +2225,7 @@ void advanced_rows(PauseAction& action) {
                : refused ? L("Your graphics card or its driver could not do it: the processor draws the 3D. The game's log says why.")
                          : L("Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested)."),
                "video", "renderer", {"software", "gpu"}, {L("Processor"), L("Graphics card (test)")}, !on_gpu);
-    if (g_session.options.trials && g_session.options.test_3d) {
+    if (g_session.options.test_3d) {
         const char* start = L("Run the test");
         opt(L("3D test"),
             L("To do in a scene with 3D (a town, a match): draws it with the processor and with the graphics card, and notes the times and the differences. The game stands still for some fifteen seconds, then keep playing for ten. The result is copied, ready to paste in a message, and kept in a file."),
@@ -3083,7 +3086,14 @@ void bindings_rows(const Action* actions, size_t count, bool gamepad, Family fam
         if (g_session.options.online && online_hidden_shortcut(actions[i].key)) continue;
         if (!g_session.options.photo_available && photo_shortcut(actions[i].key)) continue;
         const float w = binding_chips(actions[i], gamepad, family, false);
-        opt(actions[i].name(), shortcut_help(actions[i].key), w, U(30), [&] { binding_chips(actions[i], gamepad, family, true); });
+        const char* help = shortcut_help(actions[i].key);
+        char together[200];
+        if (gamepad && std::strcmp(actions[i].key, "menu") == 0) {  // Steam keeps the Xbox / PS / Home button (pad_holds.h)
+            std::snprintf(together, sizeof together, L("%s and %s pressed together open this menu too."),
+                          input_view("back", true, family).text.c_str(), input_view("start", true, family).text.c_str());
+            help = together;
+        }
+        opt(actions[i].name(), help, w, U(30), [&] { binding_chips(actions[i], gamepad, family, true); });
     }
 }
 
@@ -3463,9 +3473,16 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const ImU32 empty[2] = {!g_look ? rgba(27, 47, 94) : orange_look() ? kEmberDeep : g_look->empty[0], !g_look ? rgba(13, 24, 56) : orange_look() ? kEmberList : g_look->empty[1]};
     const float width = ImGui::GetContentRegionAvail().x;
-    const int columns = width < U(520) ? 2 : 3;
+    // On a small screen the letters stop shrinking before the cards do: wider cards, taller words.
+    const bool tight = text_px(g_fonts.text, 12) > U(12) * 1.15f * 1.25f * line_per_em(g_fonts.text);
+    const float press = tight ? 44.0f : metrics(SkSize::Sm).height;  // a finger
+    const float buttons = sk_width(L("Save"), "save", SkSize::Sm) + sk_width(L("Load"), "refresh", SkSize::Sm) + U(32);
+    int columns = width < U(520) ? 2 : 3;
+    while (tight && columns > 1 && (width - U(14) * float(columns - 1)) / float(columns) < buttons) columns--;
+    const float sub_y = std::max(U(28), U(8) + text_size(g_fonts.label, 14, "Ag").y);
+    const float words_h = std::max(U(52), sub_y + text_size(g_fonts.text, 12, "Ag").y + U(4));
     const float gap = U(14), card_w = (width - gap * float(columns - 1)) / float(columns);
-    float thumb_h = std::floor(card_w * 0.5f), card_h = thumb_h + U(52) + U(44);
+    float thumb_h = std::floor(card_w * (columns > 1 ? 0.5f : 0.3f)), card_h = thumb_h + words_h + U(14) + U(press);
     // Two rows and the remarks below them that miss the panel by little: smaller pictures rather than a bar.
     if (const float over = 2 * (card_h + gap) + U(88) - ImGui::GetContentRegionAvail().y; columns == 3 && over > 0 && over < U(130))
         thumb_h -= std::ceil(over / 2), card_h -= std::ceil(over / 2);
@@ -3528,17 +3545,17 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
         // A long translation is drawn smaller rather than cut.
         const float sub_px = text_px(g_fonts.text, 12), sub_w = text_size(g_fonts.text, 12, sub.c_str()).x;
         dl->AddText(g_fonts.text, sub_px * std::clamp((hi.x - lo.x - U(24)) / std::max(sub_w, 1.0f), 0.75f, 1.0f),
-                    ImVec2(lo.x + U(12), lo.y + thumb_h + U(28)), kMute, sub.c_str());
+                    ImVec2(lo.x + U(12), lo.y + thumb_h + sub_y), kMute, sub.c_str());
         dl->PopClipRect();
         // The buttons.
         ImGui::PushID(number);
         // The two buttons share the width by the length of their labels (between 40 and 60 %),
         // so a long word ("Sauvegarder") keeps a readable size next to a short one.
-        const float pair = card_w - U(24) - U(8), by = hi.y - U(12) - U(30);
+        const float pair = card_w - U(24) - U(8), by = hi.y - U(12) - U(press);
         const float ws = sk_width(L("Save"), "save", SkSize::Sm), wl = sk_width(L("Load"), "refresh", SkSize::Sm);
         const float bw = pair * std::clamp(ws / (ws + wl), 0.4f, 0.6f), lw = pair - bw;
         ImGui::SetCursorScreenPos(ImVec2(lo.x + U(14), by));
-        if (sk(L("Save"), "save", chosen ? Tone::On : Tone::Glass, SkSize::Sm, bw)) {
+        if (sk(L("Save"), "save", chosen ? Tone::On : Tone::Glass, SkSize::Sm, bw, false, nullptr, press)) {
             if (s.text.empty()) {
                 action = PauseAction::SaveState;
                 slot = number;
@@ -3549,7 +3566,7 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
         }
         ImGui::SetCursorScreenPos(ImVec2(lo.x + U(14) + bw + U(8), by));
         ImGui::BeginDisabled(!s.loadable);
-        if (sk(L("Load"), "refresh", Tone::Glass, SkSize::Sm, lw)) {
+        if (sk(L("Load"), "refresh", Tone::Glass, SkSize::Sm, lw, false, nullptr, press)) {
             asked = number;
             ask_now = kLoad;
         }
@@ -3578,7 +3595,7 @@ void states_page(const std::vector<StateSlot>& slots, const std::string& state_m
     ImGui::Dummy(ImVec2(width, 0));
     std::string remark = L("A quick save keeps the game exactly as it is. It does not replace the game's own save.");
     const std::string save_keys = bound_keys("save_state"), load_keys = bound_keys("load_state");
-    if (!save_keys.empty() && !load_keys.empty()) {
+    if (!same(get("video", "layout"), "phone") && !save_keys.empty() && !load_keys.empty()) {
         remark += std::string(" ") + L("During the game: ") + save_keys + " " + L("saves") + ", " +
                   load_keys + " " + L("loads (the yellow slot).");
     }
@@ -3827,6 +3844,8 @@ void footer(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float side) {
         x += draw_pill(dl, x, cy, ps ? "L1" : nin ? "L" : "LB") + U(4);
         x += draw_pill(dl, x, cy, ps ? "R1" : nin ? "R" : "RB") + U(7);
         label(L("Pages"));
+    } else if (same(get("video", "layout"), "phone")) {
+        label(L("Touch and swipe to change settings"));
     } else {
         x += draw_key(dl, x, cy, "↑") + U(4);
         x += draw_key(dl, x, cy, "↓") + U(7);
@@ -3840,10 +3859,10 @@ void footer(ImDrawList* dl, ImVec2 lo, ImVec2 hi, float side) {
     }
     // What a new binding took from another action, whatever part of the page shows.
     const bool taken = g_panel.page == Page::Controls && !g_pending.active && !g_pending.notice.empty();
-    const char* status = g_session.write_failed ? L("Could not write the settings file") : taken ? g_pending.notice.c_str() : L("Saved automatically");
+    const char* status = g_session.write_failed ? L("Could not write the settings file") : g_pad_gone ? L("Gamepad unplugged") : taken ? g_pending.notice.c_str() : L("Saved automatically");
     const ImVec2 ss = text_size(g_fonts.text, 12, status);
     if (x + ss.x < hi.x - side) {
-        text_at(dl, g_fonts.text, 12, ImVec2(hi.x - side - ss.x, cy - ss.y / 2), g_session.write_failed ? rgba(255, 120, 120) : taken ? orange_look() ? IM_COL32_WHITE : title_ink() : ink,
+        text_at(dl, g_fonts.text, 12, ImVec2(hi.x - side - ss.x, cy - ss.y / 2), g_session.write_failed || g_pad_gone ? rgba(255, 120, 120) : taken ? orange_look() ? IM_COL32_WHITE : title_ink() : ink,
                 status);
     }
 }
@@ -4014,17 +4033,25 @@ bool last_input_is_gamepad() { return gamepad_used_last(); }
 
 std::string input_name(const std::string& input, bool gamepad) { return input_label(input, gamepad); }
 
+bool gamepad_gone() { return g_pad_gone; }
+void forget_gamepad_gone() { g_pad_gone = false; }
+
 void track_input_device(const SDL_Event& ev) {
     constexpr int kPushed = 16000;  // of 32767: a stick or trigger used, not resting or drifting
+    if (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_GAMEPAD_ADDED ||
+        ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) g_pad_gone = false;
     switch (ev.type) {
         case SDL_EVENT_KEY_DOWN:
             g_last_device = {true, false, 0};
+            g_held_pad = 0;
             g_stylus_last = false;
             if (ev.key.key == SDLK_UP || ev.key.key == SDLK_DOWN || ev.key.key == SDLK_LEFT || ev.key.key == SDLK_RIGHT ||
                 ev.key.key == SDLK_TAB)
                 g_nav_ring = true;
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            g_held_pad = 0;
+            [[fallthrough]];
         case SDL_EVENT_MOUSE_WHEEL:
             g_nav_ring = false;
             break;
@@ -4036,13 +4063,15 @@ void track_input_device(const SDL_Event& ev) {
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             g_last_device = {true, true, ev.gbutton.which};
+            g_held_pad = ev.gbutton.which;
             g_stylus_last = false;
             g_nav_ring = true;
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-            if (std::abs(int(ev.gaxis.value)) > kPushed) g_last_device = {true, true, ev.gaxis.which}, g_stylus_last = false, g_nav_ring = true;
+            if (std::abs(int(ev.gaxis.value)) > kPushed) g_last_device = {true, true, ev.gaxis.which}, g_held_pad = ev.gaxis.which, g_stylus_last = false, g_nav_ring = true;
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
+            if (g_held_pad == ev.gdevice.which) g_held_pad = 0, g_pad_gone = true;
             // Unplugged: another gamepad if one is left (followed_pad), else the keyboard.
             if (g_last_device.gamepad && g_last_device.pad == ev.gdevice.which) {
                 g_last_device = {true, false, 0};
@@ -4274,7 +4303,7 @@ struct Dressed {
 };
 // [video] theme, whichever menus the game shows. Inazuma is this menu's own look. High contrast keeps its own colours, and online stays green.
 const PauseLook* pause_look(const Config& config, const SettingsOptions& options) {
-    if (!options.themes || options.online || g_high_contrast || same(config.get("video", "layout"), "phone")) return nullptr;
+    if (!options.themes || options.online || g_high_contrast) return nullptr;
     const std::string theme = config.get("video", "theme");
     return same(theme, "arcade") ? &kPauseLooks[0] : same(theme, "victory_light") ? &kPauseLooks[1] : same(theme, "victory_dark") ? &kPauseLooks[2] : nullptr;
 }
@@ -7547,6 +7576,7 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "themed_parts.h"
 #include "themed_equipment.h"
 #include "themed_techniques.h"
+#include "themed_people.h"
 #include "themed_formation.h"
 #include "themed_shop.h"
 #include "themed_save.h"
@@ -7555,6 +7585,20 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "themed_index.h"
 #include "themed_shirts.h"
 #include "themed_tally.h"
+#include "themed_travel.h"
+#include "themed_name.h"
+#include "themed_join.h"
+#include "themed_train.h"
+#include "themed_pass.h"
+#include "themed_scout.h"
+#include "themed_relations.h"
+#include "themed_friendly.h"
+#include "themed_gallery.h"
+#include "themed_dialogue.h"
+
+void set_page_touch(const PageTouch& touch) { g_kit.touch = touch; }
+void forget_page_drag() { g_form_drag = {}, g_team_drag = {}; }
+bool page_dragging() { return g_form_drag.place >= 0 || g_team_drag.place >= 0 || g_team_drag.bar; }
 
 void short_message(const char* text, float shown, bool phone) {
     if (shown <= 0 || !text || !*text) return;

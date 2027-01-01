@@ -38,6 +38,7 @@ struct PassSlot {
 struct PassView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     PassMode mode = PassMode::Giver;
     TeamPlayer players[kPassPlayers];
     bool gives[kPassPlayers] = {};     // knows something to give

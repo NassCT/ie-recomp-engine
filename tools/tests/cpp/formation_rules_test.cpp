@@ -28,6 +28,7 @@ Facts eleven() {
 // Every place can be reached from every other one with the arrows.
 bool all_reached(const Facts& f) {
     for (int start = 0; start < kFormPlaces; start++) {
+        if (!has_place(f, start)) continue;
         bool seen[kFormPlaces] = {};
         seen[start] = true;
         for (int round = 0; round < kFormPlaces; round++)
@@ -35,8 +36,8 @@ bool all_reached(const Facts& f) {
                 if (!seen[i]) continue;
                 seen[beside(f, i, 1, 0)] = seen[beside(f, i, -1, 0)] = seen[beside(f, i, 0, 1)] = seen[beside(f, i, 0, -1)] = true;
             }
-        for (const bool reached : seen)
-            if (!reached) return false;
+        for (int i = 0; i < kFormPlaces; i++)
+            if (has_place(f, i) && !seen[i]) return false;
     }
     return true;
 }
@@ -61,6 +62,17 @@ int main() {
         CHECK(can_swap(g, 0, 3) && !can_swap(g, 0, 4) && !can_swap(g, 0, 12) && !has_place(g, 11));
         for (int i = 0; i < 4; i++)
             for (const int to : {beside(g, i, 1, 0), beside(g, i, -1, 0), beside(g, i, 0, 1), beside(g, i, 0, -1)}) CHECK(to < 4);
+        // The cartridges' formations of four, as the page draws them.
+        constexpr uint8_t kFours[][3][2] = {{{56, 136}, {104, 136}, {80, 112}}, {{80, 112}, {32, 72}, {128, 72}}, {{80, 112}, {24, 112}, {136, 112}}, {{80, 72}, {32, 96}, {128, 96}},
+                                            {{80, 72}, {32, 72}, {128, 72}}, {{80, 96}, {32, 72}, {128, 72}}, {{80, 96}, {32, 72}, {128, 120}}, {{128, 136}, {56, 104}, {128, 72}},
+                                            {{80, 128}, {80, 96}, {80, 72}}, {{80, 72}, {40, 128}, {120, 128}}};
+        for (const auto& four : kFours) {
+            team::Formation shape;
+            shape.role[0] = 1, shape.x[0] = 80, shape.y[0] = 160;
+            for (size_t i = 0; i < 3; i++) shape.role[i + 1] = four[i][1] >= 112 ? 2 : four[i][1] >= 80 ? 3 : 4, shape.x[i + 1] = four[i][0], shape.y[i + 1] = four[i][1];
+            lay(g, shape);
+            CHECK(all_reached(g) && g.now[0].x == 0);
+        }
         Page p;
         p.place = 12;
         keep_in_range(p, g);

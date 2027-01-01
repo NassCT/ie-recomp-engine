@@ -11,6 +11,8 @@
 
 namespace ntr {
 
+class StateIo;
+
 struct SkyChoice {
     enum class Hour { Game, Clock, Cycle, Evening, Night, Dawn } hour = Hour::Game;  // Clock: the PC's; Cycle: a day in 24 minutes
     enum class Weather { Game, Changing, Snow, Rain, Storm, Fog, Petals, Blizzard, Leaves, Clouds } weather = Weather::Game;
@@ -135,9 +137,12 @@ inline void ease_look(sky::Look& look, const sky::Look& last) {
 // `ready`: it may come at any moment, the places of the polygons are kept.
 void gpu3d_set_sky(const sky::Look& look, bool match, uint32_t place, bool ready = false);
 bool gpu3d_sky_on();  // the place shown has it
+bool gpu3d_sky_by_processor();  // and the processor paints it, not the graphics card
+void gpu3d_set_sky_ease(float ease);  // sky.h `ease`
 float gpu3d_sky_time();  // of the picture being drawn, as sky::Sky counts it
 void sky_set(const SkyChoice& choice);
 void sky_frame(bool replay = false);  // once per frame: chooses the look from the place the game is in
+void sky_state(StateIo& io);          // the place shown, in the savestates
 bool sky_has_ground();  // the techniques can mark the pitch of this game
 
 }  // namespace ntr

@@ -76,8 +76,8 @@ bool form_drag(const FormationView& v) {
     const PageMouse& m = g_kit.mouse;
     if (!m.inside) return false;
     const int over = std::exchange(d.over, -1);
-    if (m.clicked && !m.lost) {  // before the button's end: a quick click can hold both
-        if (v.mode == FormMode::Carry && over >= 0) g_kit.clicked = kFormPick + over;
+    if ((m.clicked || m.grab) && !m.lost) {  // before the button's end: a quick click can hold both
+        if (v.mode == FormMode::Carry && over >= 0 && !m.grab) g_kit.clicked = kFormPick + over;
         d.place = v.mode != FormMode::Carry && v.mode != FormMode::Options ? over : -1;
         d.moving = false;
         d.from = ImVec2(m.x, m.y);
@@ -171,7 +171,7 @@ int formation_page(Config& config, SDL_Renderer* renderer, const FormationView& 
             const ImVec2 lo(std::floor(at.x - plate / 2), std::floor(at.y - plate_h / 2));
             form_card(dl, renderer, v, team, i, lo, ImVec2(lo.x + plate, lo.y + plate_h));
         }
-        if (!v.nobody) team_strengths(dl, spots, v.strength, v.strength_after, plate, bottom, fit);
+        if (!v.nobody && v.pitch == kFormEleven) team_strengths(dl, spots, v.strength, v.strength_after, plate, bottom, fit);
         if (bench) {
             const ImVec2 bench_lo(bench_x, top + 6 * fit), bench_hi(x1, bottom - 6 * fit);
             theme_panel(dl, bench_lo, bench_hi, kTheme.round_line);

@@ -5,8 +5,8 @@
 The saves are those of tools/bot/chapters.py, the games already built. For each chapter, in the game's window (on
 DISPLAY: a real one, or Xvfb with an SDL built for X11): the scene that follows the save, then up to three characters
 of the map are spoken to until they are done, then the menu is opened and left. NTR_INTERFACE_AUDIT looks at every
-picture shown. Each chapter is played three ways (--way): our box, our box with the 3D smoothed for a 120 Hz display,
-and the game's box with the sharp font.
+picture shown. Each chapter is played four ways (--way): our box, our box with the 3D smoothed for a 120 Hz display,
+the game's box with the sharp font, and our box in a menu theme.
 
 --exe FILE plays with another build of the game (with --only: one game). Exit status: 0 none was seen, 1 some, or a
 chapter where our box was never shown, 2 something needed is missing.
@@ -31,6 +31,7 @@ WAYS = {
     "ours": {"NTR_INTERFACE": "native"},
     "ours-120": {"NTR_INTERFACE": "native", "NTR_INTERPOLATE": "1", "NTR_DISPLAY_HZ": "120", "NTR_PRESENT_FRAMES": "0-0"},
     "sharp": {},
+    "themed": {"NTR_THEME": "inazuma"},
 }
 SEEN = re.compile(r"\[interface\] picture (\d+)-\d+: (\d+) pieces")
 SHOWN = re.compile(r"\[interface\] (\d+) pictures, (\d+) with our box, (\d+) in between")

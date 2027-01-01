@@ -36,6 +36,7 @@ struct Result {
     double max_adjust = 0;    // largest |ratio - 1|
     int late_starves = 0;     // times the device ran out during the last `measure` seconds
     double silence = 0;       // samples of silence queued after a hiccup, after the first second
+    double longer = 0;        // samples the sound was made longer by, after the first second
 };
 
 // `seconds` of play; the device clock is (1 + drift) times the true rate and takes blocks of
@@ -89,7 +90,8 @@ Result simulate(double seconds, double drift, int block, Late late, Ff ff, doubl
         }
         if (d.silence > 0) r.pads++;
         if (device_time > 1) r.silence += d.silence;
-        queue += d.silence + count;
+        if (device_time > 1) r.longer += d.stretch;
+        queue += d.silence + d.stretch + count;
         if (t > seconds - measure) {
             r.queue_min = std::min(r.queue_min, queue);
             r.queue_max = std::max(r.queue_max, queue);
@@ -119,9 +121,9 @@ void test_drift() {
         for (int block : {256, 512, 1024}) {
             Result r = simulate(600, drift, block, jitter, never);
             char what[160];
-            std::snprintf(what, sizeof what, "drift %+.1f %%, blocks of %d: no drop, no silence, no starving",
+            std::snprintf(what, sizeof what, "drift %+.1f %%, blocks of %d: no drop, no silence, no starving, untouched",
                           drift * 100, block);
-            expect(r.drops == 0 && r.pads <= 1 && r.starved == 0, what);
+            expect(r.drops == 0 && r.pads <= 1 && r.starved == 0 && r.longer == 0, what);
             std::snprintf(what, sizeof what, "drift %+.1f %%, blocks of %d: queue stays near the target (avg %.0f)",
                           drift * 100, block, r.queue_avg);
             expect(std::fabs(r.queue_avg - target - block / 2.0) < target * 0.6, what);
@@ -145,11 +147,12 @@ void test_fast_forward() {
 }
 
 // A hitch: one frame 200 ms late, the pacing starts over (no catch-up). The device starves
-// once; the queue is refilled with silence once, then nothing else happens.
+// once; the sound is made longer until the queue is back at the target, without silence.
 void test_stall() {
     auto late = [](int frame) { return frame >= 1000 ? 0.2 : 0.0; };
     Result r = simulate(60, 0.0, 1024, late, never);
-    expect(r.pads == 2 && r.drops == 0, "200 ms stall: one refill (plus the first), no drop");
+    expect(r.pads == 1 && r.drops == 0 && r.underruns == 1, "200 ms stall: no silence (but the first refill), no drop");
+    expect(r.longer > 0 && r.longer < kTarget * 4, "200 ms stall: the sound made longer, for a moment");
 }
 
 // Late frames caught up in a burst (the pacing's deadline catch-up): a frame 25 ms late every
@@ -171,7 +174,7 @@ void test_busy_machine() {
     };
     Result r = simulate(300, 0.0, 512, late, never, 120);
     expect(r.underruns > 0, "busy machine: runs out at first");
-    expect(r.late_starves == 0, "busy machine: no longer runs out once the target grew");
+    expect(r.underruns <= 1, "busy machine: no longer runs out once the target grew");
     expect(r.queue_max < target * 4 + 1200, "busy machine: latency bounded");
     expect(r.drops == 0, "busy machine: nothing dropped");
 }
@@ -511,16 +514,16 @@ void test_boot_silence_underrun_immunity() {
            "boot silence: first audible frame leaves target and underruns clean");
 
     // 3) Once real audio has started, genuine mid-gameplay underruns MUST grow target_, count
-    // underruns + missing samples, and apply fade_in.
+    // underruns + missing samples, and go on from the sound concealed (sound_stretch.h).
     const AudioPacer::Decision real_u1 = pacer.next(0, kDsFrame, false, 512, 0, false);
-    expect(real_u1.push && real_u1.fade_in && pacer.target() > kTarget && pacer.stats().underruns == 1 &&
+    expect(real_u1.push && !real_u1.fade_in && real_u1.silence == 0 && real_u1.stretch > 0 && pacer.target() > kTarget && pacer.stats().underruns == 1 &&
                pacer.stats().missing == 512,
            "mid-gameplay underrun: grows target and counts underrun");
 
     // A brief quiet frame mid-gameplay does not disable genuine underrun detection.
     const int target_after_u1 = pacer.target();
     const AudioPacer::Decision real_u2 = pacer.next(0, kDsFrame, false, 512, 0, true);
-    expect(real_u2.push && real_u2.fade_in && pacer.target() > target_after_u1 && pacer.stats().underruns == 2 &&
+    expect(real_u2.push && !real_u2.fade_in && pacer.target() > target_after_u1 && pacer.stats().underruns == 2 &&
                pacer.stats().missing == 1024,
            "brief quiet frame mid-gameplay: still detects genuine underrun");
 

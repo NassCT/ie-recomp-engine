@@ -612,8 +612,8 @@ def main() -> int:
         print(__doc__)
         return 2
     world = ie_world.World(Path(sys.argv[2]))
-    if world.code not in CODES:
-        print(f"error: {world.code}: the addresses are known for the French cartridges and the Japanese IE1 only", file=sys.stderr)
+    if world.code not in CODES and world.code not in SHIFTS:
+        print(f"error: {world.code}: the addresses are known for the European cartridges and the Japanese IE1 only", file=sys.stderr)
         return 1
     w, cmd, args = Walker(sys.argv[1], world), sys.argv[3], sys.argv[4:]
     if cmd == "goto":

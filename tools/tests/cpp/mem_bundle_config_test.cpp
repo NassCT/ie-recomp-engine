@@ -472,9 +472,11 @@ void test_config_atomic_and_parsing(const fs::path& tmp) {
         expect(reloaded.get_int("audio", "volume", 0, 100) == 80, "DS-I09: saved volume persisted");
         expect(!reloaded.get_bool("video", "fullscreen"), "DS-I09: saved fullscreen persisted");
 
-        // Failure case A: nonexistent parent directory fails cleanly.
-        expect(!config_save((tmp / "no_such_dir" / "settings.ini").string(), cfg),
-               "DS-I09: config_save to nonexistent directory returns false");
+        // A folder deleted while the game runs is made again; one that cannot be (a file has its name) fails cleanly.
+        const fs::path again = tmp / "deleted_dir" / "settings.ini";
+        expect(config_save(again.string(), cfg) && fs::exists(again), "DS-I09: config_save makes a deleted folder again");
+        expect(!config_save((ini / "settings.ini").string(), cfg), "DS-I09: config_save under a file returns false");
+        expect(fs::is_regular_file(ini), "DS-I09: the file in the way untouched");
 
         // Failure case B: target path is a directory -> temp file is created then rename fails;
         // .tmp must be removed and directory stays intact.

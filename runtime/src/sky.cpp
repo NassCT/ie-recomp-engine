@@ -12,6 +12,7 @@
 #include "native_game.h"
 #include "runtime.h"
 #include "sky_look.h"
+#include "sky_place.h"
 #include "sky_places.h"
 
 namespace ntr {
@@ -20,21 +21,22 @@ namespace {
 
 SkyChoice g_choice;
 
-// Outside: the letter of the place's name ("mr01b04"). i: a room; b: the open air; d: a labyrinth.
-bool place_is_outside() {
-#ifdef NTR_PLACE_MAP
-    return rd8(NTR_PLACE_MAP) == 'm' && rd8(NTR_PLACE_MAP + 4) == 'b';
-#else
-    return false;
-#endif
-}
+// The place the picture shows. At a door the game names the next one, then fades the picture of this one to black.
+sky::ShownPlace g_place;
 
-#if defined(NTR_PLACE_MAP) && defined(NTR_EUROPEAN)
-std::array<char, 8> place_name() {
-    std::array<char, 8> place{};
+sky::PlaceName place_named() {
+    sky::PlaceName place{};
+#ifdef NTR_PLACE_MAP
     for (uint32_t k = 0; k < 7; k++) place[k] = char(rd8(NTR_PLACE_MAP + k));
+#endif
     return place;
 }
+
+// Outside: the letter of the place's name ("mr01b04"). i: a room; b: the open air; d: a labyrinth.
+bool place_is_outside() { return g_place.name()[0] == 'm' && g_place.name()[4] == 'b'; }
+
+#if defined(NTR_PLACE_MAP) && defined(NTR_EUROPEAN)
+const sky::PlaceName& place_name() { return g_place.name(); }
 #endif
 
 // What the game itself shows there.
@@ -49,7 +51,7 @@ OwnSky own_sky() {
 uint32_t place_number() {
     uint32_t n = 2;
 #ifdef NTR_PLACE_MAP
-    for (uint32_t k = 0; k < 7; k++) n = n * 31 + rd8(NTR_PLACE_MAP + k);
+    for (uint32_t k = 0; k < 7; k++) n = n * 31 + uint8_t(g_place.name()[k]);
 #endif
     return n;
 }
@@ -128,12 +130,27 @@ bool sky_has_ground() {
 #endif
 }
 
+#ifdef NTR_PRESENCE_AREA
+static uint32_t last_place = 0;  // 0: a place without a sky; coming out of it, the weather is there at once
+#endif
+
+// The place the picture of a savestate shows. The 3D is drawn before the next sky_frame, by the load itself in a rewind.
+void sky_state(StateIo& io) {
+    g_place.state(io);
+#ifdef NTR_PRESENCE_AREA
+    if (!io.loading() || !io.ok()) return;
+    const int screen = overlay_at(NTR_PRESENCE_AREA);
+    const uint32_t place = screen == 1 ? 1 : screen == 0 && place_is_outside() ? place_number() : 0;
+    if (place != last_place) sky_frame(true);
+#endif
+}
+
 void sky_frame(bool replay) {
 #ifdef NTR_PRESENCE_AREA
-    static uint32_t last_place = 0;  // 0: a place without a sky; coming out of it, the weather is there at once
     static sky::Look last;
     const uint32_t before = std::exchange(last_place, 0);
     const int screen = overlay_at(NTR_PRESENCE_AREA);  // 0: the towns, 1: a match (NTR_PRESENCE_SCREENS)
+    g_place.frame(screen, place_named(), gpu2d_light());
     const bool match = screen == 1;
     if (!match && !(screen == 0 && place_is_outside())) return hear({}), gpu3d_set_sky({}, false, 0);
     last_place = match ? 1 : place_number();

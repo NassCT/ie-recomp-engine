@@ -7,13 +7,12 @@
 //   - the device's playback rate follows the queue by at most +-0.5 % (a slow device clock,
 //     or the game's catch-up after a late frame, no longer piles up latency, and a fast one no
 //     longer drains the queue): no dropped or repeated sound, a pitch change nobody hears;
-//   - when the device ran out of sound (a frame much too late; SDL tells it through the stream's
-//     get callback, with how much was missing), the sound after it fades in instead of clicking,
-//     and the queue is refilled with silence only for what the frames the game is about to
-//     catch up will not bring, up to half the smallest target (the silence adds to the gap:
-//     refilling up to the target turned a 5 ms underrun into a 55 ms skip); the rate
-//     correction brings it up to the target. Where the sound stopped, the callback has already played a short
-//     fade-out (audio_tail) instead of a hard cut. The target grows by what was missing (at
+//   - when the queue gets low (under two fifths of the target: a machine too slow for the game), the frames are
+//     made longer at the same pitch until it is back at the target (Decision::stretch, sound_stretch.h);
+//   - when the device ran out of sound all the same (a frame much too late; SDL tells it through the stream's
+//     get callback, with how much was missing), the sound has gone on from itself and faded out slowly;
+//     the next frame is blended into it, without silence (but after a fifth of a second: nothing was heard any more).
+//     The target grows by what was missing (at
 //     least a frame) and a frame more, up to 200 ms, so that one hiccup is enough to cover the
 //     next like it (a frame at a time took 3 or 4 cuts).
 //     It comes back down by half a frame after each 5 minutes without running out, and only
@@ -59,11 +58,13 @@ public:
         uint32_t underruns = 0;  // the device ran out of sound (not on purpose)
         uint32_t refills = 0;    // gaps made on purpose and refilled (restart())
         uint32_t dropped = 0;    // frames dropped because the queue was far above the target
+        uint32_t longer = 0;  //    frames made longer, which would have run out without it
         uint64_t missing = 0;    // samples the device wanted and did not get, in underruns
     };
 
     struct Decision {
         bool push = true;        // hand this frame to the device
+        int stretch = 0;         // stereo samples more to make of this frame, or about (sound_stretch.h)
         int silence = 0;         // stereo samples of silence to queue before it
         bool fade_in = false;    // ramp the frame's start up from 0
         bool fade_out = false;   // ramp the frame's end down to 0
@@ -129,14 +130,18 @@ public:
             calm_frames_ = 0;
             calm_min_ = 1 << 30;
             restart_ = false;
-            // A gap made on purpose (or during boot/loading silence) is refilled up to the target.
-            // After a real hiccup the silence adds to the gap the device already played (a 5 ms
-            // underrun followed by 50 ms of silence was a skip of 55 ms): only up to half the
-            // smallest target, counting the frames being caught up; the rate correction brings the
-            // queue up to the (grown) target over the next seconds.
-            d.silence = (on_purpose || silent_gap) ? std::max(0, target_ - count - queued)
-                                                   : std::max(0, min_target_ / 2 - count - queued - coming);
-            d.fade_in = true;
+            // A gap made on purpose (or silence while something loads) is refilled up to the target. After a real
+            // hiccup the sound has gone on from itself (sound_stretch.h): silence now would be a second cut.
+            if (on_purpose || silent_gap) {
+                d.silence = std::max(0, target_ - count - queued);
+                d.fade_in = true;
+            } else {
+                slow_ = kSlowFrames;
+                if (missing > kGoneFrames) {  // it had faded out: a little more silence, for what comes to last
+                    d.silence = std::max(0, min_target_ / 2 - count - queued - coming);
+                    d.fade_in = true;
+                }
+            }
             smoothed_ = -1;
             integral_ = std::min(integral_, 0.0);  // never keep draining faster after running out
         } else {
@@ -148,12 +153,28 @@ public:
                 calm_min_ = 1 << 30;
             }
         }
-        const double after = double(queued + d.silence + count);
+        // Too slow for the device, or about to run out: longer sound (sound_stretch.h), up to the target, until
+        // a second has passed without needing any. The frames about to be caught up count, but not for more than
+        // a quarter of a second: a machine that is always late never catches up.
+        const int level = queued + d.silence + count;
+        const int soon = slow_for_ < kSlowFrames / 4 ? level + coming : level;
+        if (level + coming < target_ * 2 / 5 || level < count * 5 / 4) slow_ = kSlowFrames;
+        slow_for_ = slow_ > 0 ? std::min(slow_for_ + count, kSlowFrames) : 0;
+        if (slow_ > 0 && !silent_frame) {
+            slow_ -= count;
+            if (target_ - soon > count / 2) {
+                d.stretch = target_ - soon + count / 2;  // half a frame over: far enough back to find the same note
+                stats_.longer++;
+                slow_ = kSlowFrames;
+            }
+        }
+        const double after = double(level + d.stretch);
         smoothed_ = smoothed_ < 0 ? after : smoothed_ + (after - smoothed_) * kSmoothing;
         // proportional and integral: the integral settles a steady clock difference, so the
         // queue comes back to the target instead of staying off by the difference
         const double error = (smoothed_ - target_) / target_;
-        integral_ = std::clamp(integral_ + error * kIntegral, -kMaxAdjust, kMaxAdjust);
+        if (slow_ <= 0)
+            integral_ = std::clamp(integral_ + error * kIntegral, -kMaxAdjust, kMaxAdjust);
         d.ratio = base * (1 + std::clamp(error * kGain + integral_, -kMaxAdjust, kMaxAdjust));
         if (silent_frame) {
             const int cap = std::max({max_target_, min_target_, target_});
@@ -205,6 +226,8 @@ public:
     const Stats& stats() const { return stats_; }
 
     static constexpr double kMaxAdjust = 0.005;  // +-0.5 % at most (about 9 cents)
+    static constexpr int kSlowFrames = 32728;    // a second
+    static constexpr int kGoneFrames = 6500;     // as long as the sound goes on by itself (sound_stretch.h)
     static constexpr double kGain = 0.005;       // the full adjustment for a queue twice the target
     static constexpr double kSmoothing = 0.02;   // about one second of averaging, at 60 frames/s
     static constexpr double kIntegral = 1e-5;    // a steady error of 50 % is settled in about 10 s
@@ -248,6 +271,8 @@ private:
     bool started_ = false;
     bool awaiting_audio_ = false;
     bool restart_ = false;
+    int slow_ = 0;  // samples left before the sound is no longer made longer
+    int slow_for_ = 0;  // since when it is
     Stats stats_;
 };
 

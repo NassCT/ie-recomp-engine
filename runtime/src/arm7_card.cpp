@@ -579,6 +579,8 @@ void card_frame() {
     g_commit.reset();
 }
 
+bool card_save_pending() { return g_save.pending(); }
+
 // At exit, a save the game was still writing stays out of the file: the last complete one
 // is kept (a DS switched off at that moment would have lost it).
 void card_flush() {

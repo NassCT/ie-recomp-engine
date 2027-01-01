@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "sky_places.h"
+#include "sky_place.h"
 
 using namespace ntr;
 
@@ -274,6 +275,27 @@ int main() {
         crossed.forget();
         crossed.step(relief, 0.25f, 1, {0, 0});
         check(crossed.dense().size() == still.dense().size(), "the clock may start again");
+    }
+    {
+        const auto named = [](const char* text) {
+            sky::PlaceName n{};
+            for (int c = 0; c < 7; c++) n[size_t(c)] = text[c];
+            return n;
+        };
+        const sky::PlaceName street = named("mr01b04"), room = named("mr01i08");
+        sky::ShownPlace place;
+        place.frame(0, street, 1);
+        for (const float light : {1.0f, 0.7f, 0.3f}) place.frame(0, room, light);
+        check(place.name() == street, "the street keeps its night until the picture is black");
+        place.frame(0, room, 0);
+        check(place.name() == room, "then the room is there");
+        for (int k = 0; k < 90; k++) place.frame(0, street, 1);
+        check(place.name() == street, "a place may change without a fade");
+        place.frame(1, room, 1);
+        check(place.name() == room, "another screen: at once");
+        sky::Look rain;
+        rain.night = 1, rain.rain = 1, rain.fog = 1, rain.storm = 1;
+        check(rain.hour().night == 1 && rain.hour().rain == 0 && rain.hour().fog == 0, "the hour without the weather");
     }
     for (const char* place : {"mr02b02", "mr02b07", "mr10b01", "mr13b03", "mr18b02"}) {
         const size_t count = sky::lamps_of(place, true).size();

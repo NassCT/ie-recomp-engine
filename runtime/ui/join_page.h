@@ -92,7 +92,10 @@ void join_sheet(ImDrawList* dl, SDL_Renderer* renderer, const TeamView& s, ImVec
 
 }  // namespace
 
+int themed_join_page(Config& config, SDL_Renderer* renderer, const JoinView& v, const PageMouse& mouse);  // themed_join.h
+
 int join_page(Config& config, SDL_Renderer* renderer, const JoinView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_join_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1;

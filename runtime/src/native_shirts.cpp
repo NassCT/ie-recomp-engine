@@ -32,8 +32,6 @@ int g_frames = 0, g_leaving = 0;  // of the picture only
 int g_worn = -1;                  // the look worn as the screen opened
 bool g_drawn = false;             // the page is in the window: not in a replay, nor without a window
 
-bool wanted_here() { return pages_on() || theme_on() != PageTheme::None; }
-
 uint32_t scene_object() {
     if (!field_menu_asks() || in_match()) return 0;
     const uint32_t object = scene_object_of(0);
@@ -46,8 +44,8 @@ int item(uint32_t object, uint32_t line) { return rd16(rd32(object + kItems) + 4
 }  // namespace
 
 void native_shirts_drawn(bool on) { g_drawn = on; }
-bool native_shirts_open() { return g_drawn && wanted_here() && scene_object(); }
-bool native::shirts_here() { return wanted_here() && scene_object(); }
+bool native_shirts_open() { return g_drawn && over_on() && scene_object(); }
+bool native::shirts_here() { return over_on() && scene_object(); }
 void native::shirts_forget() { g_frames = g_leaving = 0, g_worn = -1; }
 
 uint16_t native::shirts_frame(const Game& game, uint16_t pressed, int area) {
@@ -84,7 +82,7 @@ uint16_t native::shirts_frame(const Game& game, uint16_t pressed, int area) {
 }
 
 bool native_shirts_view(ShirtsView& v) {
-    if (!wanted_here() || !scene_object()) return false;
+    if (!over_on() || !scene_object()) return false;
     v = {};
     v.theme = theme_on();
     v.dark = 1;

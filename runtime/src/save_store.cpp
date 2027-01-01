@@ -1,4 +1,5 @@
 // Native saves (save_store.h): the commit of one complete save, its history and its index.
+#include "safe_file.h"
 #include "save_store.h"
 
 #include <algorithm>
@@ -111,29 +112,10 @@ bool printable_ascii(const char* text) {
     return true;
 }
 
-// Written to `file.tmp` first, then renamed over `file`.
 bool write_atomic(const fs::path& file, const std::string& bytes, std::string& error) {
-    fs::path tmp = file;
-    tmp += ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out.write(bytes.data(), std::streamsize(bytes.size()));
-        out.flush();
-        if (!out) {
-            error = "could not write " + utf8_string(tmp);
-            std::error_code ec;
-            fs::remove(tmp, ec);
-            return false;
-        }
-    }
-    std::error_code ec;
-    fs::rename(tmp, file, ec);
-    if (ec) {
-        error = "could not rename " + utf8_string(tmp) + ": " + ec.message();
-        fs::remove(tmp, ec);
-        return false;
-    }
-    return true;
+    if (safe_file::write(file, bytes)) return true;
+    error = "could not write " + utf8_string(file);
+    return false;
 }
 
 }  // namespace

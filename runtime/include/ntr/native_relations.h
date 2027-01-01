@@ -41,6 +41,7 @@ struct RelationsLink {
 struct RelationsView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     bool whole = false;  // the whole tree is shown
     std::vector<RelationsNode> nodes;
     std::vector<RelationsLink> links;

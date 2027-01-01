@@ -82,8 +82,8 @@ void themed_items_player(const Big& b, SDL_Renderer* renderer, const ItemsView& 
         const ImU32 colour = b.orange ? k ? rgba(170, 255, 140) : rgba(255, 224, 120) : k ? b.look.tp : b.look.fp, more = b.orange ? rgba(190, 255, 170) : b.look.more;
         const float used = b.say(gx, cy, b.orange ? 16 : 17, colour, k ? L("TP") : L("FP"), 32, 0, b.orange ? Say::Small : Say::Bold) + 4;
         std::snprintf(text, sizeof text, "%d", now);
-        const float shown = b.say(gx + used, cy, b.orange ? 24 : 19, now * 3 < most ? b.orange ? rgba(255, 240, 90) : b.look.less : ink, text, 40, 0, Say::Bold);
-        if (gain > 0) std::snprintf(text, sizeof text, "+%d", gain), b.say(gx + used + shown + 4, cy, b.orange ? 24 : 19, more, text, half - used - shown, 0, b.orange ? Say::Plain : Say::Bold);
+        const float shown = b.say(gx + used, cy, b.orange ? 24 : 19, now * 3 < most ? b.orange ? rgba(255, 240, 90) : b.look.less : ink, text, 48, 0, Say::Bold);
+        if (gain > 0) std::snprintf(text, sizeof text, "+%d", gain), b.say(gx + used + shown + 4, cy, b.orange ? 24 : 19, more, text, half - used - shown + 6, 0, b.orange ? Say::Plain : Say::Bold);
         const float bar = b.orange ? 8 : 6, part = std::clamp(float(now) / float(most), 0.0f, 1.0f), then = std::clamp(float(now + gain) / float(most), part, 1.0f);
         b.box(gx, by, half, bar, b.orange ? rgba(82, 32, 4) : b.look.track, b.orange ? 0 : 3);
         if (gain > 0) b.box(gx, by, half * then, bar, more, b.orange ? 0 : 3);

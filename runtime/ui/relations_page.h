@@ -8,39 +8,42 @@ struct RelationsCamera {
     float x = 0, y = 0, scale = 0;  // the tree's point in the middle, the pixels of one of its units; 0: not placed yet
 } g_relations_camera;
 
-void relations_node(ImDrawList* dl, SDL_Renderer* renderer, const RelationsNode& n, ImVec2 at, float half, bool chosen, bool free, int area) {
+struct RelationsInks {  // of the tree
+    ImU32 ground, plate, edge, free, member, waiting, on, soft, off, shut, hover;
+};
+
+void relations_node(ImDrawList* dl, SDL_Renderer* renderer, const RelationsNode& n, ImVec2 at, float half, bool chosen, bool free, int area, const RelationsInks& k) {
     using enum RelationsNode::State;
     const bool faces = half > U(15);
     const float size = n.gate && !n.who.uid ? half * 0.8f : half, round = size * (n.gate ? 1 : 0.35f);
     const ImVec2 lo(at.x - size, at.y - size), hi(at.x + size, at.y + size);
     const bool hover = free && kit_zone(lo, hi, area);
-    const ImU32 edge = n.state == Free ? (n.gate ? kTheme.soft : kTheme.more) : n.state == Member ? kTheme.level : n.state == Waiting ? kTheme.accent : kTheme.edge;
-    dl->AddRectFilled(ImVec2(lo.x - U(2), lo.y - U(2)), ImVec2(hi.x + U(2), hi.y + U(2)), kTheme.ground, round);
+    const ImU32 edge = n.state == Free ? (n.gate ? k.soft : k.free) : n.state == Member ? k.member : n.state == Waiting ? k.waiting : k.edge;
+    dl->AddRectFilled(ImVec2(lo.x - U(2), lo.y - U(2)), ImVec2(hi.x + U(2), hi.y + U(2)), k.ground, round);
     if (faces && n.who.uid) {
         page_face(dl, renderer, n.who, lo, hi, round, n.state == Waiting || n.gate ? 0.45f : 1.0f, ImDrawFlags_RoundCornersAll);
     } else {
-        dl->AddRectFilled(lo, hi, faces || n.state == Far ? kTheme.plate_bottom : faded(edge, n.state == Waiting ? 0.35f : 1.0f), round);
-        if (faces && !n.gate) kit_text(dl, g_fonts.heavy, 20, lo.x, at.y, kTheme.off_ink, "?", hi.x - lo.x, 0.5f);
+        dl->AddRectFilled(lo, hi, faces || n.state == Far ? k.plate : faded(edge, n.state == Waiting ? 0.35f : 1.0f), round);
+        if (faces && !n.gate) kit_text(dl, g_fonts.heavy, 20, lo.x, at.y, k.off, "?", hi.x - lo.x, 0.5f);
     }
     if (n.state == Free && !n.gate) {
         const float beat = 0.5f + 0.5f * std::sin(float(ImGui::GetTime()) * 4);
-        dl->AddRect(ImVec2(lo.x - U(3), lo.y - U(3)), ImVec2(hi.x + U(3), hi.y + U(3)), faded(kTheme.more, 0.3f + 0.5f * beat), round, 0, U(3));
+        dl->AddRect(ImVec2(lo.x - U(3), lo.y - U(3)), ImVec2(hi.x + U(3), hi.y + U(3)), faded(k.free, 0.3f + 0.5f * beat), round, 0, U(3));
     }
     dl->AddRect(lo, hi, edge, round, 0, n.state == Far ? 1 : std::max(half * 0.09f, 1.5f));
     if (faces && (n.gate || n.state == Member || n.state == Waiting)) {  // done, or closed
         const bool done = n.state == Member || (n.gate && n.state == Free), alone = n.gate && !n.who.uid;
         const float r = half * (alone ? 0.42f : 0.36f);
         const ImVec2 mark = alone ? at : ImVec2(hi.x - r * 0.5f, hi.y - r * 0.5f);
-        const ImU32 col = done ? edge : n.state == Far ? kTheme.off_ink : kTheme.accent;
-        if (!alone) dl->AddCircleFilled(mark, r, kTheme.ground);
-        icon(dl, done ? "check" : "lock", mark, r * (alone ? 2.2f : 1.5f), col, kTheme.ground, 0);
+        const ImU32 col = done ? edge : n.state == Far ? k.off : k.waiting;
+        if (!alone) dl->AddCircleFilled(mark, r, k.ground);
+        icon(dl, done ? "check" : "lock", mark, r * (alone ? 2.2f : 1.5f), col, k.ground, 0);
     }
-    if (hover && !chosen) dl->AddRectFilled(lo, hi, kTheme.hover, round);
-    if (chosen) dl->AddRect(ImVec2(lo.x - U(4), lo.y - U(4)), ImVec2(hi.x + U(4), hi.y + U(4)), kTheme.on, round + U(3), 0, U(3.5f));
+    if (hover && !chosen) dl->AddRectFilled(lo, hi, k.hover, round);
+    if (chosen) dl->AddRect(ImVec2(lo.x - U(4), lo.y - U(4)), ImVec2(hi.x + U(4), hi.y + U(4)), k.on, round + U(3), 0, U(3.5f));
 }
 
-void relations_tree(ImDrawList* dl, SDL_Renderer* renderer, const RelationsView& v, ImVec2 lo, ImVec2 hi) {
-    theme_panel(dl, lo, hi);
+void relations_tree(ImDrawList* dl, SDL_Renderer* renderer, const RelationsView& v, ImVec2 lo, ImVec2 hi, const RelationsInks& k) {
     const float w = hi.x - lo.x, h = hi.y - lo.y, all = std::min(w / kRelationsWide, h / kRelationsHigh);
     const RelationsNode& here = v.nodes[size_t(v.node)];
     // Around the chosen one, never past the tree's sides.
@@ -61,15 +64,15 @@ void relations_tree(ImDrawList* dl, SDL_Renderer* renderer, const RelationsView&
     };
     for (const bool open : {false, true})
         for (const RelationsLink& link : v.links)
-            if (link.open == open) dl->AddLine(place(v.nodes[size_t(link.a)]), place(v.nodes[size_t(link.b)]), open ? kTheme.on : kTheme.same, c.scale * (open ? 3.0f : 2.0f));
+            if (link.open == open) dl->AddLine(place(v.nodes[size_t(link.a)]), place(v.nodes[size_t(link.b)]), open ? k.on : k.shut, c.scale * (open ? 3.0f : 2.0f));
     const float half = 11 * c.scale;
     const bool free = !v.asking && kit_hovered(lo, hi);
     for (int i = 0; i < int(v.nodes.size()); i++) {
         const ImVec2 at = place(v.nodes[size_t(i)]);
         if (at.x < lo.x - half || at.x > hi.x + half || at.y < lo.y - half || at.y > hi.y + half || i == v.node) continue;
-        relations_node(dl, renderer, v.nodes[size_t(i)], at, half, false, free, kRelationsNode + i);
+        relations_node(dl, renderer, v.nodes[size_t(i)], at, half, false, free, kRelationsNode + i, k);
     }
-    relations_node(dl, renderer, here, place(here), half, true, false, 0);
+    relations_node(dl, renderer, here, place(here), half, true, false, 0, k);
     dl->PopClipRect();
 }
 
@@ -147,7 +150,10 @@ void relations_sheet(ImDrawList* dl, SDL_Renderer* renderer, const RelationsView
 
 }  // namespace
 
+int themed_relations_page(Config& config, SDL_Renderer* renderer, const RelationsView& v, const PageMouse& mouse);  // themed_relations.h
+
 int relations_page(Config& config, SDL_Renderer* renderer, const RelationsView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_relations_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, head = 46 * fit;
@@ -170,7 +176,9 @@ int relations_page(Config& config, SDL_Renderer* renderer, const RelationsView& 
     }
     kit_text(dl, g_fonts.heavy, 19, left + keys, head, v.free ? kTheme.more : kTheme.soft, text, w, 0.5f);
 
-    relations_tree(dl, renderer, v, ImVec2(x0, top), ImVec2(split - 14 * fit, bottom));
+    const ImVec2 lo_tree(x0, top), hi_tree(split - 14 * fit, bottom);
+    theme_panel(dl, lo_tree, hi_tree);
+    relations_tree(dl, renderer, v, lo_tree, hi_tree, {kTheme.ground, kTheme.plate_bottom, kTheme.edge, kTheme.more, kTheme.level, kTheme.accent, kTheme.on, kTheme.soft, kTheme.off_ink, kTheme.same, kTheme.hover});
     relations_sheet(dl, renderer, v, ImVec2(split, top), ImVec2(x1, bottom), fit);
     if (v.asking) {
         dl->AddRectFilled(ImVec2(0, 0), ImVec2(f.W, f.H), kTheme.shadow);

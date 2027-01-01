@@ -117,7 +117,7 @@ def encode(s: str, size: int) -> bytes:
     return bytes(out) + bytes(size - len(out))
 
 
-SEARCH_SIZE = 56  # usearch.dat: nickname (16), name (24), element (0x28), uid (0x2A), position (0x2D)
+SEARCH_SIZE = 56  # usearch.dat: short name (16), name (24), element (0x28), uid (0x2A), position (0x2D)
 
 
 def search_records(usearch: bytes, uid: int) -> list[int]:
@@ -540,7 +540,13 @@ def apply_teams(team: bytearray, items: list[dict]):
             places = [(struct.unpack_from("<H", team, r + 0x40 + i * 8)[0], team[r + 0x42 + i * 8]) for i in range(TEAM_PLACES)]
             if [(m["uid"], m.get("number", n)) for m, (_, n) in zip(members, [p for p in places if p[0]])] == \
                     [p for p in places if p[0]]:
-                continue  # the same members: the team keeps its places (IE1's team 21 has an empty first one)
+                continue  # the same members: the team keeps its places
+            used = [i for i, p in enumerate(places) if p[0]]
+            if len(members) == len(used):  # as many: each takes a place in use (IE1's team 21 has an empty first one)
+                for i, m in zip(used, members):
+                    struct.pack_into("<H", team, r + 0x40 + i * 8, m["uid"])
+                    team[r + 0x42 + i * 8] = m.get("number", places[i][1])
+                continue
             for i in range(TEAM_PLACES):
                 at = r + 0x40 + i * 8
                 if i < len(members):
@@ -587,13 +593,16 @@ def apply_players(unit: bytearray, stat: bytearray, items: list[dict]):
 
 def apply_search(usearch: bytearray, unit: bytes, uids: bytes, items: list[dict]):
     """Keeps the game's player search (usearch.dat) in step with unitbase.dat: the name, element and position of
-    each player of items, and the nickname when items gives one."""
+    each player of items, and the short name (again at 0x00, 15 bytes) when items gives one."""
     for p in items:
         k = p["id"]
         u = k * UNIT_SIZE
         name = decode(unit[u + NAME:u + NAME + 32])
+        short = decode(unit[u + SHORT:u + SHORT + 32]) if "short" in p else None
+        while short and len(encode(short, 33).rstrip(b"\0")) > 15:
+            short = short[:-1]
         for at in search_records(usearch, struct.unpack_from("<H", uids, k * 2)[0]):
-            for off, size, text in ((0x10, 24, name), (0x00, 16, p.get("nickname"))):
+            for off, size, text in ((0x10, 24, name), (0x00, 16, short)):
                 if text is not None and decode(usearch[at + off:at + off + size]) != text:
                     usearch[at + off:at + off + size] = encode(text, size)
             usearch[at + 0x28] = unit[u + 0x5A]

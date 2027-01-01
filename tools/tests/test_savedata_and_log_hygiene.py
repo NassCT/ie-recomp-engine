@@ -168,6 +168,9 @@ class HostLogHygieneStaticTest(unittest.TestCase):
         r'if \(!files\) p\.error = SDL_GetError\(\);',
         r'NTR_LOG\("\[host\] SDL_Init failed: %s\\n", SDL_GetError\(\)\)',
         r'NTR_LOG\("\[host\] cannot create the window: %s\\n", SDL_GetError\(\)\)',
+        # the card is gone: the game starts again, and the driver's words are the only clue to why
+        r'if \(!card_loss::says_lost\(SDL_GetError\(\)\)\) return;',
+        r'NTR_LOG\("\[host\] the graphics card stopped answering: %s\\n", SDL_GetError\(\)\)',
     )
 
     def test_host_non_fatal_fallbacks_never_emit_raw_sdl_get_error(self) -> None:

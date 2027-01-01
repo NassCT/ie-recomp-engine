@@ -100,7 +100,10 @@ void search_teams(const KitFrame& f, SDL_Renderer* renderer, const SearchView& v
 
 }  // namespace
 
+int themed_search_page(Config& config, SDL_Renderer* renderer, const SearchView& v, const PageMouse& mouse);  // themed_scout.h
+
 int search_page(Config& config, SDL_Renderer* renderer, const SearchView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_search_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* const dl = f.dl;
     const float top = 88 * f.fit, bottom = f.H - 62 * f.fit;

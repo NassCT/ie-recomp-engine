@@ -216,6 +216,7 @@ const Page native::kRelationsPage = {kScene, wanted, frame, forget, off};
 bool native_relations_view(RelationsView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
+    v.theme = theme_on();
     v.dark = 1;
     const relations::Tree& t = tree();
     relations::Page p = load_kept<relations::Page>();

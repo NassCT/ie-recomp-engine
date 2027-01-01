@@ -18,9 +18,16 @@ PAGES = {"equipment": ("themed_equipment.h", "kEquip", {"kEquipBest", "kEquipYes
          "records": ("themed_infos.h", "kRecords", set()), "help": ("themed_help.h", "kHelp", set()),
          "index": ("themed_index.h", "kIndex", set()), "binder": ("themed_index.h", "kBinder", set()),
          "shirts": ("themed_shirts.h", "kShirts", set()),
-         "tally": ("themed_tally.h", "kTally", set())}
-OVER_THE_SCENE = {"shirts"}  # the cartridge's scene goes on under it: not in the list of those that take a scene's place
-SHARED = {"kFormPick", "kFormOver", "kFormDrag", "kFormDrop", "kFormLetGo"}  # form_drag, one function for both
+         "tally": ("themed_tally.h", "kTally", set()), "travel": ("themed_travel.h", "kTravel", set()),
+         "name": ("themed_name.h", "kName", set()), "join": ("themed_join.h", "kJoin", set()),
+         "train": ("themed_train.h", "kTrain", set()), "osaka": ("themed_train.h", "kOsaka", set()),
+         "pass": ("themed_pass.h", "kPass", set()), "scout": ("themed_scout.h", "kScout", set()),
+         "search": ("themed_scout.h", "kSearch", set()), "relations": ("themed_relations.h", "kRelations", set()),
+         "friendly": ("themed_friendly.h", "kFriendly", set()), "bracket": ("themed_friendly.h", "kBracket", set()),
+         "gallery": ("themed_gallery.h", "kGallery", set())}
+OVER_THE_SCENE = {"shirts", "travel", "name", "join", "osaka", "friendly", "gallery"}  # the cartridge's scene goes on under it: not in the list of those that take a scene's place
+SHARED = {"kFormPick", "kFormOver", "kFormDrag", "kFormDrop", "kFormLetGo",  # form_drag, one function for both
+          "kRelationsNode"}  # relations_tree, too
 
 
 def text(path: Path) -> str:
@@ -58,7 +65,7 @@ class ThemedPagesTest(unittest.TestCase):
     def test_same_areas_as_the_page_it_stands_for(self):
         for page, (header, start, without) in PAGES.items():
             areas = {a for a in re.findall(rf"\b({start}[A-Z]\w*) = -?\d+", text(ROOT / f"runtime/include/ntr/native_{page}.h"))
-                     if not a.endswith(("Width", "Height"))}
+                     if not a.endswith(("Width", "Height", "Wide", "High", "Near", "Rows", "Sections"))}
             used = lambda source: {a for a in areas if re.search(rf"\b{a}\b", source)}
             with self.subTest(page):
                 self.assertTrue(areas)

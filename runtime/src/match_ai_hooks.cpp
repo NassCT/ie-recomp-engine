@@ -28,6 +28,7 @@
 #include "game.h"
 #include "match_brain.h"
 #include "match_roster.h"
+#include "match_rules.h"
 #include "mod_hooks.h"
 #include "runtime.h"
 
@@ -131,6 +132,14 @@ int team_member_instead(IeHookCall* call, void*) {
 // Not on the Japanese IE1: the addresses of its 2008 build are not known yet.
 #ifdef NTR_MATCH_FN_DUEL_COMMAND
 
+// Not one command: the game makes this man take a technique each time he can (the star of a rival team, in most of IE1's
+// story matches). Legend plays him as the others; below it he is left alone, as any move the story imposes.
+constexpr uint16_t kAlwaysTechnique = 0x1FF;
+bool imposes(uint32_t order, int level) {
+    const uint16_t command = rd16(order + NTR_MATCH_ORDER_COMMAND);
+    return command != 0 && !(command == kAlwaysTechnique && level == 3);
+}
+
 enum Role { kAttack = 0, kDefend = 1, kShoot = 2, kSave = 3 };
 
 // A guest routine called from a hook: four registers, the rest on the stack, below what the hooked
@@ -182,7 +191,7 @@ int power(Cpu& c, uint32_t match, uint32_t player, uint32_t id, Role role, uint3
 
 MatchPower power_of(Cpu& c, uint32_t match, uint32_t player, uint32_t id, Role role, uint32_t opponent) {
     MatchPower p;
-    p.range = rd16(rd32(match + NTR_MATCH_DUEL_TYPES) + power_type(match, id, role) * 0x20 + 4);
+    p.range = rd16(rd32(match + NTR_MATCH_DUEL_TYPES) + power_type(match, id, role) * 0x20 + 4) * match_rules_luck() / 100;
     p.low = float(power(c, match, player, id, role, opponent, 1)) - 0.5f * p.range;
     return p;
 }
@@ -381,7 +390,7 @@ void shots_of_team(Cpu& c, uint32_t match, uint32_t me, BrainShot shots[32]) {
 bool brain_plays(uint32_t player) {
     // A move the story imposes is left alone.
     const uint32_t order = rd32(player + NTR_MATCH_ROSTER_ORDER);
-    if (!match_in_ram(order) || rd16(order + NTR_MATCH_ORDER_COMMAND) != 0) return false;
+    if (!match_in_ram(order) || imposes(order, 3)) return false;
     return match_ai_side_level(int16_t(rd16(player + NTR_MATCH_ROSTER_SLOT)) >= 16) == 3 && match_open_play();
 }
 
@@ -449,7 +458,7 @@ uint32_t imposed_players() {
         const uint32_t e = roster_entry(i);
         if (!e) continue;
         const uint32_t order = rd32(e + NTR_MATCH_ROSTER_ORDER);
-        if (order >= 0x02000000u && order < 0x023FFF00u && rd16(order + NTR_MATCH_ORDER_COMMAND) != 0) mask |= 1u << i;
+        if (order >= 0x02000000u && order < 0x023FFF00u && imposes(order, match_ai_level())) mask |= 1u << i;
     }
     return mask;
 }
@@ -470,7 +479,7 @@ bool free_rival(uint32_t entry, uint32_t imposed) {
     const int slot = int16_t(rd16(entry + NTR_MATCH_ROSTER_SLOT));
     const uint32_t order = rd32(entry + NTR_MATCH_ROSTER_ORDER);
     return slot >= 16 && slot < 32 && !(imposed >> slot & 1) && (rd16(entry + NTR_MATCH_ROSTER_FLAGS) & 0x40) != 0 && order != 0 &&
-           rd16(order + NTR_MATCH_ORDER_COMMAND) == 0;
+           !imposes(order, match_ai_level());
 }
 
 void replace_command(IeHookCall* call, uint32_t me, uint32_t opponent, Role role, bool air) {

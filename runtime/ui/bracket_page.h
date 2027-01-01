@@ -1,7 +1,10 @@
 // IE1's tournament as one page (native_bracket.h), in the look of theme.h: the teams on both sides, the way of those still
 // in lit, and the next match in the middle. Included by ui.cpp only, after page_parts.h.
 
+int themed_bracket_page(Config& config, const BracketView& v, const PageMouse& mouse);  // themed_friendly.h
+
 int bracket_page(Config& config, SDL_Renderer*, const BracketView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_bracket_page(config, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1;

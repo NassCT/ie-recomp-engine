@@ -31,6 +31,7 @@ struct FriendlySpot {
 struct FriendlyView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     bool summit = false;  // the second tree, "Matchs au sommet"
     std::vector<FriendlySpot> spots;
     int spot = 0;           // under the cursor

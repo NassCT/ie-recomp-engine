@@ -733,6 +733,7 @@ Leave the group
 No friend yet. Choose a player on the map or in the Players tab to add them; you can also add a friend by name in the launcher.	
 %d new message	
 %d new messages	
+Mods not used, or only in part: %s. Each one is damaged, missing or made for another version of the game.	Mods não usados, ou só em parte: %s. Estão danificados, ausentes ou são para outra versão do jogo.
 Mods off online: %s. Everyone plays the same game.	
 The game's data is not the one of the original cartridge, so the game did not start online.	
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	
@@ -1425,3 +1426,11 @@ NOTIFICATIONS
 Misc	
 Port features and language	
 The scenery, the notices and the timer	
+The game cannot save: its folder is read-only, or the disk is full.	O jogo não consegue salvar: a pasta dele é somente leitura ou o disco está cheio.
+Gamepad unplugged	Controle desconectado
+Your settings file was damaged: the last good copy was taken back.	O arquivo das suas configurações estava danificado: a última cópia boa foi recuperada.
+Your settings file was damaged: the default settings are back.	O arquivo das suas configurações estava danificado: as configurações iniciais voltaram.
+The graphics card stopped answering. The game goes on.	A placa de vídeo parou de responder. O jogo continua.
+The graphics card stopped answering. The game is now drawn without it, more slowly.	A placa de vídeo parou de responder. Agora o jogo é desenhado sem ela, mais devagar.
+The graphics card stopped answering: the game had to start again.	A placa de vídeo parou de responder: o jogo precisou reiniciar.
+%s and %s pressed together open this menu too.	%s e %s pressionados juntos também abrem este menu.

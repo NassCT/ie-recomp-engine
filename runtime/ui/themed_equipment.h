@@ -10,17 +10,22 @@ void big_stat(const Big& b, int stat, float cx, float cy, float side, ImU32 col,
 
 // What a thing changes, from the right: "+6" beside the picture of the stat. The width taken, at most `room`.
 float big_changes(const Big& b, const int (&change)[kEquipStats], float right, float cy, float room, bool on) {
-    float x = right;
+    float all = 0, x = right;
+    const float full = b.orange ? 24 : 21;
+    const auto said = [&](int i) { char text[16]; std::snprintf(text, sizeof text, "%+d", change[i]); return std::string(text); };
+    for (int i = 0; i < kEquipStats; i++)
+        if (change[i]) all += b.wide(full, said(i).c_str(), Say::Bold) + (i < 7 ? 28 : 34) + 12;
+    const float k = all - 12 > room ? std::max(0.6f, room / (all - 12)) : 1;  // smaller rather than one left out
+    const Say face = b.orange && k < 1 ? Say::Small : Say::Bold;
     for (int i = kEquipStats - 1; i >= 0; i--) {
         if (!change[i]) continue;
-        char text[16];
-        std::snprintf(text, sizeof text, "%+d", change[i]);
-        const float number = b.wide(b.orange ? 24 : 21, text, Say::Bold), sign = i < 7 ? 28 : 34, each = number + sign;
-        if (right - x + each > room) break;
+        const std::string text = said(i);
+        const float css = (face == Say::Small ? 16 : full * k), number = b.wide(css, text.c_str(), face), sign = (i < 7 ? 28 : 34) * k, each = number + sign;
+        if (right - x + each > room + 2) break;
         const ImU32 col = on || b.orange ? change[i] > 0 ? rgba(190, 255, 170) : rgba(255, 214, 206) : change[i] > 0 ? b.look.more : b.look.less;
-        b.say(x - number, cy, b.orange ? 24 : 21, col, text, number + 2, 0, Say::Bold);
-        big_stat(b, i, x - each + sign / 2 - 2, cy, 20, on || b.orange ? IM_COL32_WHITE : b.look.soft, b.row_ground(on));
-        x -= each + 12;
+        b.say(x - number, cy, css, col, text, number + 2, 0, face);
+        big_stat(b, i, x - each + sign / 2 - 2, cy, 20 * k, on || b.orange ? IM_COL32_WHITE : b.look.soft, b.row_ground(on));
+        x -= each + 12 * k;
     }
     return right - x;
 }

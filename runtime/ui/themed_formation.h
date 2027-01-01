@@ -23,10 +23,10 @@ void big_pitch(const Big& b, float x, float y, float w, float h) {
 }
 
 // A player in their place: the face, the name, the position, the level or what their going there makes.
-void themed_form_plate(const Big& b, SDL_Renderer* renderer, const TeamView& team, const TeamPlayer& p, int place, float x, float y, float w, bool key, float tired, bool hover) {
-    constexpr float h = kPlateHigh;
+void themed_form_plate(const Big& b, SDL_Renderer* renderer, const TeamView& team, const TeamPlayer& p, int place, float x, float y, float w, float h, bool key, float tired, bool hover) {
     if (!p.uid) {
-        b.box(x, y, w, h, rgba(0, 0, 0, 0.28f), 7), b.frame(x, y, w, h, 2, rgba(255, 255, 255, 0.45f), 7);
+        const bool card = place >= kFormEleven && b.theme == PageTheme::VictoryLight;  // the bench is on white
+        b.box(x, y, w, h, card ? b.look.track : rgba(0, 0, 0, 0.28f), 7), b.frame(x, y, w, h, 2, card ? b.look.line : rgba(255, 255, 255, 0.45f), 7);
         if (place >= 0) place_marks(b, team, p, place, x - 3, y - 3, w + 6, h + 6, hover, 9);
         return;
     }
@@ -44,7 +44,7 @@ void themed_form_plate(const Big& b, SDL_Renderer* renderer, const TeamView& tea
     }
     if (hover) b.box(x, y, w, h, rgba(255, 255, 255, 0.16f), 7);
     if (tired < 1) b.box(x + 2, y + h - 9, h - 4, 6, rgba(0, 0, 0, 0.7f)), b.box(x + 3, y + h - 8, (h - 6) * std::max(tired, 0.0f), 4, rgba(255, 176, 60));
-    const float left = x + h + 8, right = x + w - 8, up = y + (b.orange ? 12 : 14), low = y + (b.orange ? 32.0f : 34.0f);
+    const float left = x + h + 8, right = x + w - 8, up = y + (b.orange ? 12 : 14) * h / kPlateHigh, low = y + (b.orange ? 32.0f : 34.0f) * h / kPlateHigh;
     const ImU32 ink = b.orange ? IM_COL32_WHITE : b.look.title;
     b.say(left, up, b.orange ? 22 : 20, ink, p.name, right - left - (key ? 12 : 0), 0, b.orange ? Say::Plain : Say::Bold);
     float at = left;
@@ -71,26 +71,26 @@ void themed_form_plate(const Big& b, SDL_Renderer* renderer, const TeamView& tea
     if (place >= 0) place_marks(b, team, p, place, x - 4, y - 4, w + 8, h + 8, hover, 10);
 }
 
-void themed_form_player(const Big& b, SDL_Renderer* renderer, const FormationView& v, const TeamView& team, int place, float x, float y, float w) {
-    const bool hover = v.mode != FormMode::Options && b.over(x, y, w, kPlateHigh);
+void themed_form_player(const Big& b, SDL_Renderer* renderer, const FormationView& v, const TeamView& team, int place, float x, float y, float w, float h = kPlateHigh) {
+    const bool hover = v.mode != FormMode::Options && b.over(x, y, w, h);
     if (hover) {
         g_form_drag.over = place;
         if (g_kit.mouse.menu && v.players[place].uid) g_kit.clicked = kFormMenu + place;
     }
-    themed_form_plate(b, renderer, team, v.players[place], place, x, y, w, v.key == place, float(v.fp[place]) / float(std::max(1, v.fp_max[place])), hover);
+    themed_form_plate(b, renderer, team, v.players[place], place, x, y, w, h, v.key == place, float(v.fp[place]) / float(std::max(1, v.fp_max[place])), hover);
 }
 
 }  // namespace
 
 int themed_formation_page(Config& config, SDL_Renderer* renderer, const FormationView& v, const PageMouse& mouse) {
     Big b(config, mouse, v.theme);
-    b.ground(L("Formation"), "pitch");
+    const std::string title = v.team.empty() ? std::string(L("Formation")) : std::string(L("Formation")) + " : " + v.team;
+    b.ground(title.c_str(), "pitch");
     const bool moved = big_mouse_moved(), orange = b.orange;
     if (!v.ready) return b.end(v.dark);
     const bool free = v.mode == FormMode::Team || v.mode == FormMode::Shapes;
     const float bar = orange ? 29 : 38;
-    float x = orange ? 60 + b.wide(36, L("Formation")) : 400;
-    if (!v.team.empty()) x += b.say(x, bar, 24, IM_COL32_WHITE, v.team, 240, 0, Say::Bold) + 24;
+    float x = orange ? 60 + b.wide(36, title.c_str()) : (b.glass ? 122 : 160) + b.wide(b.glass ? 38 : 34, title.c_str(), Say::Bold) + 44;
     x += b.say(x, bar, orange ? 24 : 26, orange || b.glass ? b.look.gold ? b.look.gold : b.look.title : IM_COL32_WHITE, v.name, 300, 0, Say::Bold) + 22;
     std::string about = v.about;
     std::replace(about.begin(), about.end(), '\n', ' ');
@@ -99,13 +99,13 @@ int themed_formation_page(Config& config, SDL_Renderer* renderer, const Formatio
     // The pitch, the strength of the lines, the bench.
     const bool bench = v.pitch == kFormEleven;
     constexpr float px = 44, py = 92, ph = 346, bench_x = 1040, bench_w = 196;
-    const float pw = bench ? 976 : 1192;
+    const float pw = bench ? 976 : 1192, plate_w = bench ? kPlateWide : 212, plate_h = bench ? kPlateHigh : 60;  // room for the four of a challenge
     big_pitch(b, px, py, pw, ph);
     TeamView team;
     std::copy(std::begin(v.players), std::end(v.players), team.team);
     team.place = v.mode == FormMode::Shapes ? -1 : v.place, team.carried = v.carried, team.dragged = v.dragged;
     std::copy(std::begin(v.swapped), std::end(v.swapped), team.swapped), team.fresh = v.moved;
-    const team::PitchBox box = {px + kPlateWide / 2 + 24, px + pw - kPlateWide / 2 - 20, py + 36, py + ph - 66, kPlateWide + 14, kPlateHigh + 9};
+    const team::PitchBox box = {px + plate_w / 2 + (bench ? 24 : 16), px + pw - plate_w / 2 - (bench ? 20 : 16), py + 12 + plate_h / 2, py + ph - (bench ? 42 : 12) - plate_h / 2, plate_w + (bench ? 14 : 10), plate_h + 9};
     const auto spots = team::lay_pitch(v.next, box);
     if (v.changes) {
         const auto before = team::lay_pitch(v.now, box);
@@ -120,10 +120,15 @@ int themed_formation_page(Config& config, SDL_Renderer* renderer, const Formatio
     for (int i = 0; i < kFormEleven; i++) order[size_t(i)] = i;
     std::sort(order.begin(), order.end(), [&](int i, int k) { return spots[size_t(i)].y < spots[size_t(k)].y; });
     for (const int i : order)
-        if (i < v.pitch) themed_form_player(b, renderer, v, team, i, std::floor(spots[size_t(i)].x - kPlateWide / 2), std::floor(spots[size_t(i)].y - kPlateHigh / 2), kPlateWide);
+        if (i < v.pitch) themed_form_player(b, renderer, v, team, i, std::floor(spots[size_t(i)].x - plate_w / 2), std::floor(spots[size_t(i)].y - plate_h / 2), plate_w, plate_h);
     char text[96];
-    for (int k = 0; k < 3 && !v.nobody; k++) {
-        const float w = 190, at = px + pw / 2 + (float(k) - 1.5f) * 200 + 5, cy = py + ph - 20;
+    for (int k = 0; k < 3 && !v.nobody && bench; k++) {  // a challenge's four are in no line
+        float sum = 0;  // under the line it is about
+        int n = 0;
+        for (int i = 0; i < v.pitch; i++)
+            if (spots[size_t(i)].role == k + 2) sum += spots[size_t(i)].x, n++;
+        if (!n) continue;
+        const float w = 190, at = std::clamp(sum / float(n) - w / 2, px + 8, px + pw - w - 8), cy = py + ph - 20;
         b.box(at, cy - 14, w, 28, rgba(8, 17, 46, 0.72f), 6);
         const float css = orange ? 24 : 20, used = b.say(at + 12, cy, css, rgba(226, 234, 242), team_line(k), 96, 0, orange ? Say::Plain : Say::Bold) + 10;
         std::snprintf(text, sizeof text, "%d", v.strength_after[k]);
@@ -160,8 +165,8 @@ int themed_formation_page(Config& config, SDL_Renderer* renderer, const Formatio
     if (form_drag(v)) {  // the plate that follows the mouse
         TeamView held;
         held.place = held.carried = -1;
-        themed_form_plate(b, renderer, held, v.players[v.carried], -1, (mouse.x - b.ox) / b.s - 48, (mouse.y - b.oy) / b.s - 28, kPlateWide, false, 1, false);
-        b.frame((mouse.x - b.ox) / b.s - 52, (mouse.y - b.oy) / b.s - 32, kPlateWide + 8, kPlateHigh + 8, 4, rgba(255, 211, 77), 10);
+        themed_form_plate(b, renderer, held, v.players[v.carried], -1, (mouse.x - b.ox) / b.s - 48, (mouse.y - b.oy) / b.s - 28, plate_w, plate_h, false, 1, false);
+        b.frame((mouse.x - b.ox) / b.s - 52, (mouse.y - b.oy) / b.s - 32, plate_w + 8, plate_h + 8, 4, rgba(255, 211, 77), 10);
     }
 
     const TeamPlayer& who = v.players[v.place];

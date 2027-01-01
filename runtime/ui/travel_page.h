@@ -73,7 +73,10 @@ float travel_width(const char* name, bool symbol) { return text_size(g_fonts.hea
 
 }  // namespace
 
+int themed_travel_page(Config& config, SDL_Renderer* renderer, const TravelView& v, const PageMouse& mouse);  // themed_travel.h
+
 int travel_page(Config& config, SDL_Renderer* renderer, const TravelView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_travel_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit;

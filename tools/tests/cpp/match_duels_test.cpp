@@ -43,6 +43,7 @@ uint32_t order(int i) { return kOrders + uint32_t(i) * 0x90; }
 }  // namespace
 
 void log_printf(const char*, ...) {}
+int match_rules_luck() { return 100; }
 Cpu& cpu() { return g_cpu; }
 uint32_t trace_last() { return 0; }
 void trace_dump_ring() {}
@@ -260,7 +261,8 @@ int main() {
     player(13, 17, 330, 90, 0x40);
     expect(run(field, 1, 0x0A) == 0x0A, "not near their own goal");
 
-    // The story's commands, whose mark the routine may clear.
+    // The story's commands, whose mark the routine may clear. Below Legend, 0x1FF (always a technique) is one of them.
+    match_ai_set_level(2);
     lay_out(), duel(17, 1);
     wr16(order(13) + NTR_MATCH_ORDER_COMMAND, 0x1FF);
     expect(run(field, 1, 0x03, [] { wr16(order(13) + NTR_MATCH_ORDER_COMMAND, 0); }) == 0x03, "a command of the story stays");
@@ -273,6 +275,15 @@ int main() {
     lay_out(), duel(1, 17);
     wr16(order(12) + NTR_MATCH_ORDER_COMMAND, 0x1FF);
     expect(run(keeper, 1, 0x1E, [] { wr16(order(12) + NTR_MATCH_ORDER_COMMAND, 0); }) == 0x1E, "a save of the story stays");
+
+    // Legend plays the star, whom the game makes take a technique each time he can; any other imposed move stays.
+    match_ai_set_level(3);
+    lay_out(), duel(17, 1);
+    wr16(order(13) + NTR_MATCH_ORDER_COMMAND, 0x1FF);
+    expect(run(field, 1, 0x03) == 0x02, "legend chooses the star's command");
+    lay_out(), duel(17, 1);
+    wr16(order(13) + NTR_MATCH_ORDER_COMMAND, 0x03);
+    expect(run(field, 1, 0x03) == 0x03, "legend leaves a move of the story");
 
     // A rival somebody plays (flag 0x40 off) chooses himself.
     lay_out(), duel(17, 1);

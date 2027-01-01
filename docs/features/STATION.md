@@ -86,23 +86,29 @@ Jim Wraith in IE2's eleven and "Défi", with the ball in a match.
 Known and rare: the same player joining by himself between the exclusion and the next save is taken for the guest; quick
 saves made after he left say they are empty at the next launch.
 
-Still to do before it is offered to players: Windows, Blizzard, the other languages. Seen in IE2: Jim Wraith (IE1) in the
-eleven, using his technique « Spirale de défense » in a match, and dribbling past an opponent.
+Seen too (Linux, the other cartridges made from the same save, its header changed): IE1 and *Tempête de Glace* in French, IE1 and
+*Blizzard* in English, IE1 and *Tormenta de Fuego* in Spanish, IE1 and *Tempesta di Fuoco* in Italian: a guest there, another one back. After the return the
+save holds the same as before, apart from the place and the time. IE1's save read again without the option, with the guest
+off and with him: the same file, nobody in it. In matches, guests use their techniques: Jim Wraith « Spirale de défense »
+(Firestorm), Maxwell Carson « Ballon illusoire » (*Tempête de Glace*).
+
+Still to do before it is offered to players: Windows.
 
 ## Limits
 
-- European IE1 (four languages) and French IE2 (both versions). The other IE2 cartridges have the
-  addresses of the direct start, but the train was never tried there and stays off (`station.cpp`). Not online, not on Android.
+- European IE1 and IE2, both versions, in the four languages (`station.cpp`), a game of the same language first.
+  Not online, not on Android, not the Japanese ones.
 - With both versions of IE2 beside IE1, the one with the latest save is taken (or the one the player came from).
-- Checked in the game with French IE1 and Firestorm only: both ways, there and back, 22 saves of all chapters; once
+- Checked through all the chapters with French IE1 and Firestorm only: both ways, there and back, 22 saves; once
   there and back with the Windows games under Wine, not on a real Windows PC.
 - Quick saves hold the changed scripts: with the train on, or once the other station opens, the slots are not those made
   before. They come back with the option off. Loading one, or a rewind, during a trip cancels it.
 - The first game's process, without a window, is what the launcher follows. Ended by force (Task Manager), it leaves the
   other game running.
 - The other game's save is the one its settings name (`[game] save`).
-- A character added to a map shows when the map is entered: not in a save made on the square itself, until one leaves
-  it and comes back.
+- A character added to a map shows when the map is entered: not in a save made on the square itself and continued from the
+  title, until one leaves it and comes back. Arriving by the train, the square is entered again, also from such a save
+  (the train itself saves there): before 2027-01-01 the agent was missing after one trip there and back.
 
 ## IE3
 

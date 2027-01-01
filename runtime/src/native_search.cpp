@@ -237,6 +237,7 @@ bool native_search_view(SearchView& v) {
     const bool transfer = page_shown(kTransfers);
     if (!transfer && !page_shown(kRecruits)) return false;
     v = {};
+    v.theme = theme_on();
     v.dark = 1;
     v.transfer = transfer;
     search::Page p = load_kept<search::Page>();

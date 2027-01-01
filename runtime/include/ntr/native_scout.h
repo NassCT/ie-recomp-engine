@@ -36,6 +36,7 @@ struct ScoutPlayer {
 struct ScoutView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     bool ending = false;               // something is chosen: whoever found them has a last word, over the page
     bool transfer = false;             // else the recruiting
     ScoutMode mode = ScoutMode::List;

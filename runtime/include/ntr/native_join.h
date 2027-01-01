@@ -18,6 +18,7 @@ enum JoinArea : int { kJoinBack = 1, kJoinOk, kJoinYes, kJoinNo, kJoinPlace = 0x
 struct JoinView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     TeamView sheet;  // the one who joins, compared with the member under the cursor
     bool known = false;
     std::vector<TeamPlayer> places;  // the free one first when there is one (no player), then the members; faces for those shown

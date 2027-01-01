@@ -123,6 +123,8 @@ struct WindowGlyph;
 bool gpu2d_captures();  // the game keeps pictures of its screen in memory (display capture), now or a moment ago
 std::vector<WindowGlyph> gpu2d_window_letters(int screen);  // text_hd_window: over the picture of a screen, 0 the top one
 float gpu2d_light();                  // what the fade of engine A's picture leaves of it: 0 when all black or white
+float gpu2d_fade_veil(int screen);    // how dark the window makes a screen whose fade is not in its picture, 0 to 1 (slow_fade.h)
+void gpu2d_set_smooth_fades(bool on); // from the next picture on
 float gpu2d_top_light();              // the same for the picture of the top screen, whichever engine makes it
 
 // The frame on screen drawn again with other settings while the game stands still (the pause menu's
@@ -477,6 +479,8 @@ const std::vector<uint8_t>* mods_main_program();
 void mods_apply_settings(const Config& config);
 // The names of the enabled mods left out of this online session (fair play), in load order.
 const std::vector<std::string>& mods_left_out_online();
+// The names of the enabled mods the game could not take (damaged, missing, made for another version), in load order.
+const std::vector<std::string>& mods_refused();
 std::vector<ModSettings> mods_settings();  // active mods, in load order, those without options too
 // HD texture packs (roadmap 3.6): active mods may ship hd/textures/<name>.png, where <name>
 // is the identifier NTR_TEXTURE_DUMP gives the game's texture (gpu3d.cpp). False when no
@@ -928,6 +932,7 @@ std::string card_save_path();
 // counted as before, and no file is written; and the image the server gave.
 void card_keep_in_memory(bool on);
 void card_set_image(std::vector<uint8_t> image);
+bool card_save_pending();  // the game is writing its save
 bool card_save_lost();  // there was a save file at the start, and nothing in it or beside it could be read
 
 // The game's state by name (runtime/game/state.h), null for a game without a table (YEEJ) or when

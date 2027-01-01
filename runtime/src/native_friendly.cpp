@@ -188,7 +188,7 @@ uint16_t choice_keys(const Game& game, uint32_t scene, uint16_t pressed, int are
 
 }  // namespace
 
-bool native_friendly_open() { return pages_on() && top(); }
+bool native_friendly_open() { return over_on() && top(); }
 void native::friendly_forget() { g_frames = g_leaving = 0, g_way = g_spot = -1; }
 
 uint16_t native::friendly_frame(const Game& game, uint16_t pressed, int area) {
@@ -212,6 +212,7 @@ bool native_friendly_view(FriendlyView& v) {
         return false;
     }
     v = {};
+    v.theme = theme_on();
     v.dark = 1;
     if (!g_frames) return true;
     const uint32_t first = tree(), second = choice();

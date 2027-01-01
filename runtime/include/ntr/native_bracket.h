@@ -18,6 +18,7 @@ struct BracketTeam {
 struct BracketView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     bool national = false;  // else the qualifiers
     int round = 0;          // the one to play, from 0; kBracketRounds: it is over
     int us = 0, against = -1;  // places

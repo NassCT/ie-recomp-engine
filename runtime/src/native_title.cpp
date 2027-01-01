@@ -243,7 +243,7 @@ void native::title_forget() {  // but the pictures, the cartridge's
     g = std::move(kept);
 }
 
-void native::title_returns() { g.returns = true; }
+void native::title_returns() { g.returns = pages_on(); }  // else nobody waits for it
 
 uint16_t native::title_frame(const Game& game, PageInput in) {
     const uint32_t on_menu = menu(), object = on_menu ? on_menu : files();

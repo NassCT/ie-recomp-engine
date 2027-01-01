@@ -73,6 +73,22 @@ What is left first: the triangles (`rasterize_triangle_band`, 41 %). On Android 
 size too, from 64 polygons on (`NTR_3D_SHARE_SMALL=1` elsewhere): two matches of IE1 on a PC, tools included, 36.4 s
 became 30.1 s, for 10 % more processor in all.
 
+## The heavy pictures at native size, on a PC (2027-01-01)
+
+A player at x1 reported short drops and a crackle "in the tower section, during the sunset, while the girl is talking": IE1,
+chapter 1, `mr02b92`. At x1 a PC drew every 3D picture on one core; from x2 up they were already shared. The top of the tower is the
+heaviest place of the beginning: a landscape, trees and beams in front of each other, whose triangles cover the picture five to six
+times (two to three at the school). Such pictures are now shared between three cores at most at x1 too, when the triangles cover it
+2.5 times or more and has 64 polygons or more (`kLargeSmall`, `triangles_cover`); the lighter ones stay on one core. Same pictures to the bit (150 compared).
+
+IE1, top of the tower, time that passes per frame, tools included, no window, no graphics card, 4 cores at 2.1 GHz:
+
+| | Average | 95 % of the frames under |
+|---|---|---|
+| kit 0.1.65 | 6.2 ms | 10.1 ms |
+| before this | 4.3 ms | 7.5 ms |
+| now | 2.5 ms | 3.9 ms |
+
 ## The 3D that did not change (NTR_KEEP_3D, 2027-01-01)
 
 The games send their 3D again at every frame, the same one most of the time: 74 % of the pictures of a match of IE2, all of

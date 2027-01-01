@@ -435,6 +435,19 @@ while keeping diagonal 3D anti-aliasing intact (`tools/tests/cpp/widescreen_test
   matches and 2D menus), the game sees a touch beside the 4:3 part as one on its border (above). On the field, only
   the bag icon gets the wide point.
 
+## Slow fades (`video.smooth_fades`)
+
+The DS fades a picture in 16 steps. Most fades of the games take a step every second frame and look even. Some are slow:
+in IE1, from the tower to Mark's house, a step every 8 frames for two seconds, and each one is seen, as if the game
+ran slowly. With this option (on by default, no entry in the menu; `smooth_fades = false` under `[video]` gives the
+DS's fades) the picture is drawn without the fade and the window draws a black veil over it. Between two steps the
+veil goes part of the way, at the pace of the last two steps (`slow_fade.h`), when that pace is 3 to 30 frames a step.
+The game keeps its own fade: same length, same levels, nothing written.
+
+Only a fade to or from black of a whole screen, by `MASTER_BRIGHT` or by `BLDY` on every layer shown. Left as on the DS:
+white, windows, mixed layers, a picture the game captures, F10's DS picture, one of our own pages, and everything without a window (tests,
+comparisons with the DS). In a screenshot of one screen or a savestate's picture taken during a fade, the picture is lit.
+
 ## Smooth 3D (`video.interpolate_3d`)
 
 Both games send a new 3D picture every second DS frame: 30 a second, while they run (buttons, movement, sound) at 60.

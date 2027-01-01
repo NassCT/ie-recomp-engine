@@ -1,7 +1,10 @@
 // The friendly matches as one page (native_friendly.h), in the look of theme.h: the whole tree of the teams, then
 // the chosen match and who plays it. Included by ui.cpp only, after page_parts.h.
 
+int themed_friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& v, const PageMouse& mouse);  // themed_friendly.h
+
 int friendly_page(Config& config, SDL_Renderer* renderer, const FriendlyView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_friendly_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1;

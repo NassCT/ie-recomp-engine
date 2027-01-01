@@ -68,7 +68,7 @@ class FieldsTest(unittest.TestCase):
             ie2_data.apply_players(unit, stat, [{"id": 1, "name": "x" * 32}])
 
     def test_search(self):
-        """usearch.dat, the game's player search, follows the player: name, element, position, nickname."""
+        """usearch.dat, the game's player search, follows the player: name, short name, element, position."""
         uids = struct.pack("<HH", 0, 7)
         search = bytearray(ie2_data.SEARCH_SIZE * 3)
         for k in (0, 2):  # two records for uid 7, one for uid 9
@@ -80,15 +80,17 @@ class FieldsTest(unittest.TestCase):
         (p,) = ie2_data.players(self.unit, self.stat, uids, bytes(search))
         self.assertEqual(p["nickname"], "Eager")
         unit, stat = bytearray(self.unit), bytearray(self.stat)
-        edit = [{"id": 1, "name": "Zoé", "nickname": "Rapide", "position": "FW", "element": "wind"}]
+        edit = [{"id": 1, "name": "Zoé", "short": "Rapide", "position": "FW", "element": "wind"}]
         ie2_data.apply_players(unit, stat, edit)
         ie2_data.apply_search(search, bytes(unit), uids, edit)
         for k in (0, 2):
             r = search[k * ie2_data.SEARCH_SIZE:(k + 1) * ie2_data.SEARCH_SIZE]
             self.assertEqual((ie2_data.decode(r[:16]), ie2_data.decode(r[0x10:0x28]), r[0x28], r[0x2D]), ("Rapide", "Zoé", 1, 4))
         self.assertEqual(bytes(search[ie2_data.SEARCH_SIZE:ie2_data.SEARCH_SIZE + 0x28]), bytes(0x28))
-        with self.assertRaises(SystemExit):
-            ie2_data.apply_search(search, bytes(unit), uids, [{"id": 1, "nickname": "x" * 16}])
+        edit = [{"id": 1, "short": "x" * 20}]  # cut to what the search holds
+        ie2_data.apply_players(unit, stat, edit)
+        ie2_data.apply_search(search, bytes(unit), uids, edit)
+        self.assertEqual(bytes(search[:16]), b"x" * 15 + b"\0")
 
     def test_teams(self):
         unit = bytes(ie2_data.UNIT_SIZE) + unit_record(b"Jean", b"Jean", 4, 3)
@@ -104,6 +106,11 @@ class FieldsTest(unittest.TestCase):
         (t,) = ie2_data.teams(bytes(team), unit, uids)
         self.assertEqual([(m["uid"], m["number"]) for m in t["members"]], [(9, 4), (7, 0)])
         self.assertEqual((t["formation"], t["kit"], t["equipment"]), (6, 37, [151, 151, 201]))
+        # An empty place between two players stays empty when they are as many.
+        struct.pack_into("<HB", team, 0x48, 0, 3)
+        struct.pack_into("<HB", team, 0x50, 7, 5)
+        ie2_data.apply_teams(team, [{"id": 0, "members": [{"uid": 9}, {"uid": 8}]}])
+        self.assertEqual([struct.unpack_from("<HB", team, 0x40 + 8 * i) for i in range(3)], [(9, 4), (0, 3), (8, 5)])
 
     def test_techniques(self):
         cmd = bytearray(ie2_data.COMMAND_SIZE * 2)
@@ -304,7 +311,8 @@ class GameTest(unittest.TestCase):
                                                      "shops": [{"id": 3, "items": [1, 3]}]}))
             self.run_tool("apply", PAK, t / "edit.json", t / "mod")
             self.assertEqual(sorted(f.name for f in (t / "mod" / "files" / ie2_data.LOGIC).iterdir()),
-                             ["command.dat.bps", "gamerule.dat.bps", "item.dat.bps", "shop.dat.bps", "unitbase.dat.bps"])
+                             ["command.dat.bps", "gamerule.dat.bps", "item.dat.bps", "shop.dat.bps", "unitbase.dat.bps",
+                              "usearch.dat.bps"])
             self.assertEqual(sorted(f.name for f in (t / "mod" / "files" / ie2_data.COMMON).glob("*.bps")), ["HeadhuntData.dat.bps", "fmt.pkb.bps", "games.dat.bps"])
             self.run_tool("export", PAK, t / "e.json", "--mod", t / "mod")
             doc = json.loads((t / "e.json").read_text(encoding="utf-8"))

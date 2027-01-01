@@ -40,7 +40,7 @@ cbuffer Params : register(b0, space2) {
     float4 on_snow;   // of the snow (and the shadows of the clouds),
     float4 air;       // of what falls (and how much of the dusk is a morning)
     float4 low;       // the mist on the ground (ground_mist.h): its corner, in cells; the ground's height; 1: there is some
-    float4 clouds;    // in the puddles of a town
+    float4 clouds;    // in the puddles
     float4 lamps[10];  // the street lamps (sky_lamps.h): their glass; how much they burn, 0: no more of them
     float4 marks[24];  // what the techniques left on the pitch, three each (ground_marks.h); how many: bits 8 on of sizes.w
 };
@@ -288,10 +288,17 @@ float3 leaf_color(float which) {
 }
 // Petals or leaves on the ground, here and there.
 float3 strewn(float3 c, float3 p) {
-    const float2 at = p.xz * 0.9, cell = floor(at), d = at - cell - 0.5;
-    const float there = chance((uint(int(cell.x)) * 73856093u) ^ (uint(int(cell.y)) * 19349663u)), heap = cloud(p.x * 0.09 + 30.0, p.z * 0.09);
-    const float petals = mist.w * step_up(0.3, 0.8, heap) * 0.4;
-    if (there < petals && dot(d, d) < 0.14) return lerp(c, float3(1.0, 0.70, 0.80) * (0.5 + 0.6 * luma(c)), 0.85);
+    const float heap = cloud(p.x * 0.09 + 30.0, p.z * 0.09), petals = mist.w * step_up(0.3, 0.8, heap) * 0.4;
+    if (petals > 0) {  // one in some squares, askew on the ground or they would show as rows
+        const float2 at = float2(p.x * 0.80 + p.z * 0.41, p.z * 0.80 - p.x * 0.41), cell = floor(at);
+        const uint one = scramble((uint(int(cell.x)) * 73856093u) ^ (uint(int(cell.y)) * 19349663u));
+        if (chance(one) < petals) {
+            const float way = chance(one + 1) * 6.2831853;
+            const float2 a = float2(cos(way), sin(way)), d = at - cell - 0.35 - float2(chance(one + 2), chance(one + 3)) * 0.3;
+            const float long_ = dot(d, a), wide = d.y * a.x - d.x * a.y;
+            if (long_ * long_ + wide * wide * 2.0 < 0.14) return lerp(c, float3(1.0, 0.70, 0.80) * (0.5 + 0.6 * luma(c)), 0.85);
+        }
+    }
     // A leaf in some squares, anywhere in them, turned any way.
     const float2 l = p.xz * 0.45, square = floor(l);
     const uint which = scramble((uint(int(square.x)) * 73856093u) ^ (uint(int(square.y)) * 19349663u));
@@ -384,9 +391,11 @@ float3 marked(float3 c, float3 p, inout float3 own, inout float lies) {
 }
 
 float3 wet_field(float3 c, float3 p) {
-    const float puddle = step_up(0.58, 0.64, cloud(p.x * 0.30 + 90.0, p.z * 0.30 + 17.0));
+    const float hollow = cloud(p.x * 0.30 + 90.0, p.z * 0.30 + 17.0);
+    const float puddle = step_up(0.58, 0.60, hollow), rim = step_up(0.52, 0.58, hollow) * (1.0 - puddle);
     const float ripple = cloud(p.x * 1.4 + now.x * 0.11, p.z * 1.4 - now.x * 0.07) + cloud(p.x * 1.4 - now.x * 0.09, p.z * 1.4 + now.x * 0.1) - 1.0;
-    return lerp(lerp(c, c * c * 0.4 + c * 0.5, look.w * 0.8), float3(0.58, 0.67, 0.78) * (1.0 + ripple * 0.9), look.w * (0.05 + puddle * 0.42));
+    const float3 soaked = lerp(c, c * c * 0.4 + c * 0.5, look.w * 0.8) * (1.0 - look.w * rim * 0.3);
+    return lerp(soaked, clouds.rgb * (0.9 + ripple * 0.35), look.w * (0.05 + puddle * 0.42));
 }
 
 // What a puddle shows: the picture where the way up from it meets something, else the clouds.
@@ -667,7 +676,7 @@ float3 painted(float3 c, int x, int y, uint drawn, bool glowing, bool glass) {
         if (is(kMatch) && (sizes.w >> 8) != 0 && !bare && on_pitch(c0, p.xyz, n.xyz, thin(x, y, p.w))) c = marked(c, p.xyz, fire, lies);
         o = c * (glowing ? lerp(folk.xyz, 1.0, 0.5) : lerp(ground.xyz, on_snow.xyz, lies) * under_clouds(p.xyz)) + fire;
         if (is(kMatch)) o = lerp(o, far_away(c), max(step_up(300, 700, p.w), step_up(120, 200, p.w) * step_up(0.12, 0.3, blue)));
-        o = o * (1.0 - min(1.0, luma(own) * 1.5)) + c * light + own + c * lamplight(p.xyz, n);
+        o = o * (1.0 - min(1.0, luma(own) * 1.5)) + c * light + own + c * lamplight(p.xyz, n) * (1.0 - 0.6 * lies);
     }
     if (more.x > 0 && p.w > 0) o = lerp(o, mist.xyz + light * 0.6 + lamplight(p.xyz, 0) * 0.45, thick(p.xyz, p.w));
     if (lamps[0].w > 0) o += halo(x, y, p.w);

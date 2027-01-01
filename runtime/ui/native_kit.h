@@ -18,6 +18,7 @@ const char* technique_badge(char sign) {
 struct KitState {
     std::map<uint32_t, SDL_Texture*> pictures;
     PageMouse mouse;
+    PageTouch touch;
     int clicked = -1;
 } g_kit;
 

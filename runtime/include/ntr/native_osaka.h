@@ -24,6 +24,7 @@ constexpr OsakaStats kOsakaRaises[kOsakaSections] = {{0, 1}, {3, -1}, {4, -1}, {
 struct OsakaView {
     bool ready = false, ie1 = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     bool done = false;  // the result
     struct Section {
         int id = 0;

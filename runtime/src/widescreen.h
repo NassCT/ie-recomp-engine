@@ -41,6 +41,10 @@ inline double widescreen_x_reach(int margin, int vp_x1, int vp_x2) {
     return double(widescreen_x_reach_num(margin, vp_x1, vp_x2)) / double(kWideBaseWidth);
 }
 
+// The clip x of a point cut at the widened right edge, for its clip w. Rounded down, the point falls a hair inside the last
+// column, whose pixel at the DS's size then stays uncovered (ds_corner, gpu3d.cpp): what is behind shows there.
+inline int64_t widescreen_right_cut(double reach, int64_t w) { return int64_t(std::ceil(reach * double(w))); }
+
 // GX BOX_TEST (0x70) frustum check for eight clip-space corners (x, y, z, w in 20.12).
 // A box is visible unless all eight corners lie outside the same clip plane.
 // When widescreen is active on a full-width viewport, left and right X planes widen by

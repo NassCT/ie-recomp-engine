@@ -282,13 +282,13 @@ uint16_t music_frame(const Game& game, uint32_t object, const PageInput& in) {
 }  // namespace
 
 bool native_gallery_open() {
-    if (!pages_on()) return false;
+    if (!over_on()) return false;
     if (const uint32_t films = scene_of(kFilms)) return !plays_film(films);
     if (scene_of(kMenu) || scene_of(kMusic)) return true;
     return g.between && !scene_object_of(0);
 }
 
-bool native_gallery_here() { return pages_on() && (scene_of(kFilms) || native_gallery_open()); }
+bool native_gallery_here() { return over_on() && (scene_of(kFilms) || native_gallery_open()); }
 
 void native::gallery_forget() { g = {}; }
 
@@ -308,6 +308,7 @@ bool native_gallery_view(GalleryView& v) {
         return false;
     }
     v = g.view;
+    v.theme = theme_on();
     v.dark = !v.ready ? 1.0f : darkness(g.frames, g.leaving);
     return true;
 }

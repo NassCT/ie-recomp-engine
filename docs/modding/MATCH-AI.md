@@ -148,7 +148,7 @@ one it tosses a coin between the two basic commands, although the second is 15 t
 A command's record (0x1C bytes, table at `[0x020E8720 + 0xC1C]`; IE1 `[0x020E8E00 + 0xBB8]`) holds its category
 (5 to 8: a technique), its foul chance (+1) and its TP (+4). `Match_DuelPower` adds the players' stats, the command's
 points and a roll whose lowest value and width depend on the type (table at +0xC28, IE1 +0xBC4). The story imposes a
-command with the order's +0x32 (`0x1FF`: always a technique) and a shot with the byte `0x020E8720 + 0x119CE`.
+command with the order's +0x32 (`0x1FF`: always a technique; Legend does not count this one) and a shot with the byte `0x020E8720 + 0x119CE`.
 
 ### The random numbers
 
@@ -444,6 +444,27 @@ stats of a level (no training, no gear), the ball given in front of the goal, go
 A goal can still be scored: with their keeper out of technique points, our striker scored 20 times out of 20 in Expert (1 out of 20 when he is
 rested). He is to be tired first. A whole match won in Expert is still to be tried by hand.
 
+### Rules that can be changed, a trial (2027-01-01)
+
+Not in the menu, IE1 and IE2 in their European cartridges: under `[game]` in the settings file,
+`match_rules = luck 0, elements 200` (or `NTR_MATCH_RULES="luck 0, elements 200"`), read when the game starts. Each number is a
+percentage of the game's own rule, from 0 (the rule is out) to 300; what is not named stays the original. Both teams follow them.
+
+| Rule | What it scales | In the game |
+|---|---|---|
+| `luck` | the dice added to the power of a duel | as wide as the kind of duel says |
+| `elements` | what the stronger element gains and the weaker one loses, and the bonus of a technique of the player's own element | entries 5 and 6 of the list of bonuses |
+| `tired` | what a player under 20 % of his FP loses in a duel | 30 % of his power |
+| `levels` | the gap of levels with which a stronger player may win a shot without any comparison | only for a player the game plays; from a gap of 6: 5 %, to 90 % from 20 on |
+| `shot_range` | from how far a player may shoot, and where a shot starts to lose power | the match's own range |
+
+`runtime/src/match_rules.cpp` puts hooks around the game's own routines, and none at all without the setting. Off online and
+with a second player. A savestate made with changed rules is to be loaded with them. The rules were read in the source found again for IE1's match (`tools/source_check`); IE2's
+routines are the same code at other addresses. Seen in matches: the French IE1 and the French IE2 (each rule changes the match; without
+the setting the pictures and the sound are those of the build before), and the English ones (`YEEP`, `BEEP`: the same keys with
+`luck 0` and `elements 300` make another match; without the setting, two runs give the same pictures). Italian and Spanish have their
+addresses from `tools/port_addresses.py`, every reference agreeing, and were not played. The Japanese IE1 has other structures: the setting does nothing there.
+
 ### Legend, a trial (2026-12-25)
 
 A fourth level, not in the menu: `[game] match_difficulty = legend` (or `NTR_MATCH_DIFFICULTY=legend`), IE1 and IE2
@@ -485,19 +506,37 @@ other random numbers for each):
 | IE2, with it | 34 | 12, 19, 3 | 12-3 | 63-38 | 34.1-14.5 | +0.26 +/- 0.11 |
 | IE1, with it | 16 | 3, 9, 4 | 4-5 | 27-27 | 13.1-13.2 | -0.06 +/- 0.17 |
 
-So Legend is the better team on IE2 and **no better than Expert on IE1**, for a reason not known yet. The expected goals are
-about twice the goals. About a quarter of the matches stop on the game's block question, which nobody answers while the game plays our
+So Legend is the better team on IE2; IE1 is below. The expected goals are about twice the goals. About a quarter of the matches stop on the game's block question, which nobody answers while the game plays our
 team: they are left out. `NTR_MATCH_BRAIN="name=value,..."` changes one number.
 
 Other settings on the same matches, kept out because nothing shows they are better: shoot only at 0.4 (IE2 10-1 against 9-0 on 17
 matches, IE1 4-5 against 4-5 on 16); on IE1 no waiting for a nearer shot, `later=0,shoot=0.3` (6-4 against 4-5 on 15, within chance).
+
+**IE1's star** (2027-01-01). In most of IE1's story matches one rival, who takes many of the shots, has `0x1FF` in his order's
++0x32: always a technique. It was taken for a move the story imposes, so under Legend the game still played him: 51 decisions
+in one match of chapter 7. Legend now plays him as the others; Hard and Expert leave him alone, as before.
+
+Legend as the rivals, as a player meets it, against our team at Expert (IE1, chapters 5 to 9, seeds 2 to 5; the rivals' side is
+the better one, hence the line of Expert against itself):
+
+| Rivals | Matches | Won, drawn, lost | Goals | Shots | Expected goals | Goals ahead a match |
+|---|---|---|---|---|---|---|
+| Expert | 20 | 12, 5, 3 | 16-5 | 55-34 | 25.6-12.0 | +0.55 +/- 0.27 |
+| Legend, the star left to the game | 19 | 11, 3, 5 | 17-5 | 60-20 | 30.3-8.9 | +0.63 +/- 0.30 |
+| Legend | 20 | 11, 7, 2 | 14-3 | 52-19 | 30.7-5.2 | +0.55 +/- 0.18 |
+
+Match by match, Legend has 0.59 +/- 0.29 more expected goals ahead than Expert and allows half the chances, but **as many goals**:
+on IE1, at even teams, it is not shown to be harder to beat. Its near-certain shots go in about half of the time. Part of it is
+the keeper: he takes his technique nearly each time he has one, and the chance weighs it at 0.4. With 0.85 the expected goals
+fit (IE1: 18.6 for 16 goals in 20 matches, +0.60 +/- 0.20) but nothing more is won, and IE2 looks worse (3-0 in 10 matches, 8-1 in 11
+with 0.4): not kept.
 
 **Normal is the original game** (2026-12-31): one match of IE2 (chapter 5) and one of IE1 (chapter 7) were played with the same
 inputs by this build in *Normal* and by a build whose `match_ai_frame` and `match_ai_install_hooks` return at once. The whole main
 RAM (4 MB) was the same at each of the 61 checks, one every 300 frames, goals included. In *Expert* the same check differs from
 the first one, so it does see a change.
 
-Left to do: IE1, a trial by hand, the menu, the Japanese IE1. On IE3 (the 3DS engine) only the runs of the team are ported.
+Left to do: more goals on IE1, a trial by hand, the menu, the Japanese IE1. On IE3 (the 3DS engine) only the runs of the team are ported.
 
 ## IE1
 

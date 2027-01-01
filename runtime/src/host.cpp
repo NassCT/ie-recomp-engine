@@ -150,8 +150,10 @@
 #include <ctime>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <map>
+#include <mutex>
 #include <memory>
 #include <optional>
 #include <set>
@@ -185,6 +187,7 @@
 #include "accessibility.h"
 #include "art2d.h"
 #include "button_play.h"
+#include "card_loss.h"
 #include "audio_pacer.h"
 #include "audio_telemetry.h"
 #include "field_figures.h"
@@ -209,6 +212,7 @@
 #include "runtime.h"
 #include "../game/state.h"
 #include "second_window.h"
+#include "sky_effort.h"
 #include "sky_look.h"
 #include "station.h"
 #include "shaders_embedded.h"
@@ -225,7 +229,10 @@
 #include "versus_online.h"
 #include "wm_link.h"
 #include "widescreen.h"
+#include "pad_holds.h"
 #include "quick_press.h"
+#include "safe_file.h"
+#include "sound_stretch.h"
 #include "window_text.h"
 
 namespace ntr {
@@ -391,6 +398,7 @@ struct App {
     bool throttle = true;
     Config config;
     std::string config_path;
+    ConfigFile config_found = ConfigFile::Whole;  // damaged: said once the game runs
     std::vector<std::string> command_line;  // for restarting from the menu
     bool env_scale = false;                 // NTR_SCALE overrides video.window_scale
     bool env_scale_3d = false;              // NTR_3D_SCALE overrides video.resolution_3d
@@ -399,6 +407,7 @@ struct App {
     // speed (res_auto.h), measured on the frames shown in the window.
     bool res_auto = false;
     AutoResolution res;
+    SkyEffort sky_effort{sky::Sky::kEases};  // the weather, lighter when the processor does not keep up
     // Built-in performance benchmark (benchmark.h, roadmap 1.8.b).
     BenchmarkRunner benchmark;
     int bench_orig_config_scale = 2;  // configured_3d_scale() at start (0 = auto)
@@ -419,6 +428,9 @@ struct App {
     bool suspend_saving = false;
     replay_lifecycle::Hold replay_hold;  // never save the historical state of a goal replay
     int suspend_frames = 0;
+    // The phone took the graphics context away while the app was behind: every picture of the window is gone and the
+    // screen would stay black. The game is kept and the app closes; it opens again where it was.
+    enum class Context : uint8_t { Ours, Lost, Keeping, Closing } context = Context::Ours;
     uint64_t resume_frame = 0;  // the suspend state is loaded at this frame (0: none)
     IniSaveDebounce overlay_save_debounce;  // coalesces PiP wheel resize .ini writes (DS-M02)
 };
@@ -573,6 +585,7 @@ struct Controls {
     bool rewinding = false;      // stepped back this frame
     bool rewind_at_end = false;  // nothing left: told once until the key is released
     bool want_menu = false;
+    int back = 0;  // the phone's Back over a page: frames B is still held
     int next_line = 0;  // a click on what someone says over a page: frames A is still held
     bool want_pause = false;
     bool want_screenshot = false;
@@ -643,6 +656,7 @@ struct LastFrame {
     const uint32_t* pixels[2] = {};
     int scale[2] = {};
     int margin[2] = {};  // widescreen columns on each side (native pixels)
+    float dark[2] = {};  // gpu2d_fade_veil
 };
 
 // Goal replays (docs/features/PHOTO-REPLAY.md): the frames of the game counted apart from the
@@ -702,8 +716,10 @@ PhotoHost g_photo;
 
 struct Sound {
     SDL_AudioStream* stream = nullptr;
+    bool wanted = false;  // the game has sound, whether or not a device is there
     // About 67 ms of queue (4 frames); the device is opened at kSoundRate, a whole number of Hz.
     AudioPacer pacer{int(kSoundHz / 15), kSoundHz / kSoundRate};
+    sound_stretch::Stretch stretch;  // under the stream's lock
     audio_telemetry::Window diagnostic{kSoundHz}; // opt-in source queue and producer cadence
     // Stereo samples the device asked for and the stream did not have, since the last frame
     // (added up by the audio thread in the stream's get callback).
@@ -715,6 +731,7 @@ struct Sound {
     bool device_resumed = false;  // SDL audio device stays paused until the first pre-filled push
     // Over the last second, for the log: times the device ran short, smallest queue (samples).
     uint32_t starves = 0;
+    uint32_t longer = 0;  // frames of sound made longer in this second
     int queue_min = 1 << 30;
     bool gap = false;  // emptied on purpose (restart_audio_queue) until the next frame's sound
     uint32_t device_events = 0;  // audio devices added, removed or changed since the start
@@ -744,6 +761,63 @@ App g_app;
 TouchControls g_touch;
 Clock g_clock;
 Video g_video;
+
+// --- A graphics card that stops answering (card_loss.h) ---
+// Nothing can be shown any more by this process. The game is kept at its next safe point, without being shown, and the
+// program starts again (card_loss_tick). An Android app cannot start itself again: nothing changes there.
+struct Card {
+    std::atomic<bool> lost{false};
+    bool stopped = false;  // the game was, by the menu, the pause or photo mode
+    bool keeping = false;
+    uint64_t since = 0;
+    card_loss::CardLoss before;  // what the last start left for this one
+    card_loss::Draw draw = card_loss::Draw::AsSet;
+    int scale_at_start = -1;  // the 3D resolution of the settings then
+    bool told = true;
+};
+Card g_card;
+bool card_lost() { return g_card.lost; }
+
+bool SDLCALL watch_card(void*, SDL_Event* ev) {  // Direct3D 11: SDL has another card, but our pictures are gone
+    if (ev->type == SDL_EVENT_RENDER_DEVICE_LOST || ev->type == SDL_EVENT_RENDER_DEVICE_RESET) g_card.lost = true;
+    return true;
+}
+
+void present(SDL_Renderer* r) {
+#ifdef __ANDROID__
+    SDL_RenderPresent(r);
+#else
+    if (card_lost()) return;
+    SDL_ClearError();
+    SDL_RenderPresent(r);  // true even when the card is gone
+    if (!card_loss::says_lost(SDL_GetError())) return;
+    NTR_LOG("[host] the graphics card stopped answering: %s\n", SDL_GetError());
+    g_card.lost = true;
+#endif
+}
+
+// SDL_RenderReadPixels of the whole window, but not once the card is lost: SDL (3.4.18) then waits for a fence it never
+// got, and crashes.
+SDL_Surface* read_window(SDL_Renderer* r) { return card_lost() ? nullptr : SDL_RenderReadPixels(r, nullptr); }
+
+std::string card_loss_file() { return host_data_path() + file_stem() + "-card-lost.txt"; }
+
+// Reads it and uses it up.
+void take_card_loss() {
+    std::string text;
+    {
+        std::ifstream in(fs_path(card_loss_file()), std::ios::binary);
+        if (!in) return;
+        std::getline(in, text);
+    }
+    std::error_code ignored;
+    std::filesystem::remove(fs_path(card_loss_file()), ignored);
+    g_card.before = card_loss::read(text, std::time(nullptr));
+    g_card.draw = card_loss::draw_after(g_card.before.times);
+    if (!g_card.before.times) return;
+    g_card.told = false;
+    NTR_LOG("[host] started again after the graphics card was lost (%d in a row)\n", g_card.before.times);
+}
 SecondWindow g_sub;
 Controls g_in;
 PadStylus g_stylus;
@@ -759,6 +833,7 @@ void remember_last(const uint32_t* top, int top_scale, int top_margin, const uin
     g_last.scale[1] = bottom_scale;
     g_last.margin[0] = top_margin;
     g_last.margin[1] = bottom_margin;
+    for (int i = 0; i < 2; i++) g_last.dark[i] = gpu2d_fade_veil(i);
 }
 
 // The Display page's preview (display_preview.h): the frame the menu opened on, drawn again with
@@ -867,6 +942,7 @@ struct Ride {
     uint16_t held = 0;
     uint16_t guest = 0;
     int lit = 0;
+    bool moved = false;  // the journey to the square has begun
     static constexpr int kLitFrames = 20;
     static constexpr uint64_t kPatience = 60 * 20;  // frames for the whole save, or the way to the station
     static constexpr uint64_t kSceneWait = 60 * 2;  // for the first calm moment of an arrival
@@ -1353,6 +1429,8 @@ struct {
     std::set<SDL_Scancode> kept;  // the keys pressed for it, still down
     bool held_over = false;  // a key was down as the typing began: its letter is not typed
     ui::PageMouse mouse;
+    touch::PageFinger finger;  // the phone layout's, and whose it is
+    std::optional<SDL_FingerID> finger_id;
     SDL_Texture* behind = nullptr;  // the page while the game is stopped
 } g_page;
 
@@ -1405,7 +1483,7 @@ bool card_over_game() { return g_ride.card() || (g_boot.on && (g_boot.start.load
 
 uint16_t player_buttons() {
     const uint16_t turbo = auto_a() && (g_clock.frame / 3) % 2 == 0 ? uint16_t(bit(0)) : uint16_t(0);
-    const uint16_t held = g_in.buttons | g_auto.buttons | turbo | (g_in.next_line > 0 ? uint16_t(bit(0)) : uint16_t(0));
+    const uint16_t held = g_in.buttons | g_auto.buttons | turbo | (g_in.next_line > 0 ? uint16_t(bit(0)) : uint16_t(0)) | (g_in.back > 0 ? uint16_t(bit(1)) : uint16_t(0));
     if (station_on() || station_arrives()) return g_ride.inputs.buttons(g_ride.card(), held);
     if (!g_boot.on) return held;
     // Behind the loading card the game sees no button; then START on the free overworld does
@@ -1413,6 +1491,9 @@ uint16_t player_buttons() {
     const uint16_t fresh = g_boot.card_inputs.buttons(card_over_game(), held);
     return online::ie1_online_filter_buttons(fresh, g_boot.app, g_boot.overworld) | versus_keys();
 }
+
+bool pad_holds_waiting();  // below, with the gamepads
+void refresh_input();
 
 // The end of a press made elsewhere (a menu, a wait with no frame of the game) does not reach the game: what is still
 // held counts again at the next refresh_input().
@@ -1426,6 +1507,7 @@ void forget_quick_presses() {
 
 // Once a frame, before its inputs are recorded: what was let go too soon is let go now (quick_press.h).
 void quick_press_tick() {
+    if (pad_holds_waiting()) refresh_input();
     if (!online_ui_captures()) g_in.buttons = g_in.quick.tick(g_clock.frame);
     if (!g_in.quick_touch.tick(g_clock.frame)) return;
     g_in.touching = false;
@@ -1436,6 +1518,7 @@ void quick_press_tick() {
 // inputs are recorded.
 void field_menu_tick() {
     if (g_in.next_line > 0) g_in.next_line--;
+    if (g_in.back > 0) g_in.back--;
     if (!field_menu_settings_asked()) return;
     ui::pause_open_game();
     g_in.want_menu = true;
@@ -1657,6 +1740,9 @@ void shutdown_runtime_workers() {
     diag_shutdown();
 }
 
+constexpr const char* kCardLostReason = "the graphics card was lost";
+[[noreturn]] void start_again_without_loss();  // below, with card_loss_tick
+
 void quit(const char* reason) {
     flush_overlay_save();
     if (g_app.benchmark.running()) {
@@ -1675,9 +1761,9 @@ void quit(const char* reason) {
     }
     if (g_sound.stream) {
         const AudioPacer::Stats& a = g_sound.pacer.stats();
-        NTR_LOG("[audio] %u underruns (%.0f ms of silence), %u frames dropped, %u device events; queue target %.0f ms\n",
+        NTR_LOG("[audio] %u underruns (%.0f ms of silence), %u frames dropped, %u device events; queue target %.0f ms, %u frames made longer\n",
                 a.underruns, a.missing * 1e3 / kSoundHz, a.dropped, g_sound.device_events,
-                g_sound.pacer.target() * 1e3 / kSoundHz);
+                g_sound.pacer.target() * 1e3 / kSoundHz, a.longer);
     }
     replay_finish(g_clock.frame);
     const bool was_online = online_rules();
@@ -1688,6 +1774,7 @@ void quit(const char* reason) {
     if (!online_session_on() && (was_online || (g_autosave.on && online_boot_test()))) {
         online_save_write_signal(online::OnlineSaveReason::Exit);  // the save file is written
     }
+    if (std::string_view(reason) == kCardLostReason) start_again_without_loss();
     memory_log_summary();
     NTR_LOG("[host] exit at frame %llu\n", (unsigned long long)g_clock.frame);
     session_end(reason);
@@ -1747,8 +1834,21 @@ Interface interface_setting() {
     return native_pages_exist() && same_text(g_app.config.get("video", "interface"), "native") ? Interface::New : Interface::Original;
 }
 
-// [video] theme and game_menus (Display page): the look of our menus, and whether the game shows them or the DS's own. The
-// phone, a second window, the online game and a replay keep the game's screens. The pause menu has the theme either way.
+touch::Rect phone_safe_area(float w, float h);  // below, with the layouts
+
+// Whether the themes' pages are read on this phone as it is held: lying on its side, or a tablet (ui::page_fits). Android
+// counts a window in the screen's own dots, several to a point. NTR_PHONE_SCALE says how many, for the tests.
+bool phone_shows_pages() {
+    int w = 0, h = 0;
+    if (!g_video.window || !SDL_GetWindowSize(g_video.window, &w, &h)) return false;
+    static const char* const asked = std::getenv("NTR_PHONE_SCALE");
+    const float scale = asked ? float(std::atof(asked)) : SDL_GetWindowDisplayScale(g_video.window) / std::max(0.1f, SDL_GetWindowPixelDensity(g_video.window));
+    const touch::Rect safe = phone_safe_area(float(w), float(h));
+    return ui::page_fits(safe.w / std::max(1.0f, scale), safe.h / std::max(1.0f, scale));
+}
+
+// [video] theme and game_menus (Display page): the look of our menus, and whether the game shows them or the DS's own. An
+// upright phone, a second window, the online game and a replay keep the game's screens. The pause menu has the theme either way.
 // One switch for the themes. false: only Inazuma and "DS original" are listed, the DS's own menus and the pause menu's own look, whatever the settings
 // file says (it is kept). The launcher has the same switch (`themesOffered` in source.ts). NTR_THEME asks for one in a test.
 constexpr bool kThemesOffered = false;
@@ -1758,7 +1858,7 @@ bool themes_offered() {
 }
 
 PageTheme theme_setting() {
-    if (!themes_offered() || interface_setting() == Interface::New || g_video.phone || g_video.second_window || online_rules()) return PageTheme::None;
+    if (!themes_offered() || interface_setting() == Interface::New || (g_video.phone && !phone_shows_pages()) || g_video.second_window || online_rules()) return PageTheme::None;
     if (!same_text(g_app.config.get("video", "game_menus"), "modern")) return PageTheme::None;
     const std::string v = g_app.config.get("video", "theme");
     return same_text(v, "arcade") ? PageTheme::Arcade : same_text(v, "victory_light") ? PageTheme::VictoryLight : same_text(v, "victory_dark") ? PageTheme::VictoryDark : PageTheme::Inazuma;
@@ -1813,22 +1913,39 @@ void take_window_text() {
     for (int i = 0; i < 2; i++) window_text::take(i, gpu2d_window_letters(i));
 }
 
+// The story's box in the look of the pages: not during a match, whose display stays the game's, nor on a phone.
+bool themed_talk() { return theme_setting() != PageTheme::None && !g_video.phone && !native_in_match(); }
+
 void apply_dialogue_box(bool jumped) {
-    const bool whole = !g_video.phone && !g_video.second_window && !online_rules();
-    const bool ours = whole && interface_setting() == Interface::New && !g_app.headless && g_video.renderer && !g_replay.active;
+    const bool whole = (!g_video.phone || phone_shows_pages()) && !g_video.second_window && !online_rules();
+    const bool ours = whole && !g_video.phone && interface_setting() == Interface::New && !g_app.headless && g_video.renderer && !g_replay.active;
     const bool sharp = sharp_text();
     text_hd_window(sharp);
     text_hd_window_font(text_font_setting() == TextFont::Sharp);
-    dialogue_view_frame(ours ? DialogueStyle::Ours : sharp ? DialogueStyle::Sharp : DialogueStyle::None, jumped, g_video.filter == Filter::Redrawn);
     const bool themed = whole && theme_setting() != PageTheme::None && !g_app.headless && g_video.renderer && !g_replay.active;
+    dialogue_view_frame(ours || (themed && themed_talk()) ? DialogueStyle::Ours : sharp ? DialogueStyle::Sharp : DialogueStyle::None, jumped, g_video.filter == Filter::Redrawn);
     field_menu_frame(ours || themed, whole, jumped, !themed);
     field_map_frame(ours && g_video.overlay && overlay_main() == 1);
 }
 
 void restart_audio_queue();  // below
+void start_audio();          // below
 
-// Called with the stream's lock held (either in SDL's get callback on underrun or in
-// host_audio_push() on queue-overflow frame drop): appends a short mirrored fade-to-zero tail
+// The game's frame is late and the device has nothing left to play: what it played goes on and fades out.
+// Called with the stream's lock held, from SDL's get callback.
+void play_on(SDL_AudioStream* stream, int count) {
+    if (g_sound.tail_played) return;
+    int made = 0;
+    const int16_t* more = g_sound.stretch.conceal(std::min(count, 4096), made);
+    if (made <= 0) {
+        g_sound.tail_played = true;
+        return;
+    }
+    SDL_PutAudioStreamData(stream, more, made * 4);
+    g_sound.history.push(more, made);
+}
+
+// Called with the stream's lock held (in host_audio_push(), on a queue-overflow frame drop): appends a short mirrored fade-to-zero tail
 // so the stream never hard-cuts to zero, and pushes it to AudioHistory to stay sample-aligned.
 void play_audio_tail(SDL_AudioStream* stream) {
     if (g_sound.tail_played) return;
@@ -1905,6 +2022,7 @@ void track_audio_device(const SDL_Event& ev) {
     const bool ours = g_sound.stream && ev.adevice.which == SDL_GetAudioStreamDevice(g_sound.stream);
     // The devices there at the start are announced as added too: those are no change.
     if (ev.type == SDL_EVENT_AUDIO_DEVICE_ADDED && !g_sound.known.insert(ev.adevice.which).second) return;
+    if (ev.type == SDL_EVENT_AUDIO_DEVICE_ADDED && g_sound.wanted && !g_sound.stream) start_audio();  // there was none at the start
     g_sound.device_events++;
     if (g_app.pacing_log) g_sound.diagnostic.break_interval();
     const char* name = SDL_GetAudioDeviceName(ev.adevice.which);
@@ -1918,6 +2036,7 @@ void track_audio_device(const SDL_Event& ev) {
 
 void start_audio() {
     if (g_app.pacing_log) g_sound.diagnostic.begin(SDL_GetTicksNS(), audio_diagnostic_counters());
+    g_sound.wanted = true;
     if (std::getenv("NTR_MUTE")) return;
     if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, kSoundRate};
@@ -1945,7 +2064,7 @@ void start_audio() {
         [](void*, SDL_AudioStream* stream, int additional, int) {
             if (additional < 256) return;
             if (g_sound.missing < (1 << 28)) g_sound.missing += additional / 4;  // the pause: no overflow
-            play_audio_tail(stream);
+            play_on(stream, additional / 4);
         },
         nullptr);
     fit_audio_device();
@@ -2102,6 +2221,12 @@ void migrate_right_hand() {
 // [gamepad] by_label: A, B, X and Y as printed on the gamepad just plugged in, as long as the player has not moved them
 // (they are then the Nintendo places, or the Xbox ones). The places are written in the settings, so that the menu, the
 // hints and the launcher show the same.
+// What the gamepads hold (pad_holds.h), kept from SDL's events as they come in. The press that makes View + Menu becomes
+// kMenuTogether, one more button of the pause menu's: the lists of events (the game, the menu, photo mode) all read it.
+constexpr Uint8 kMenuTogether = 0xF0;  // no button of SDL's
+std::mutex g_pad_holds_lock;  // SDL may read the gamepads on a thread of its own
+PadHolds g_pad_holds;
+
 void read_bindings();  // below
 void follow_pad_letters(SDL_Gamepad* pad) {
     Config& cfg = g_app.config;
@@ -2161,6 +2286,11 @@ void read_bindings() {
             }
         }
     }
+    const bool alone = std::any_of(g_in.pad.begin(), g_in.pad.end(), [](const PadBind& p) {
+        return p.bind == kBindMenu && (p.button == SDL_GAMEPAD_BUTTON_BACK || p.button == SDL_GAMEPAD_BUTTON_START);
+    });
+    const std::lock_guard lock(g_pad_holds_lock);
+    g_pad_holds.together = !alone;
 }
 
 void flip_fullscreen() {
@@ -2181,9 +2311,40 @@ void toast(const std::string& text, uint64_t ns = 2500000000ull) {
     g_video.toast_end = g_video.toast_since + ns;
 }
 
+// "A, B, C +4": some mods' names, in a message.
+std::string first_names(const std::vector<std::string>& mods) {
+    constexpr size_t kNamed = 3;
+    std::string names;
+    for (size_t i = 0; i < mods.size() && i < kNamed; i++) names += (i ? ", " : "") + online::sanitize_chat_text(mods[i], 40);
+    if (mods.size() > kNamed) names += " +" + std::to_string(mods.size() - kNamed);
+    return names;
+}
+
 // The game said "saved" but the disk refused the file (full, unplugged...): the player is told, again
 // every 30 seconds while it lasts, and once when the save is written at last (arm7_card.cpp).
 void refused_save_tick() {
+    static std::deque<std::pair<std::string, uint64_t>> found_at_start;  // one after the other
+    if (const ConfigFile found = std::exchange(g_app.config_found, ConfigFile::Whole); found != ConfigFile::Whole) {
+        found_at_start.emplace_back(found == ConfigFile::Repaired
+                                        ? L("Your settings file was damaged: the last good copy was taken back.")
+                                        : L("Your settings file was damaged: the default settings are back."),
+                                    8000000000ull);
+    }
+    if (static bool looked = g_app.headless; !std::exchange(looked, true) && !safe_file::room_in(fs_path(host_data_path()))) {
+        NTR_LOG("[save] nothing can be written in the game's folder\n");
+        found_at_start.emplace_back(L("The game cannot save: its folder is read-only, or the disk is full."), 12000000000ull);
+    }
+    if (static bool told = g_app.headless; !told && !mods_refused().empty()) {  // filled once the mods are loaded
+        told = true;
+        char text[900];  // three names of 40 letters, in any alphabet
+        std::snprintf(text, sizeof text, L("Mods not used, or only in part: %s. Each one is damaged, missing or made for another version of the game."),
+                      first_names(mods_refused()).c_str());
+        found_at_start.emplace_back(text, 12000000000ull);
+    }
+    if (!found_at_start.empty() && SDL_GetTicksNS() >= g_video.toast_end) {
+        toast(found_at_start.front().first, found_at_start.front().second);
+        found_at_start.pop_front();
+    }
     static uint64_t next = 0;  // 0: nothing refused
     const uint64_t now = SDL_GetTicksNS();
     if (!card_save_unwritten()) {
@@ -2309,13 +2470,37 @@ void step_slot(int delta) {
     toast(text);
 }
 
+bool SDLCALL pad_holds_filter(void*, SDL_Event* ev) {
+    if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || ev->type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+        const std::lock_guard lock(g_pad_holds_lock);
+        if (g_pad_holds.button(ev->gbutton.which, ev->gbutton.button, ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN, SDL_GetTicks()))
+            ev->gbutton.button = kMenuTogether;
+    } else if (ev->type == SDL_EVENT_GAMEPAD_REMOVED) {
+        const std::lock_guard lock(g_pad_holds_lock);
+        g_pad_holds.unplugged(ev->gdevice.which);
+    }
+    return true;
+}
+bool pad_button_shown(SDL_Gamepad* pad, int button) {
+    // SDL first: it takes its own lock on the gamepads, and may call the filter above with it.
+    const bool down = SDL_GetGamepadButton(pad, SDL_GamepadButton(button));
+    const SDL_JoystickID id = SDL_GetGamepadID(pad);
+    const std::lock_guard lock(g_pad_holds_lock);
+    return g_pad_holds.shown(id, button, down, SDL_GetTicks());
+}
+bool pad_holds_waiting() {
+    const std::lock_guard lock(g_pad_holds_lock);
+    return g_pad_holds.waiting(SDL_GetTicks());
+}
+
 bool pad_bind_active(SDL_Gamepad* pad, const PadBind& b) {
-    if (b.button != SDL_GAMEPAD_BUTTON_INVALID) return SDL_GetGamepadButton(pad, SDL_GamepadButton(b.button));
+    if (b.button != SDL_GAMEPAD_BUTTON_INVALID) return pad_button_shown(pad, b.button);
     return SDL_GetGamepadAxis(pad, SDL_GamepadAxis(b.axis)) * b.dir > 16000;
 }
 
 void photo_request();       // below, with photo mode
 bool replay_event(const SDL_Event& ev);  // below, with goal replays
+void replay_end();                        // below
 std::string replay_unavailable();        // below
 std::string replay_notice_text();        // below
 uint64_t touch_held();      // the touch controls' buttons, as Bind bits (below, with the layout)
@@ -2401,6 +2586,7 @@ bool event_is(const SDL_Event& ev, int b) {
         }
     }
     if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        if (ev.gbutton.button == kMenuTogether) return b == kBindMenu;
         for (const PadBind& p : g_in.pad) {
             if (p.bind == b && p.button == ev.gbutton.button) return true;
         }
@@ -2414,7 +2600,7 @@ void gamepad_hotplug(const SDL_Event& ev) {
     if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
         if (SDL_Gamepad* pad = SDL_OpenGamepad(ev.gdevice.which)) {
             g_in.gamepads.push_back(pad);
-            NTR_LOG("[host] gamepad: %s (%s)\n", SDL_GetGamepadName(pad),
+            NTR_LOG("[host] gamepad: %s (%s)\n", SDL_GetGamepadName(pad) ? SDL_GetGamepadName(pad) : "?",
                     SDL_GetGamepadStringForType(SDL_GetGamepadType(pad)));
             follow_pad_letters(pad);
         }
@@ -2423,6 +2609,7 @@ void gamepad_hotplug(const SDL_Event& ev) {
     auto it = std::find_if(g_in.gamepads.begin(), g_in.gamepads.end(),
                            [&](SDL_Gamepad* pad) { return SDL_GetGamepadID(pad) == ev.gdevice.which; });
     if (it != g_in.gamepads.end()) {
+        NTR_LOG("[host] gamepad unplugged%s\n", ui::gamepad_gone() ? ", the one in use" : "");
         SDL_CloseGamepad(*it);
         g_in.gamepads.erase(it);
     }
@@ -2550,23 +2737,35 @@ bool touch_controls_shown() {
     return g_touch.touchscreen && g_in.gamepads.empty();
 }
 
-// The phone layout for the window's size now (it turns with the device).
-touch::PhoneLayout phone_layout_now() {
-    int w, h;
-    logical_size(w, h);
-    touch::Rect area{0, 0, float(w), float(h)};
+// What the phone leaves of a drawing w by h: nothing of ours under its notch. NTR_PHONE_CUT=left,top,right,bottom is one, for the tests.
+touch::Rect phone_safe_area(float w, float h) {
+    touch::Rect area{0, 0, w, h};
+    static const char* const cut = std::getenv("NTR_PHONE_CUT");
+    int l = 0, t = 0, r = 0, b = 0;
+    if (cut && std::sscanf(cut, "%d,%d,%d,%d", &l, &t, &r, &b) == 4 && l >= 0 && t >= 0 && r >= 0 && b >= 0 && float(l + r) < w / 2 && float(t + b) < h / 2)
+        return {float(l), float(t), w - float(l + r), h - float(t + b)};
 #ifdef __ANDROID__
     int ww = 0, wh = 0;
     SDL_Rect safe{};
     if (g_video.window && SDL_GetWindowSize(g_video.window, &ww, &wh) && ww > 0 && wh > 0 &&
         SDL_GetWindowSafeArea(g_video.window, &safe) && safe.w > 0 && safe.h > 0) {
-        const float sx = float(w) / ww, sy = float(h) / wh;
-        const float x0 = std::clamp(float(safe.x) * sx, 0.0f, float(w));
-        const float y0 = std::clamp(float(safe.y) * sy, 0.0f, float(h));
-        const float x1 = std::clamp(float(safe.x + safe.w) * sx, x0, float(w));
-        const float y1 = std::clamp(float(safe.y + safe.h) * sy, y0, float(h));
+        const float sx = w / float(ww), sy = h / float(wh);
+        const float x0 = std::clamp(float(safe.x) * sx, 0.0f, w);
+        const float y0 = std::clamp(float(safe.y) * sy, 0.0f, h);
+        const float x1 = std::clamp(float(safe.x + safe.w) * sx, x0, w);
+        const float y1 = std::clamp(float(safe.y + safe.h) * sy, y0, h);
         if (x1 > x0 && y1 > y0) area = {x0, y0, x1 - x0, y1 - y0};
     }
+#endif
+    return area;
+}
+
+// The phone layout for the window's size now (it turns with the device).
+touch::PhoneLayout phone_layout_now() {
+    int w, h;
+    logical_size(w, h);
+    const touch::Rect area = phone_safe_area(float(w), float(h));
+#ifdef __ANDROID__
     return touch::phone_layout_in_area(area, g_video.phone_screens, touch_controls_shown(), true,
                                        g_touch.pad.hidden() && !g_replay.active);
 #else
@@ -2994,6 +3193,8 @@ void touch_buttons_pressed() {
     }
 }
 
+bool page_touch(const SDL_Event& ev, float x, float y);  // below, with the pages
+
 // A finger on the window. In the phone layout fingers are read directly (several at once: the
 // controls and the stylus); elsewhere SDL turns the first one into the mouse, the stylus.
 void touch_event(const SDL_Event& ev) {
@@ -3013,6 +3214,11 @@ void touch_event(const SDL_Event& ev) {
         return;
     }
     const uint64_t id = ev.tfinger.fingerID;
+    if (page_touch(ev, x, y)) {
+        if (ev.type != SDL_EVENT_FINGER_DOWN) g_touch.pad.up(id);  // the button that opened the page
+        if (ev.type != SDL_EVENT_FINGER_DOWN) refresh_input();
+        return;
+    }
     const bool shown = touch_controls_shown();
     if (shown) place_touch_controls();
     int tx, ty;
@@ -3124,7 +3330,7 @@ bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity
         to_stacked_out = false;
         return true;
     }
-    if (!touch_controls_shown()) return false;
+    if (!touch_controls_shown() || (g_video.phone && g_page.shown)) return false;  // nothing of the pad over a page
     place_touch_controls();
     const double now = touch_now();
     if (g_touch.pad.holding()) g_touch.autohide.touched(now);
@@ -3254,7 +3460,7 @@ void enter_foreground() {
     NTR_LOG("[host] back in the foreground at frame %llu\n", (unsigned long long)g_clock.frame);
     session_event("app in the foreground");
     if (g_sound.stream) SDL_ResumeAudioStreamDevice(g_sound.stream);
-    if (!replay_held) savestate_delete(kSuspendSlot);
+    if (!replay_held && g_app.context == App::Context::Ours) savestate_delete(kSuspendSlot);  // (lost: the next start needs it)
     if (!g_photo.open) audio_resume();
     if (replay_held) {
         g_photo.last_tick = 0;
@@ -3262,6 +3468,13 @@ void enter_foreground() {
     }
     restart_pacing();
     g_touch.autohide.touched(touch_now());  // the touch controls show again
+}
+
+void context_lost() {
+    if (!g_video.phone || g_app.context != App::Context::Ours) return;
+    NTR_LOG("[host] the graphics context was lost at frame %llu\n", (unsigned long long)g_clock.frame);
+    g_app.context = App::Context::Lost;
+    if (g_replay.active && !g_app.replay_hold.waiting()) replay_end();
 }
 
 // Remain on the current host stack: no guest frame, rendering, replay action,
@@ -3281,6 +3494,7 @@ void wait_interrupted_replay() {
         Event event = Event::Input;
         switch (ev.type) {
             case SDL_EVENT_DID_ENTER_FOREGROUND: event = Event::Foreground; break;
+            case SDL_EVENT_RENDER_DEVICE_RESET: context_lost(); break;  // (comes just before)
             case SDL_EVENT_QUIT: case SDL_EVENT_TERMINATING: event = Event::Close; break;
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
             case SDL_EVENT_WINDOW_FOCUS_LOST: case SDL_EVENT_WINDOW_FOCUS_GAINED:
@@ -3312,6 +3526,7 @@ void wait_interrupted_replay() {
         }
     }
     if (display_moved) display_changed();
+    if (g_app.context == App::Context::Lost && g_replay.active) replay_end();
 }
 
 bool page_kept_key(const SDL_Event& ev);  // below, with the pages
@@ -3342,6 +3557,20 @@ bool next_event(SDL_Event& ev) {
 }
 
 void handle_events() {
+    if (g_app.context == App::Context::Keeping) {
+        if (g_savestate_pending && ++g_app.suspend_frames < 120) return;
+        quit("the graphics context was lost");
+    }
+    if (g_app.context == App::Context::Lost && !g_replay.active) {  // (a goal replay ends first: its states are of the past)
+        if (online_rules()) {  // no state is kept: the game saves first
+            g_app.context = App::Context::Closing;
+            return quit_after_online_save("the graphics context was lost");
+        }
+        g_app.context = App::Context::Keeping;
+        g_app.suspend_frames = 0;
+        if (g_app.config.get_bool("game", "suspend_state")) savestate_request_save(kSuspendSlot);
+        return;
+    }
     // Going to the background: no event is read until the suspend state is saved (the next
     // read stops the game there until the app comes back), at most half a second.
     if (g_app.suspend_saving) {
@@ -3376,6 +3605,10 @@ void handle_events() {
             continue;  // online: the menu or the chat line has it, the game goes on without it
         }
         if (page_kept_key(ev)) continue;
+        if (g_page.shown && g_video.phone && is_back_button(ev)) {
+            g_in.back = 4;  // one step back in the page; the menu from the field
+            continue;
+        }
         if (g_page.shown && page_event(ev)) continue;
         if (g_match.shown && match_event(ev)) continue;
         if ((g_ask.shown || g_ride.phase == Ride::Phase::Choosing) && ev.type >= SDL_EVENT_MOUSE_MOTION && ev.type <= SDL_EVENT_MOUSE_BUTTON_UP) ui::process_event(ev);
@@ -3399,6 +3632,9 @@ void handle_events() {
                 break;
             case SDL_EVENT_DID_ENTER_FOREGROUND:
                 enter_foreground();
+                break;
+            case SDL_EVENT_RENDER_DEVICE_RESET:
+                context_lost();
                 break;
             case SDL_EVENT_TERMINATING:
                 g_online.stop();
@@ -3481,6 +3717,9 @@ void handle_events() {
                 refresh_input();
                 break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                if (ev.gbutton.button == kMenuTogether) g_in.want_menu = true;
+                refresh_input();
+                break;
             case SDL_EVENT_GAMEPAD_BUTTON_UP:
             case SDL_EVENT_GAMEPAD_AXIS_MOTION:
                 refresh_input();
@@ -3545,7 +3784,12 @@ int configured_3d_scale(const Config& cfg) { return config_3d_scale(cfg, kMax3dS
 // when it is chosen (×2 at startup), on the menu's steps.
 void apply_3d_scale(const Config& cfg, int startup_scale = 0) {
     if (g_as_on_ds.on) return gpu3d_set_scale(1);
-    const int configured = configured_3d_scale(cfg);
+    int configured = configured_3d_scale(cfg);
+    // Drawn by the processor for once: a start at a size it keeps up with (the setting stays, the menu still changes it)
+    if (g_card.draw != card_loss::Draw::AsSet) {
+        if (g_card.scale_at_start < 0) g_card.scale_at_start = configured;
+        if (configured == g_card.scale_at_start) configured = std::clamp(configured, 1, 2);
+    }
     const bool was_auto = g_app.res_auto;
     g_app.res_auto = configured == 0;
     if (!g_app.res_auto) {
@@ -3579,6 +3823,21 @@ void auto_resolution_frame(uint64_t now, uint64_t took, uint64_t scaled, bool dr
             was, g_app.res.scale(), g_app.res.work_ns() / 1e6, g_app.res.scaled_ns() / 1e6,
             cycle / 1e6);
     gpu3d_set_scale(g_app.res.scale());
+}
+
+// The same work, for the weather the processor paints. With the automatic resolution, from x2 down: above, it goes first.
+void sky_effort_frame(uint64_t now, uint64_t took, bool ff) {
+    if (!g_app.throttle || ff || g_in.rewinding || g_clock.skip_present || g_clock.cap_present || g_app.background || !g_clock.work_since ||
+        !gpu3d_sky_by_processor())
+        return;
+    const int div = g_clock.pacer.present_div();
+    const uint64_t cycle = g_clock.pacer.cycle_period();
+    const bool low = !g_app.res_auto || g_app.res.scale() <= 2;
+    if (g_app.sky_effort.frame(now, took + (div > 1 ? g_clock.last_cap_work * uint64_t(div - 1) : 0), cycle, low))
+        NTR_LOG("[sky] weather lighter by %d of %d (a frame's work %.1f ms, frame %.1f ms)\n", g_app.sky_effort.step(), sky::Sky::kEases,
+                g_app.sky_effort.work_ns() / 1e6, cycle / 1e6);
+    gpu3d_set_sky_ease(g_app.sky_effort.ease());
+    if (g_app.res_auto && low && g_app.sky_effort.first()) g_app.res.restart(now);
 }
 
 // The warning when the PC does not keep up with the 3D resolution chosen by hand
@@ -3645,7 +3904,7 @@ void perf_warning_second(uint64_t now, double fps) {
         }
         g_app.slow.stop();
         if (to) NTR_LOG("[perf] NTR_SLOW_NOTICE: the notice is shown for the tests\n");
-    } else if (g_app.slow.second(now, judged ? configured : 0, int(g_clock.late_count), int(g_sound.starves),
+    } else if (g_app.slow.second(now, judged ? configured : 0, int(g_clock.late_count), int(g_sound.starves + g_sound.longer / 3),
                                  g_clock.pacer.cycle_period(),
                                  int(fps * double(g_clock.pacer.cycle_period()) / g_clock.pacer.present_div() / 1e6))) {
         from = g_app.slow.from();
@@ -3870,6 +4129,7 @@ void wait_frame() {
                           g_app.background || !g_clock.work_since;
         benchmark_frame(took, scaled, drew_3d, skip);
     } else {
+        sky_effort_frame(now, took, ff);
         auto_resolution_frame(now, took, scaled, drew_3d, ff);
         perf_warning_frame(took, scaled, ff);
     }
@@ -3937,7 +4197,7 @@ void wait_frame() {
             const auto detail = audio_telemetry::format(summary, g_sound.pacer.target());
             NTR_LOG("[pacing] audio detail: %s\n", detail.data());
         }
-        g_sound.starves = 0;
+        g_sound.starves = g_sound.longer = 0;
         g_sound.queue_min = 1 << 30;
         g_clock.shown = g_clock.skipped = g_clock.between = 0;
     }
@@ -4338,6 +4598,21 @@ void draw_integer_scaled(int place, int which, const SDL_FRect& dst) {
     if (g_video.filter == Filter::Lcd) overlay_lcd_mask(dst, which);
 }
 
+// The fade of a screen whose picture is drawn without it (video.smooth_fades, slow_fade.h).
+void draw_fade_veil(SDL_Renderer* r, int which, const SDL_FRect& dst) {
+    const float dark = g_last.dark[which];
+    if (dark <= 0) return;
+    SDL_BlendMode before = SDL_BLENDMODE_NONE;
+    SDL_FColor colour = {0, 0, 0, 1};
+    SDL_GetRenderDrawBlendMode(r, &before);
+    SDL_GetRenderDrawColorFloat(r, &colour.r, &colour.g, &colour.b, &colour.a);
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColorFloat(r, 0, 0, 0, dark);
+    SDL_RenderFillRect(r, &dst);
+    SDL_SetRenderDrawBlendMode(r, before);
+    SDL_SetRenderDrawColorFloat(r, colour.r, colour.g, colour.b, colour.a);
+}
+
 // One screen into `dst` with the configured filter.
 void draw_one(int place, int which, const SDL_FRect& at) {
     SDL_FRect dst = at;
@@ -4351,6 +4626,7 @@ void draw_one(int place, int which, const SDL_FRect& at) {
     if (whole_pixels(g_video.filter)) draw_integer_scaled(place, which, dst);
     else if (SDL_Texture* src = screen_source(which)) SDL_RenderTexture(g_video.renderer, src, nullptr, &dst);
     window_text::draw(g_video.renderer, which, dst, std::max(0, g_video.margin[which]), output_scale());
+    draw_fade_veil(g_video.renderer, which, dst);
     if (cut) SDL_SetRenderClipRect(g_video.renderer, nullptr);
     if (which == 0 && field_menu_hides_top()) {
         SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
@@ -4432,12 +4708,13 @@ void draw_page_bands(int which, const SDL_FRect& r, float ox, float oy, float k)
         part = {tw * float(skip) / columns, 0, tw * float(kScreenWidth + 2 * own) / columns, th};
     }
     static constexpr int kIndex[6] = {0, 1, 2, 0, 2, 3};
+    const float left = 1 - g_last.dark[which];  // as the page
     for (const SurroundQuad& quad : page_surround({r.x + side - x0, r.y - y0, r.w - 2 * side, r.h}, area.w * k, area.h * k, part, tw, th)) {
         if (quad[1].x <= quad[0].x) continue;
         SDL_Vertex v[4];
         for (size_t i = 0; i < 4; i++) {
             const SurroundPoint& p = quad[i];
-            v[i] = {{x0 + p.x, y0 + p.y}, {p.light, p.light, p.light, 1.0f}, {p.u, p.v}};
+            v[i] = {{x0 + p.x, y0 + p.y}, {p.light * left, p.light * left, p.light * left, 1.0f}, {p.u, p.v}};
         }
         SDL_RenderGeometry(g_video.renderer, tex, v, 4, kIndex, 6);
     }
@@ -4459,7 +4736,7 @@ void draw_layout(float ox, float oy, float k, bool with_stylus = false) {
         if (which == 1) {
             int w, h;
             logical_size(w, h);  // it may go beside the large 4:3 picture, never above or below it
-            const bool wide = g_video.free_shape && overlay_main() == 1 && interface_setting() == Interface::New;
+            const bool wide = g_video.free_shape && overlay_main() == 1 && (interface_setting() == Interface::New || themed_talk());
             draw_menu_button_in(scaled(r), with_stylus);
             draw_dialogue_in(wide ? SDL_FRect{ox, scaled(r).y, float(w) * k, r.h * k} : scaled(r), with_stylus);
         }
@@ -5014,6 +5291,7 @@ void draw_second_window(bool dimmed) {
         } else if (dst.w > 0.0f && dst.h > 0.0f) {
             SDL_RenderTexture(r, g_sub.tex, nullptr, &dst);
         }
+        draw_fade_veil(r, which, dst);
         if (!dimmed && which == 1) draw_button_play_in(r, dst);
         if (!dimmed && which == 1) draw_stylus_cursor_in(r, dst);
     }
@@ -5023,12 +5301,12 @@ void draw_second_window(bool dimmed) {
         SDL_RenderFillRect(r, nullptr);
     }
     if (!dimmed && g_clock.frame == g_auto.second_window_bmp_frame && !g_auto.second_window_bmp_path.empty()) {
-        if (SDL_Surface* s = SDL_RenderReadPixels(r, nullptr)) {
+        if (SDL_Surface* s = read_window(r)) {
             SDL_SaveBMP(s, g_auto.second_window_bmp_path.c_str());
             SDL_DestroySurface(s);
         }
     }
-    SDL_RenderPresent(r);
+    present(r);
 }
 
 // Events belonging to the second window that should not reach ImGui (attached to the main window).
@@ -5217,12 +5495,8 @@ void online_drop_dev_inputs() {
 void online_tell_left_out_mods() {
     const std::vector<std::string>& mods = mods_left_out_online();
     if (mods.empty()) return;
-    constexpr size_t kNamed = 3;
-    std::string names;
-    for (size_t i = 0; i < mods.size() && i < kNamed; i++) names += (i ? ", " : "") + online::sanitize_chat_text(mods[i], 40);
-    if (mods.size() > kNamed) names += " +" + std::to_string(mods.size() - kNamed);
     char text[320];
-    std::snprintf(text, sizeof text, L("Mods off online: %s. Everyone plays the same game."), names.c_str());
+    std::snprintf(text, sizeof text, L("Mods off online: %s. Everyone plays the same game."), first_names(mods).c_str());
     g_online.add_system_chat_line(text, online::steady_clock_ms());
 }
 
@@ -5492,7 +5766,8 @@ void tick_ride(bool jumped) {
         // The map has its new name before it is drawn: the screens are lit again for a moment first.
         const bool lit = calm && world.map_code == station::kSquare && online_start_fade(0) == 0 && online_start_fade(1) == 0;
         g_ride.lit = lit ? g_ride.lit + 1 : 0;
-        const bool there = g_ride.lit >= Ride::kLitFrames;
+        g_ride.moved |= g_ride.phase == Phase::Travelling && !lit;  // a save made on the square starts there
+        const bool there = g_ride.moved && g_ride.lit >= Ride::kLitFrames;
         const uint64_t waited = g_clock.frame - g_ride.since;
         if (g_ride.phase == Phase::InWorld && calm) {
             g_ride.phase = Phase::Travelling;
@@ -5647,7 +5922,7 @@ void wait_for_other_console() {
             ui::online_loading(L("The match waits"), L("The connection with the other player is lost for now."),
                                double(SDL_GetTicksNS()) / 1e9);
             ui::end_overlay_frame(g_video.renderer);
-            SDL_RenderPresent(g_video.renderer);
+            present(g_video.renderer);
             idle_wait();
         }
         tick_online();
@@ -7911,6 +8186,52 @@ bool page_key_event(const SDL_Event& ev) {
 void lose_page_mouse() {
     g_page.mouse.clicked = g_page.mouse.menu = g_page.mouse.held = false;
     g_page.mouse.lost = true;
+    g_page.finger = {};
+    g_page.finger_id.reset();
+}
+
+// A finger on a page, in the phone layout: a tap is a click when it is lifted; one that moves takes the player under it, else
+// the list goes with it. x, y in output pixels. False: no page, the finger is the pad's or the stylus.
+bool page_touch(const SDL_Event& ev, float x, float y) {
+    const bool down = ev.type == SDL_EVENT_FINGER_DOWN, mine = g_page.finger_id == ev.tfinger.fingerID;
+    if (!g_page.shown) {
+        if (mine && ev.type != SDL_EVENT_FINGER_MOTION) g_page.finger_id.reset();
+        return false;
+    }
+    if (down ? g_page.finger_id.has_value() : !mine) return true;  // one finger has the page
+    using Does = touch::PageFinger::Does;
+    touch::PageFinger& finger = g_page.finger;
+    ui::PageMouse& mouse = g_page.mouse;
+    if (down) {
+        g_page.finger_id = ev.tfinger.fingerID;
+        finger.down(x, y);
+        mouse.x = x, mouse.y = y, mouse.inside = true;
+        return true;
+    }
+    if (ev.type == SDL_EVENT_FINGER_MOTION) {
+        int w = 0, h = 0;
+        logical_size(w, h);
+        const touch::Rect safe = phone_safe_area(float(w), float(h));
+        const float unit = std::min(safe.w / 1280, safe.h / 720);
+        const Does before = finger.does;
+        const int lines = finger.move(x, y, 16 * unit, 52 * unit);
+        if (finger.does == Does::Ask && before == Does::Tap) {
+            mouse.x = finger.start_x, mouse.y = finger.start_y, mouse.inside = mouse.held = mouse.grab = true;
+            mouse.along = finger.along;
+        } else if (finger.does == Does::Drag || finger.does == Does::Tap) {
+            mouse.x = x, mouse.y = y;
+        }
+        for (int i = 0; i < std::abs(lines) && !g_page.menu; i++) press_page(lines > 0 ? kPagePrevious : kPageNext);
+        return true;
+    }
+    const bool lifted = ev.type == SDL_EVENT_FINGER_UP;
+    if (lifted && finger.does == Does::Tap && g_page.talking) g_in.next_line = 6;
+    else if (lifted && finger.does == Does::Tap) mouse.x = x, mouse.y = y, mouse.clicked = true;
+    else if (lifted && finger.does == Does::Drag) mouse.x = x, mouse.y = y, mouse.held = false;
+    else if (finger.does == Does::Drag || finger.does == Does::Ask) lose_page_mouse();
+    finger.up();
+    g_page.finger_id.reset();
+    return true;
 }
 
 // The page takes the main window's mouse (its buttons, and the wheel) and, in its search, the keyboard.
@@ -7919,6 +8240,7 @@ bool page_event(const SDL_Event& ev) {
     if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) lose_page_mouse();
     const bool button = ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP;
     if (!button && ev.type != SDL_EVENT_MOUSE_MOTION && ev.type != SDL_EVENT_MOUSE_WHEEL) return false;
+    if (g_video.phone && ((button && ev.button.which == SDL_TOUCH_MOUSEID) || (ev.type == SDL_EVENT_MOUSE_MOTION && ev.motion.which == SDL_TOUCH_MOUSEID))) return true;  // page_touch has the finger itself
     const SDL_WindowID window = button ? ev.button.windowID : ev.type == SDL_EVENT_MOUSE_WHEEL ? ev.wheel.windowID : ev.motion.windowID;
     if (!g_video.window || window != SDL_GetWindowID(g_video.window)) return false;
     if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
@@ -7992,7 +8314,7 @@ void talk_over_page() {
     int w = 0, h = 0;
     if (!dialogue_view(talk, true) || !SDL_GetCurrentRenderOutputSize(g_video.renderer, &w, &h)) return;
     std::vector<SDL_FRect> answers;  // nothing is asked there
-    ui::dialogue_box(g_app.config, g_video.renderer, talk, {0, 0, float(w), float(h)}, answers);
+    ui::dialogue_box(g_app.config, g_video.renderer, talk, {0, 0, float(w), float(h)}, answers, theme_setting());
 }
 
 int show_page(const PageView& view) {
@@ -8051,8 +8373,22 @@ int show_page(const PageView& view) {
 bool page_view(PageView& view) {
     apply_native_screens();
     const bool on = !g_replay.active && !card_over_game() && read_page(view);
-    if (!on) g_page.mouse = {};
+    if (!on) g_page.mouse = {}, g_page.finger = {}, g_page.finger_id.reset();
+    if (!on && g_page.shown) ui::forget_page_drag();
+    if (on && !g_page.shown && g_video.phone) {
+        g_touch.pad.clear();  // what the fingers held on the pad, which goes
+        g_in.touching = false;
+        refresh_input();
+    }
     g_page.shown = on;
+    if (on && g_video.phone) {
+        int w = 0, h = 0;
+        SDL_GetRenderOutputSize(g_video.renderer, &w, &h);
+        const touch::Rect safe = phone_safe_area(float(w), float(h));
+        ui::set_page_touch({g_in.gamepads.empty(), safe.x, safe.y, safe.w, safe.h});
+    } else if (on) {
+        ui::set_page_touch({});
+    }
     g_page.menu = on && std::holds_alternative<FieldMenuView>(view);
     const ScoutView* const found = on ? std::get_if<ScoutView>(&view) : nullptr;
     const SearchView* const asked = on ? std::get_if<SearchView>(&view) : nullptr;
@@ -8152,7 +8488,7 @@ void draw_map_words(const SDL_FRect& map, float k, float shown, bool live) {
 
 // The dialogue box we draw, in the way of the interface chosen.
 void dialogue_drawn(const DialogueView& view, const SDL_FRect& area, std::vector<SDL_FRect>& answers) {
-    if (interface_setting() == Interface::New) return ui::dialogue_box(g_app.config, g_video.renderer, view, area, answers);
+    if (interface_setting() == Interface::New || themed_talk()) return ui::dialogue_box(g_app.config, g_video.renderer, view, area, answers, theme_setting());
     // The game's own goes on the 4:3 part of the screen, and its answers are where the game's touch looks for them.
     const int side = std::max(0, g_video.margin[1]);
     const float unit = area.w / float(kScreenWidth + 2 * side);
@@ -8260,7 +8596,7 @@ SDL_Surface* window_surface() {
     } else {
         draw_layout_whole(w, h);
     }
-    SDL_Surface* read = SDL_RenderReadPixels(r, nullptr);
+    SDL_Surface* read = read_window(r);
     SDL_SetRenderTarget(r, before);
     SDL_DestroyTexture(picture);
     // The DS's pictures carry a mask in their alpha: a screenshot has none.
@@ -8283,7 +8619,8 @@ void draw_page(const PageView& view) {
     ui::end_overlay_frame(g_video.renderer);
     if (player) SDL_SetTextureBlendMode(player, SDL_BLENDMODE_NONE);
     SDL_SetRenderLogicalPresentation(g_video.renderer, w, h, mode);
-    g_page.mouse.clicked = g_page.mouse.menu = g_page.mouse.lost = false;
+    g_page.mouse.clicked = g_page.mouse.menu = g_page.mouse.lost = g_page.mouse.grab = false;
+    if (g_video.phone && g_page.finger.drawn(ui::page_dragging())) g_page.mouse.inside = g_page.mouse.held = false;  // nothing stays lit under a finger that left
     if (area >= 0) press_page(area);
 }
 
@@ -8313,7 +8650,7 @@ SDL_Surface* read_and_free(SDL_Texture* page) {
     SDL_Renderer* r = g_video.renderer;
     SDL_Texture* const before = SDL_GetRenderTarget(r);
     SDL_SetRenderTarget(r, page);
-    SDL_Surface* out = SDL_RenderReadPixels(r, nullptr);
+    SDL_Surface* out = read_window(r);
     SDL_SetRenderTarget(r, before);
     SDL_DestroyTexture(page);
     return out;
@@ -8962,6 +9299,7 @@ std::string renderer_asked() {
 
 // One line each time what is asked for, where it is seen or who draws it changes.
 void log_sky() {
+    if (host_fast_forward()) return;  // one picture in two is small then: a line for each
     static std::string last;
     const SkyChoice choice = sky_asked();
     if (last.empty() && !choice.on() && !soft_shadows_asked()) return;
@@ -9261,10 +9599,13 @@ void settings_changed() {
 
 // Reads the settings file; false when there is none. One that another program holds is waited for a moment, and never
 // taken for a missing one: the defaults written over it would lose the player's keys and choices.
-bool load_settings() {
+bool load_settings(bool scripted = false) {  // scripted: nothing is written
     std::error_code ec;
     for (int tries = 0; tries < 10; tries++) {
-        if (config_load(g_app.config_path, g_app.config)) return true;
+        if (scripted ? config_load(g_app.config_path, g_app.config) : config_load_kept(g_app.config_path, g_app.config, g_app.config_found)) {
+            if (g_app.config_found == ConfigFile::Lost) config_write_default(g_app.config_path);
+            return true;
+        }
         if (!std::filesystem::exists(fs_path(g_app.config_path), ec)) return false;
         SDL_Delay(100);
     }
@@ -9298,7 +9639,7 @@ void switch_version(const std::string& game_code) {
 // exits; this session is closed and the log released first. When `reset_parameter` is set
 // (guest OS_ResetSystem), it is passed via an explicit child SDL_Environment without mutating
 // the parent process environment while threads may be running.
-void relaunch(std::optional<uint32_t> reset_parameter = std::nullopt) {
+void relaunch(std::optional<uint32_t> reset_parameter = std::nullopt, bool lost_card = false) {
     std::vector<std::string> args;
     for (const std::string& a : g_app.command_line) {
         if (a != "--benchmark") args.push_back(a);
@@ -9321,13 +9662,14 @@ void relaunch(std::optional<uint32_t> reset_parameter = std::nullopt) {
     g_online.stop();
     achievements_shutdown();
     card_flush();
-    session_end(reset_parameter ? "restarted by the game" : "restarted from the menu");
+    session_end(lost_card ? kCardLostReason : reset_parameter ? "restarted by the game" : "restarted from the menu");
     shutdown_runtime_workers();
     log_close();
     // Started by the launcher (or a catalog through it): it starts the game again itself when
     // the game exits with the code it gave, so it keeps following one game (its music stays
     // off, the same log goes on). A process started here was a stranger to it.
     if (const char* code = std::getenv("NTR_RESTART_EXIT_CODE"); code && std::atoi(code) > 0) {
+        if (lost_card) std::_Exit(std::atoi(code));  // nothing more is asked of that card
         if (!g_app.headless) shutdown_sdl();
         std::exit(std::atoi(code));
     }
@@ -9340,6 +9682,8 @@ void relaunch(std::optional<uint32_t> reset_parameter = std::nullopt) {
             SDL_UnsetEnvironmentVariable(child_env, "NTR_STATE_LOAD");
         } else {
             SDL_UnsetEnvironmentVariable(child_env, "NTR_RESET_PARAMETER");
+            if (lost_card)  // it goes on from the kept game: nothing meant for one start only
+                for (const char* name : {"NTR_STATE_LOAD", "NTR_INPUT", "NTR_REPLAY", "NTR_REPLAY_AT", "NTR_REPLAY_GOAL"}) SDL_UnsetEnvironmentVariable(child_env, name);
         }
     }
     const SDL_PropertiesID props = SDL_CreateProperties();
@@ -9358,6 +9702,7 @@ void relaunch(std::optional<uint32_t> reset_parameter = std::nullopt) {
         return;
     }
     SDL_DestroyProcess(child);
+    if (lost_card) std::_Exit(0);
     if (!g_app.headless) shutdown_sdl();
     std::exit(0);
 }
@@ -9671,6 +10016,10 @@ void forget_held_keys() {
     g_in.touching = false;
     g_in.touch_window = 0;
     forget_quick_presses();
+    {
+        const std::lock_guard lock(g_pad_holds_lock);
+        g_pad_holds.hide_held();
+    }
     refresh_input();
     lose_page_mouse();
 }
@@ -9698,7 +10047,10 @@ ui::SettingsOptions menu_options() {
         }});
     }
     opts.active_renderer = g_video.renderer_name;
-    if (!g_app.headless) opts.test_3d = [] { g_in.want_3d_test = true; };
+#ifndef __ANDROID__
+    // It stops the game for some fifteen seconds: not online.
+    if (!g_app.headless && !online_rules()) opts.test_3d = [] { g_in.want_3d_test = true; };
+#endif
     opts.themes = themes_offered();
     opts.pages = native_pages_exist();
     static const char* const trials = std::getenv("NTR_TRIALS");
@@ -9955,14 +10307,14 @@ bool open_menu(bool over_pause = false) {
         ui::end_frame(g_video.renderer);
         static const int shot_after = std::getenv("NTR_MENU_SHOT_AFTER") ? std::max(1, int(env_number("NTR_MENU_SHOT_AFTER"))) : 8;
         if (!g_auto.menu_shot_path.empty() && ++menu_frames == shot_after) {
-            if (SDL_Surface* s = SDL_RenderReadPixels(g_video.renderer, nullptr)) {
+            if (SDL_Surface* s = read_window(g_video.renderer)) {
                 if (!SDL_SavePNG(s, g_auto.menu_shot_path.c_str())) NTR_LOG("[host] cannot write %s\n", g_auto.menu_shot_path.c_str());
                 SDL_DestroySurface(s);
             }
             quit("menu shot taken");
         }
         draw_second_window(true);
-        SDL_RenderPresent(g_video.renderer);
+        present(g_video.renderer);
         switch (act) {
             case ui::PauseAction::Resume:
                 open = false;
@@ -10004,6 +10356,10 @@ bool open_menu(bool over_pause = false) {
             default:
                 break;
         }
+        if (card_lost()) {  // the game runs again to be kept, and comes back with the menu open
+            g_card.stopped = savestate_chosen = true;
+            open = false;
+        }
         idle_wait();
     }
     cancel_phone_menu();
@@ -10011,6 +10367,7 @@ bool open_menu(bool over_pause = false) {
     // The slowdown question was on screen and the menu closed without an answer: kept.
     if (opts.lower_3d.to && g_app.slow_from) slow_offer_answered(false);
     g_auto.menu_frame = 0;
+    config_keep_copy(g_app.config_path);
     drive_virtual_pad();  // the menu's presses are released
     apply_video_settings();
     forget_held_keys();
@@ -10124,6 +10481,7 @@ void photo_draw_view() {
     if (bottom) {
         const SDL_FRect touch = {(float(ow) - bw * k) / 2, y + ph * k, bw * k, bh * k};
         SDL_RenderTexture(r, g_video.screen[1], nullptr, &touch);
+        draw_fade_veil(r, 1, touch);
     }
 }
 
@@ -10318,6 +10676,7 @@ void run_photo() {
             }
             if (!is_second_window_ui_event(ev)) ui::process_event(ev);
             if (event_is(ev, kBindPhoto) || is_back_button(ev) ||
+                (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && ev.gbutton.button == kMenuTogether) ||
                 (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE) ||
                 (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && ev.gbutton.button == SDL_GAMEPAD_BUTTON_EAST)) {
                 open = false;
@@ -10403,7 +10762,11 @@ void run_photo() {
             if (photo_save("")) toast(L("Photo saved in the screenshots folder"));
             else toast(L("Could not save the photo"));
         }
-        SDL_RenderPresent(g_video.renderer);
+        present(g_video.renderer);
+        if (card_lost()) {
+            g_card.stopped = !g_replay.active;
+            open = false;
+        }
         idle_wait();
     }
     g_photo.open = false;
@@ -10572,6 +10935,57 @@ void replay_end() {
     if (!g_replay.active || g_replay.ending) return;
     goal_replay_request_end();
     g_replay.ending = true;
+}
+
+void start_again_without_loss() {
+    const int times = card_loss::in_a_row(g_card.before.times, SDL_GetTicks());
+    std::ofstream(fs_path(card_loss_file()), std::ios::binary) << card_loss::text_of({times, g_card.stopped}, std::time(nullptr));
+    relaunch(std::nullopt, true);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, window_title().c_str(), L("The graphics card stopped answering: the game had to start again."), nullptr);
+    std::_Exit(1);
+}
+
+// Each frame: the game that lost the graphics card is kept, then the program starts again; and the start after that
+// says what happened. `jumped`: a kept state has just been loaded.
+void card_loss_tick(bool jumped) {
+    if (g_app.headless) return;
+    if (!g_card.told && (jumped || g_clock.frame > 60)) {
+        g_card.told = true;
+        toast(!jumped ? L("The graphics card stopped answering: the game had to start again.")
+              : g_card.draw != card_loss::Draw::AsSet
+                  ? L("The graphics card stopped answering. The game is now drawn without it, more slowly.")
+                  : L("The graphics card stopped answering. The game goes on."), 6000000000ull);
+        if (jumped && g_card.before.stopped) g_in.want_menu = true;
+    }
+    if (!card_lost()) return;
+    const uint64_t now = SDL_GetTicksNS();
+    g_in.want_menu = g_in.want_pause = g_photo.want = g_replay.want = false;
+    if (!g_card.since) {
+        g_card.since = now;
+        audio_pause();
+        if (gpu3d_backend()) gpu3d_drop_backend();  // the processor draws what is left to draw
+    }
+    const bool late = now - g_card.since > 10 * kSecondNs;
+    if (g_replay.active && !late) {  // a goal replay shows the past: first back to the match
+        if (g_replay.begun) replay_end();
+        return;
+    }
+    if (online_rules()) {  // a state would undo the server's progress: what is played is saved or sent, as with the window's cross
+        if (!g_card.keeping) quit_after_online_save(kCardLostReason);  // (at the end: start_again_without_loss)
+        g_card.keeping = true;
+        if (!late) return;
+    }
+    // A game that has not gone on yet has its state still.
+    if (!g_card.keeping && !g_app.resume_frame && !late) {
+        // Not in the middle of a save: that one would be lost, and the state with it (its save would not be the file's).
+        if (g_savestate_pending || card_save_pending()) return;
+        savestate_delete(kSuspendSlot);
+        savestate_request_save(kSuspendSlot);
+        g_card.keeping = true;
+        return;
+    }
+    if (g_card.keeping && g_savestate_pending && !late) return;
+    start_again_without_loss();
 }
 
 // At the start of host_present: counts the game's frames, or moves the replay on one frame.
@@ -10755,18 +11169,19 @@ void replay_after_present() {
                 continue;
             }
             if (ev.type == SDL_EVENT_DID_ENTER_FOREGROUND) { enter_foreground(); continue; }
+            if (ev.type == SDL_EVENT_RENDER_DEVICE_RESET) { context_lost(); continue; }
             if (g_video.phone && ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) cancel_photo_input();
             if (g_video.phone && !g_in.focus.primary) continue;
             replay_event(ev);
         }
         diag_frame(g_clock.frame);
-        if (!g_replay.active || g_replay.ending || g_photo.want) break;
+        if (!g_replay.active || g_replay.ending || g_photo.want || card_lost()) break;
         if (g_replay.free_cam) {
             photo_camera_tick();
             photo_refresh_preview();
             photo_draw_view();
             draw_imgui_overlays();
-            SDL_RenderPresent(g_video.renderer);
+            present(g_video.renderer);
         } else if (was_paused != g_replay.paused || was_speed != g_replay.speed || was_camera != g_replay.free_cam) {
             // Refresh the held picture and its controls after a touch/key
             // while paused, rather than leaving stale "speed" or pause state.
@@ -10774,7 +11189,7 @@ void replay_after_present() {
             SDL_RenderClear(g_video.renderer);
             draw_layout(0, 0, 1, true);
             draw_imgui_overlays();
-            SDL_RenderPresent(g_video.renderer);
+            present(g_video.renderer);
         }
         SDL_DelayPrecise(16666667);
     }
@@ -10879,7 +11294,11 @@ void run_pause() {
         draw_toast();
         ui::end_frame(g_video.renderer);
         draw_second_window(dimmed);
-        SDL_RenderPresent(g_video.renderer);
+        present(g_video.renderer);
+        if (card_lost()) {
+            g_card.stopped = true;
+            paused = false;
+        }
         idle_wait();
     }
     apply_video_settings();
@@ -10898,6 +11317,10 @@ void end_windowed_frame() {
     quick_press_tick();
     field_menu_tick();
     record_frame_input();
+    if (ui::gamepad_gone() && !g_replay.active) {  // nobody holds the game any more
+        if (online_rules()) toast(L("Gamepad unplugged")), ui::forget_gamepad_gone();
+        else g_in.want_menu = true;
+    }
     if (online_rules()) {  // the game never stops online: the menu key opens the online menu
         g_in.want_pause = false;
         if (g_in.want_menu) {
@@ -11276,7 +11699,7 @@ void save_window_bmp() {
     SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
     SDL_GetRenderLogicalPresentation(g_video.renderer, &w, &h, &mode);
     SDL_SetRenderLogicalPresentation(g_video.renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
-    if (SDL_Surface* s = SDL_RenderReadPixels(g_video.renderer, nullptr)) {
+    if (SDL_Surface* s = read_window(g_video.renderer)) {
         SDL_SaveBMP(s, g_auto.window_bmp_path.c_str());
         SDL_DestroySurface(s);
     }
@@ -11318,7 +11741,7 @@ void paint_setup(const std::vector<const char*>& lines, double progress) {
         SDL_SetRenderDrawColor(r, 80, 160, 255, 255);
         SDL_RenderFillRect(r, &fill);
     }
-    SDL_RenderPresent(r);
+    present(r);
 }
 
 // Keeps the window alive (and closable) until `done` is set.
@@ -11602,7 +12025,7 @@ bool host_init() {
     g_app.env_scale = env_number("NTR_SCALE") > 0;
     g_app.env_scale_3d = env_number("NTR_3D_SCALE") > 0;
     if (config_env || !headless) {
-        if (!load_settings() && !headless) {
+        if (!load_settings(headless) && !headless) {
             config_write_default(g_app.config_path);
             // The very first start without the launcher (which chooses the language, and gives its data folder): the PC's.
             if (const std::string pc = config_env || SDL_getenv("NTR_DATA_DIR") ? std::string() : pc_language(); !pc.empty()) {
@@ -11633,6 +12056,7 @@ bool host_init() {
     apply_native_screens();
     const Config& cfg = g_app.config;
     set_language(cfg);  // language of the menu and on-screen messages
+    if (!headless) take_card_loss();
     // NTR_DISCORD_TEST enables presence in scripted runs too (against a fake Discord).
     if (player || std::getenv("NTR_DISCORD_TEST")) discord_init();
     const int env_3d = int(env_number("NTR_3D_SCALE"));
@@ -11680,6 +12104,7 @@ bool host_init() {
 #ifdef __ANDROID__
     phone_lifecycle::install();
 #endif
+    SDL_SetEventFilter(pad_holds_filter, nullptr);
     int scale = int(env_number("NTR_SCALE"));
     if (scale <= 0) scale = cfg.get_int("video", "window_scale", 1, 16);
 #ifdef __ANDROID__
@@ -11694,7 +12119,15 @@ bool host_init() {
     check_choice("api", {"auto", "d3d11", "opengl", "vulkan", "d3d12", "metal"}, "is not auto, d3d11, opengl, vulkan, d3d12 or metal");
     if (const char* env = std::getenv("NTR_GPU_API")) api = env;
     g_video.window = SDL_CreateWindow(window_title().c_str(), win_w, win_h, SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
-    if (g_video.window) g_video.renderer = make_renderer(g_video.window, api);
+    if (g_video.window && g_card.draw != card_loss::Draw::AsSet) {  // not the way it was lost with
+        for (const char* name : {"direct3d11", "opengl", "software"}) {
+            if (g_card.draw == card_loss::Draw::Processor && !same_text(name, "software")) continue;
+            if (!(g_video.renderer = SDL_CreateRenderer(g_video.window, name))) continue;
+            g_video.renderer_name = SDL_GetRendererName(g_video.renderer);
+            break;
+        }
+    }
+    if (g_video.window && !g_video.renderer) g_video.renderer = make_renderer(g_video.window, api);
     if (!g_video.renderer) {
         NTR_LOG("[host] cannot create the window: %s\n", SDL_GetError());
         if (g_video.window) {
@@ -11729,7 +12162,11 @@ bool host_init() {
     g_touch.touchscreen = touch_devices > 0;
     // The app was closed in the background last time: on from there (game.suspend_state).
     // Whether there is a state, and of this game, is only known once the game has started (its mods, its stacks).
-    if (cfg.get_bool("game", "suspend_state") && !scripted) g_app.resume_frame = 2;
+    // So does a game that lost the graphics card, whatever the setting.
+    if ((cfg.get_bool("game", "suspend_state") && !scripted) || g_card.before.times) g_app.resume_frame = 2;
+#ifndef __ANDROID__
+    SDL_AddEventWatch(watch_card, nullptr);
+#endif
     g_app.headless = false;
     setup_rewind();
     start_audio();
@@ -11888,7 +12325,7 @@ void audit_present() {
 // way between two 3D frames, %>.bmp.
 void dump_present(double offset) {
     if (!in_span(g_clock.frame, g_auto.present_from, g_auto.present_to)) return;
-    SDL_Surface* s = SDL_RenderReadPixels(g_video.renderer, nullptr);
+    SDL_Surface* s = read_window(g_video.renderer);
     if (!s) return;
     char name[64];
     std::snprintf(name, sizeof name, "%07llu-%04d-%03d.bmp", (unsigned long long)g_clock.frame, int(std::lround(offset * 10000)),
@@ -11901,7 +12338,7 @@ void dump_present(double offset) {
 // ones that follow until the refresh the next frame is for.
 void present_pictures(int top_scale, int top_margin, int bottom_scale, int bottom_margin) {
     SmoothClock& clock = g_clock.smooth;
-    auto present = [&]() -> const SmoothClock::Next& {
+    auto present_next = [&]() -> const SmoothClock::Next& {
         if (g_auto.present_dump) {  // an ideal display
             const uint64_t due = clock.due();
             return clock.shown(due, SmoothClock::kWaitedNs);
@@ -11909,14 +12346,14 @@ void present_pictures(int top_scale, int top_margin, int bottom_scale, int botto
         const uint64_t before = SDL_GetTicksNS();
         if (const uint64_t hold = clock.hold_ns(before)) SDL_DelayPrecise(hold);
         const uint64_t held = SDL_GetTicksNS();
-        SDL_RenderPresent(g_video.renderer);
+        present(g_video.renderer);
         const uint64_t after = SDL_GetTicksNS();
         g_clock.smooth_waited += after - before;
         return clock.shown(after, after - held);
     };
     bool drew_3d = false;
     const uint64_t scaled = gpu_take_scaled_work(drew_3d);  // of the frame itself
-    SmoothClock::Next next = present();
+    SmoothClock::Next next = present_next();
     double on_screen = gpu3d_between_shown();
     while (next.what == SmoothClock::Next::Between) {
         const uint64_t since = SDL_GetTicksNS();
@@ -11952,7 +12389,8 @@ void present_pictures(int top_scale, int top_margin, int bottom_scale, int botto
         if (g_auto.present_dump) dump_present(next.offset);
         audit_present();
         g_clock.smooth_extra += SDL_GetTicksNS() - since;
-        next = present();
+        next = present_next();
+        if (card_lost()) break;
     }
     bool ignored = false;
     gpu_take_scaled_work(ignored);
@@ -11965,6 +12403,8 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
                   int bottom_margin) {
     const bool light = host_light_frame();  // of this frame (before it is counted)
     g_clock.frame++;
+    // Not in the DS's picture, without a window, or under a page that shows a part of the game's picture.
+    gpu2d_set_smooth_fades(!g_app.headless && !g_as_on_ds.on && !g_page.shown && g_app.config.get_bool("video", "smooth_fades"));
     const bool jumped = g_savestate_loaded;
     after_savestate();
     replay_frame_start();
@@ -12081,8 +12521,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     if (std::string text; native3d::test_tick(text)) {
         // The result is also in the clipboard: ready to paste in a message.
         const bool copied = !g_app.headless && SDL_SetClipboardText(text.c_str());
-        toast(std::string(copied ? L("3D test finished: the result is copied, paste it in a message") : L("3D test")) +
-              " (" + file_stem() + "-3d-test.txt)");
+        toast(copied ? L("3D test finished: the result is copied, paste it in a message") : std::string(L("3D test")) + " (" + file_stem() + "-3d-test.txt)");
     }
     goal_watch();
     if (g_replay.want) {
@@ -12094,6 +12533,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         g_reset_requested = false;
         relaunch(g_reset_parameter);
     }
+    card_loss_tick(jumped);
     if (g_auto.exit_frame && g_clock.frame >= g_auto.exit_frame) {
         if (!g_autosave.on) {
             NTR_LOG("[host] exiting after %llu frames\n", (unsigned long long)g_clock.frame);
@@ -12133,7 +12573,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     // fps_cap = 30 every second frame is skipped from presentation while simulation keeps 60 Hz;
     // locked to the display, a frame after a missed refresh is not shown either (catching up).
     if ((runs_free() && g_clock.frame % ff_step() != 0) || g_clock.skip_present || g_clock.cap_present ||
-        g_app.background) {
+        g_app.background || card_lost()) {
         if (g_clock.skip_present) g_clock.skipped++;
         if (g_clock.smooth_on) g_clock.smooth.unseen(present_now());
         end_windowed_frame();
@@ -12178,7 +12618,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     } else {
         const uint64_t before = SDL_GetTicksNS();
         if (const uint64_t hold = g_clock.pacer.pre_present_sleep_ns(before, runs_free())) SDL_DelayPrecise(hold);
-        SDL_RenderPresent(g_video.renderer);
+        present(g_video.renderer);
         // Only attribute present duration to display wait when vsync is actually enabled.
         g_clock.present_wait = g_video.vsync ? SDL_GetTicksNS() - before : 0;
     }
@@ -12226,9 +12666,11 @@ void host_audio_push(const int16_t* frames, size_t count) {
     const AudioPacer::Decision d = g_sound.pacer.next(queued, int(count), free_run, effective_missing,
                                                       behind * int(count), silent_frame);
     if (g_sound.pacer.stats().underruns > prev_underruns) g_sound.starves++;
+    if (d.stretch) g_sound.longer++;
     SDL_SetAudioStreamFrequencyRatio(g_sound.stream, float(d.ratio));
     if (d.push) {
         if (d.silence > 0) {
+            play_audio_tail(g_sound.stream);  // what play_on() was playing does not stop short
             const int chunk_cap = int(g_sound.silence_buf.size() / 2);
             int rem = d.silence;
             while (rem > 0) {
@@ -12238,16 +12680,18 @@ void host_audio_push(const int16_t* frames, size_t count) {
                 rem -= n;
             }
         }
+        if (d.fade_in) g_sound.stretch.reset();
+        int made = 0;
+        const int16_t* sound = g_sound.stretch.push(frames, int(count), d.stretch, made);
         if (d.fade_in || d.fade_out) {
-            std::memcpy(g_sound.fade_buf.data(), frames, count * 4);
-            audio_fade(g_sound.fade_buf.data(), int(count), d.fade_in, d.fade_out);
-            SDL_PutAudioStreamData(g_sound.stream, g_sound.fade_buf.data(), int(count * 4));
-            g_sound.history.push(g_sound.fade_buf.data(), int(count));
-        } else {
-            SDL_PutAudioStreamData(g_sound.stream, frames, int(count * 4));
-            g_sound.history.push(frames, int(count));
+            if (g_sound.fade_buf.size() < size_t(made) * 2) g_sound.fade_buf.resize(size_t(made) * 2);
+            std::memcpy(g_sound.fade_buf.data(), sound, size_t(made) * 4);
+            audio_fade(g_sound.fade_buf.data(), made, d.fade_in, d.fade_out);
+            sound = g_sound.fade_buf.data();
         }
-        g_sound.tail_played = false;
+        SDL_PutAudioStreamData(g_sound.stream, sound, made * 4);
+        g_sound.history.push(sound, made);
+        g_sound.tail_played = d.fade_out;  // nothing for play_on() to go on from
         g_sound.silenced = false;
     } else if (d.fade_tail) {
         play_audio_tail(g_sound.stream);

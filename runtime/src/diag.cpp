@@ -36,6 +36,7 @@
 #include <filesystem>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #ifdef _WIN32
 #include <io.h>
@@ -659,13 +660,20 @@ struct Watchdog {
 
     void run() {
         bool stalled_before = false;
+        uint64_t looked = steady_ms(), awake = 0;
         std::unique_lock lock(mutex);
         while (!stop) {
             if (cv.wait_for(lock, std::chrono::seconds(1), [this] { return stop; })) break;
             lock.unlock();
+            // This thread did not run either: the computer slept. The frames have a full delay to come back.
+            const uint64_t now = steady_ms(), away = now - std::exchange(looked, now);
+            if (away > kStallMs) {
+                awake = now;
+                NTR_LOG("[host] the computer slept, or the program was stopped, for %llu s\n", (unsigned long long)(away / 1000));
+            }
             const uint64_t last = g_last_frame_ms.load(std::memory_order_acquire);
             if (last != 0) {
-                const bool stalled = steady_ms() - last > kStallMs;
+                const bool stalled = now > std::max(last, awake) + kStallMs;
                 if (stalled && !stalled_before) {
                     NTR_LOG("[watchdog] no frame for 5 s after frame %llu: the game may be stuck\n",
                             (unsigned long long)g_frame.load(std::memory_order_acquire));

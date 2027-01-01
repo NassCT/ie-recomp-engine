@@ -52,18 +52,21 @@ struct Big {
     const PageTheme theme;
     const bool orange, glass;  // Arcade, Inazuma
     const Look& look;
-    const float s = std::min(size.x / 1280, size.y / 720), ox = std::floor((size.x - 1280 * s) / 2), oy = std::floor((size.y - 720 * s) / 2);
+    const bool finger = g_kit.touch.finger, part = g_kit.touch.w > 0 && g_kit.touch.h > 0;  // `part`: a phone covers some of the window
+    const ImVec2 room = part ? ImVec2(g_kit.touch.w, g_kit.touch.h) : size;
+    const float s = std::min(room.x / 1280, room.y / 720), ox = std::floor((part ? g_kit.touch.x : 0) + (room.x - 1280 * s) / 2), oy = std::floor((part ? g_kit.touch.y : 0) + (room.y - 720 * s) / 2);
     const float saved_u = g_u;
     const bool gamepad = gamepad_used_last();
     const Family family = family_of(connected_pad());
     float right = 1246;  // where the next key of the last line ends
 
-    Big(Config& c, const PageMouse& mouse, PageTheme theme) : config(c), theme(theme), orange(theme == PageTheme::Arcade), glass(theme == PageTheme::Inazuma),
+    // `over`: what goes over a page already drawn in this frame, whose pictures have to stay.
+    Big(Config& c, const PageMouse& mouse, PageTheme theme, bool over = false) : config(c), theme(theme), orange(theme == PageTheme::Arcade), glass(theme == PageTheme::Inazuma),
         look(orange ? kArcadeLook : glass ? kInazumaLook : theme == PageTheme::VictoryDark ? kDarkLook : kLightLook) {
         if (!g_session.config) g_session.config = &config;
         g_kit.mouse = mouse;
         g_kit.clicked = -1;
-        if (g_kit.pictures.size() > 160) native_kit_forget();  // before drawing, never between that and the frame
+        if (!over && g_kit.pictures.size() > 160) native_kit_forget();  // before drawing, never between that and the frame
         g_u = s;
         g_key_theme = theme;
         g_sheet = true;
@@ -149,6 +152,7 @@ struct Big {
             const float less = css * 2 / 3;
             if (dot_of(less, Say::Small) * 8 > dot * 12 && wide(less, text, Say::Small) <= room) return say(x, cy, less, col, text, room, align, Say::Small);
         }
+        if (w * float(dot) > room * s + float(dot)) return std::min(room, kit_text(dl, g_fonts.bold, css * 0.86f, ox + x * s, oy + cy * s, col, text, room * s, align) / s);  // ours, narrower, rather than a word cut
         const float d = float(dot), left = ox + x * s + (room * s - w * d) * align;
         const float py = std::floor(oy + cy * s - float(font->top + font->bottom) * d / 2);
         draw_letters(dl, *font, std::floor(left), py, d, col, text, nullptr, ox + (x + room) * s + d);  // what still has no room is cut
@@ -175,29 +179,35 @@ struct Big {
 
     // --- Parts ---
     // The player's own key for a button of the DS; its width.
-    float key(const char* button, float x, float cy, ImU32 col, bool draw = true) const {
-        const std::vector<std::string> bound = list_items(get(binding_section(gamepad), button));
+    // `typed`: the keyboard's own key instead, where it writes.
+    float key(const char* button, float x, float cy, ImU32 col, bool draw = true, const char* typed = nullptr) const {  // a finger has none
+        if (finger) return 0;
+        const std::vector<std::string> bound = typed ? std::vector<std::string>{typed} : list_items(get(binding_section(gamepad), button));
         if (bound.empty()) return 0;
         const InputView view = input_view(bound.front(), gamepad, family);
         if (draw) draw_view(dl, ox + x * s, oy + cy * s, view, family, col);
         return view_width(view) / s;
     }
     // What a key does now, clickable: from the right of the last line.
-    void action(const char* button, const char* label, int area, bool on = true) {
-        const float css = 24, kw = key(button, 0, 0, 0, false), lw = wide(css, label, Say::Bold), w = 14 + (kw ? kw + 8 : 0) + lw + 16, h = 50, y = orange ? 636 : 650;
+    void action(const char* button, const char* label, int area, bool on = true, const char* typed = nullptr) {
+        const float css = 24, kw = key(button, 0, 0, 0, false, typed), lw = wide(css, label, Say::Bold), w = (finger ? 22 : 14) + (kw ? kw + 8 : 0) + lw + (finger ? 24 : 16), h = finger ? 62 : 50, y = orange ? 636 : finger ? 645 : 650;
         const float x = right - w;
-        const bool hover = on && zone(x, y, w, h, area);
+        // For a finger, down to the edge of the sheet and as wide as the next one lets it.
+        const bool hover = on && (finger ? zone(x - (orange ? 8 : 5), y - 8, w + (orange ? 16 : 10), 728 - y, area) : zone(x, y, w, h, area));
         const ImU32 ink = orange ? on ? IM_COL32_WHITE : rgba(130, 130, 130) : on ? look.ink : look.off;
         if (orange) {
             box(x - 4, y - 4, w + 8, h + 8, rgba(24, 24, 24), 17);
             box(x, y, w, h, hover ? rgba(88, 88, 88) : rgba(57, 57, 57), 14);
             frame(x, y, w, h, 4, on ? rgba(231, 231, 231) : rgba(120, 120, 120), 14);
+        } else if (finger) {  // no key says it is one: a button
+            box(x, y, w, h, hover ? look.card_lit : look.border, 8);
+            frame(x, y, w, h, 2, on ? look.accent : look.line, 8);
         } else if (hover) {
             box(x, y + 3, w, h - 6, look.border, 8);
         }
-        key(button, x + 14, y + h / 2, ink);
-        say(x + 14 + (kw ? kw + 8 : 0), y + h / 2, css, ink, label, lw + 1, 0, Say::Bold);
-        right = x - (orange ? 16 : 6);
+        key(button, x + 14, y + h / 2, ink, true, typed);
+        say(x + (finger ? 22 : 14) + (kw ? kw + 8 : 0), y + h / 2, css, ink, label, lw + 1, 0, Say::Bold);
+        right = x - (orange ? 16 : finger ? 10 : 6);
     }
 
     // The ground and the title's bar. `sign`: the white look's icon.

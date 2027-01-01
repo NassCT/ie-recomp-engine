@@ -48,6 +48,9 @@ constexpr Line kLines[] = {
     {"ie1", "ie1", "", "YEEF", false},   {"ie1en", "ie1en", "", "YEEP", false},
     {"ie1it", "ie1it", "", "YEEI", false}, {"ie1es", "ie1es", "", "YEES", false},
     {"ie2", "ie2firestorm", "ie2", "BEEF", true}, {"ie2", "ie2blizzard", "ie2glace", "BEBF", true},
+    {"ie2en", "ie2firestorm-en", "", "BEEP", true}, {"ie2en", "ie2blizzard-en", "", "BEBP", true},
+    {"ie2it", "ie2firestorm-it", "", "BEEI", true}, {"ie2it", "ie2blizzard-it", "", "BEBI", true},
+    {"ie2es", "ie2firestorm-es", "", "BEES", true}, {"ie2es", "ie2blizzard-es", "", "BEBS", true},
 };
 
 struct {
@@ -154,7 +157,6 @@ bool on_the_line(online::Cartridge& cart) {
     return false;
 #else
     return !host_online_session() && online::is_online_cartridge(game_version().game_code, cart, true) &&
-           online::ie2_bss_shift(cart) == 0 &&  // IE2 in another language: the addresses are there, the train was never tried
            online::online_start_addresses(cart).mapped();
 #endif
 }
@@ -258,9 +260,10 @@ bool station_take_go() {
 }
 
 bool station_walks() {
-    const bool there = g.stop.map == station::kSquare;
-    if (!there) NTR_LOG("[station] saved on %s: %s\n", g.stop.map.c_str(), g.stop.open && g.stop.outside ? "to the station" : "the game goes on there");
-    return !there && g.stop.open && g.stop.outside && g.stop.script;
+    // Also from the square itself, where the train saves: the agent is put there when the map is entered (STATION.md).
+    const bool goes = g.stop.open && g.stop.outside && g.stop.script;
+    NTR_LOG("[station] saved on %s: %s\n", g.stop.map.c_str(), goes ? "to the station" : "the game goes on there");
+    return goes;
 }
 
 void station_travel(Cpu& c) { online_start_travel(c, g.at, station::kSquare, g.stop.place, g.stop.script); }

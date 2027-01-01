@@ -66,6 +66,24 @@ class MatchAiCppTest(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("ok", run.stdout)
 
+    def test_changed_rules(self):
+        # match_rules.cpp on a fake game; with a word in the command line, without the setting.
+        src = ROOT / "runtime" / "src"
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("match_rules_test.exe" if os.name == "nt" else "match_rules_test")
+            build = subprocess.run(
+                [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror",
+                 "-DNTR_GAME_HEADER=\"game_ie1.h\"", "-I", ROOT / "runtime" / "include", "-I", src,
+                 src / "memory.cpp", src / "io.cpp", src / "match_rules.cpp",
+                 ROOT / "tools" / "tests" / "cpp" / "match_rules_test.cpp", "-o", exe],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            plain = {k: v for k, v in os.environ.items() if k != "NTR_MATCH_RULES"}
+            for args, env in (([], {**plain, "NTR_MATCH_RULES": "luck 50"}), (["off"], plain)):
+                run = subprocess.run([exe, *args], capture_output=True, text=True, timeout=60, env=env)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertEqual(run.stdout, "ok\n")
+
     def test_hooks_compile_for_every_game(self):
         # A cartridge without some of the addresses (the Japanese IE1 has no duel command yet) must still build,
         # with and without the trials of duels.
@@ -169,6 +187,21 @@ class MatchAiStaticTest(unittest.TestCase):
                          f'#define NTR_MATCH_FN_DUEL_COMMAND "{duel}"',
                          f"#define NTR_MATCH_COMMANDS 0x{commands:X}u", f"#define NTR_MATCH_DUEL_TYPES 0x{types:X}u",
                          f"#define NTR_MATCH_STORY_SHOT 0x{story:X}u", "#define NTR_MATCH_KEEPER_FLAG 0x80u"):
+                self.assertIn(line, text, game)
+
+    def test_changed_rules_are_ported(self):
+        # The five routines of match_rules.cpp: main's stay where they are, the overlays' move with the bss.
+        for game, shift in (("ie1", 0), ("ie1en", 0x560), ("ie1it", 0x200), ("ie1es", 0x120),
+                            ("ie2fr", 0), ("ie2en", 0x620), ("ie2it", 0x3C0), ("ie2es", 0x1E0)):
+            power, bonus, resolve, reach, tired = (
+                (0x0206A130, 0x0206CE8C, 0x0217DA60, 0x021445C8, 0x0207B974) if game.startswith("ie2") else
+                (0x02069394, 0x0206C0C0, 0x02179B58, 0x02142DB0, 0x0207A394))
+            overlay = "ov094" if game.startswith("ie2") else "ov087"
+            text = (ROOT / "runtime" / "src" / f"game_{game}.h").read_text(encoding="utf-8")
+            for line in (f'#define NTR_MATCH_FN_POWER_HOOK "0x{power:08x}"', f'#define NTR_MATCH_FN_BONUS "0x{bonus:08x}"',
+                         f'#define NTR_MATCH_FN_RESOLVE "{overlay}:0x{resolve - shift:08x}"',
+                         f'#define NTR_MATCH_FN_RANGE_HOOK "ov015:0x{reach - shift:08x}"',
+                         f"#define NTR_MATCH_FN_TIRED 0x{tired:08X}u"):
                 self.assertIn(line, text, game)
 
     def test_duel_commands_leave_the_story_alone(self):

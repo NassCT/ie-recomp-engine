@@ -78,6 +78,7 @@ void read_scene(uint32_t object) {
         if (!p.open) continue;
         const uint32_t line = where + uint32_t(i - 1) * kWhereLine;  // in tiles: left, top, width, height
         p.x = (float(rd8(line)) + float(rd8(line + 2)) / 2) / 32, p.y = (float(rd8(line + 1)) + float(rd8(line + 3)) / 2) / 24;
+        p.w = float(rd8(line + 2)) / 32, p.h = float(rd8(line + 3)) / 24;
     }
     v.cursor = int(std::min<uint32_t>(rd32(object + kCursor), kTravelEntries - 1));
     const uint32_t here = kIe1 ? uint32_t(here_in_town()) : rd32(object + kHere);
@@ -91,7 +92,7 @@ void read_scene(uint32_t object) {
 
 }  // namespace
 
-bool native_travel_open() { return pages_on() && scene(); }
+bool native_travel_open() { return over_on() && scene(); }
 
 void native::travel_forget() { g = {}; }
 
@@ -128,6 +129,8 @@ bool native_travel_view(TravelView& v) {
         return false;
     }
     v = g.view;
+    v.theme = theme_on();
+    if (v.theme != PageTheme::None) v.objective = state().objective();
     v.dark = !v.ready ? 1.0f : darkness(g.frames, g.leaving);
     return true;
 }

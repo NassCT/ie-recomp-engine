@@ -181,7 +181,7 @@ def randomize_opponents(doc: dict, opt: dict, r: random.Random, log: list[str]) 
     edits = {}
     for t in opponent_teams(doc):
         taken = {m["uid"] for m in t["members"]}
-        members = []
+        members, captain = [], None
         for m in t["members"]:
             p = by_uid.get(m["uid"])
             if p is None or (opt["keep_captains"] and m["uid"] == t["captain"]) or not pool.get(p["position"]):
@@ -198,9 +198,11 @@ def randomize_opponents(doc: dict, opt: dict, r: random.Random, log: list[str]) 
                 continue
             q = r.choice(choices)
             taken.add(q["uid"])
+            if m["uid"] == t["captain"]:
+                captain = q["uid"]  # who takes his place leads the team
             members.append({"uid": q["uid"], "number": m["number"]})
         if members != [{"uid": m["uid"], "number": m["number"]} for m in t["members"]]:
-            edits[t["id"]] = {"id": t["id"], "members": members}
+            edits[t["id"]] = {"id": t["id"], "members": members} | ({"captain": captain} if captain else {})
             log.append(f"{t['name']} ({t['id']}): " + ", ".join(by_uid[m["uid"]]["name"] if m["uid"] in by_uid else str(m["uid"])
                                                                  for m in members))
     return edits

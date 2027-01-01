@@ -69,6 +69,8 @@ Settings (`.ini`, section `[photo]`): `size = 4`, `replay_offer = true`, `replay
   them with `render_frame` at the asked scale (`g_scale_forced`, 1 to 16). The render planes in use
   (front/back frames, depth, flags, coverage, spares) are set aside and put back, so the game's
   frame and buffers are untouched (checked by `photo_test.cpp`).
+- The hour and the weather (`docs/graphics/SKY.md`) are in the photo too: the moved corners and the moved projections are handed to
+  `sky.h` as those of a frame, so the rain, the snow and the lamps keep their place in the town whatever the camera.
 - The look (`photo_apply_look`) is applied to the finished ARGB picture.
 
 ### Goal replays (`host.cpp`, `runtime/src/savestate.cpp`)

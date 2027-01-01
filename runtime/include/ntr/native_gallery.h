@@ -21,6 +21,7 @@ struct GalleryView {
     bool ready = false;
     bool loading = false;  // on the way from one of the scenes to another
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     bool has_music = false, music_open = false;  // IE2's, and only after the end of the story
     bool music = false;    // the tab shown
     struct Film {

@@ -62,6 +62,14 @@ menu:
 
 The automatic 3D resolution and the « the PC does not keep up » notice take the card's time when it is the slower of the two.
 
+**The whole card stops answering** (a driver reset: `VK_ERROR_DEVICE_LOST`, `DXGI_ERROR_DEVICE_REMOVED`): no driver gives it back
+to the process that lost it, and the window itself can show nothing more. `present()` in `host.cpp` notices it; nothing is shown any
+more, the game runs until it is kept in savestate slot 0 (as when the app goes to the background), leaves a small file
+(`<game>-card-lost.txt`) and starts again, by itself or through the launcher (`card_loss_tick`, `card_loss.h`). Lost again within ten
+minutes, that start uses Direct3D 11 or OpenGL, and the one after the processor only. `tools/bot/card_loss.py` loses a simulated card
+in the game, the menu, the pause, photo mode, a replay's slow motion and with the second window; `tools/bot/faults.py`, while the game writes its save, with what else can go wrong
+around the game (gamepad, display, sleep, settings, disk, sound).
+
 ## Settings
 
 | `[video]` | Environment | |
@@ -101,12 +109,12 @@ polygon cut in 16 (507 become 7,992): 9.5 ms instead of 49 ms. The time of a rea
 No graphics card was available to write this: only a software one, which draws the right pixels but says nothing about
 speed. The numbers of real cards come from the players' PCs:
 
-1. in a scene with 3D (a town, a match), open Pause › Display › **3D test** and press Start;
+1. in a scene with 3D (a town, a match), open Pause › Display › Advanced › **3D test** and press « Run the test » (shown to every player on a PC, not online; save first: a driver that crashes takes the game down);
 2. the game stands still for some fifteen seconds: up to 200 made-up frames that go through every register, polygon kind
    and size, then the scene on the screen with both renderers at every size from ×1 to ×10 and with supersampling;
 3. keep playing for ten seconds: the graphics card draws, and the processor draws every picture again to compare (the
    game may slow down meanwhile);
-4. the result is copied (paste it in a message) and kept in `<settings file>-3d-test.txt`, next to the settings file. Done again in another scene before the game is closed, it adds to the same result.
+4. the result is copied as one message of Discord (a summary, then the times; `test_3d_message.h`), also when there is no usable card, and kept whole in `<settings file>-3d-test.txt`, next to the settings file. Done again in another scene before the game is closed, it adds to the same result.
 
 It works whether « 3D drawn by » is on or off, and puts that back. The file holds the game's title, the engine's version,
 the graphics card and its driver, and numbers: no picture, no save, no player name, no path. It is written after each

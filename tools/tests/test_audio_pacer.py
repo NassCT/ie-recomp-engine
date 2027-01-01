@@ -53,16 +53,16 @@ def _supports_asan_ubsan(compiler: str) -> bool:
 
 @unittest.skipUnless(_compiler(), "no C++ compiler")
 class AudioPacerTest(unittest.TestCase):
-    def _build_and_run(self, extra_flags: list[str], label: str) -> None:
+    def _build_and_run(self, extra_flags: list[str], label: str, test: str = "audio_pacer_test") -> None:
         compiler = _compiler()
         assert compiler is not None
         with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / (f"audio_pacer_test_{label}.exe" if os.name == "nt" else f"audio_pacer_test_{label}")
+            exe = Path(tmp) / (f"{test}_{label}.exe" if os.name == "nt" else f"{test}_{label}")
             opt = "-O1" if extra_flags else "-O2"
             build = subprocess.run(
                 [compiler, "-std=c++20", opt, "-g", "-Wall", "-Wextra", "-Werror", *extra_flags,
                  "-I", ROOT / "runtime" / "src",
-                 ROOT / "tools" / "tests" / "cpp" / "audio_pacer_test.cpp", "-o", exe],
+                 ROOT / "tools" / "tests" / "cpp" / f"{test}.cpp", "-o", exe],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, f"build ({label}) failed:\n{build.stderr}")
             env = dict(os.environ)
@@ -76,6 +76,9 @@ class AudioPacerTest(unittest.TestCase):
     def test_pacer(self):
         self._build_and_run([], "std")
 
+    def test_slow_machine(self):
+        self._build_and_run([], "std", "sound_stretch_test")
+
     def test_pacer_asan_ubsan(self):
         compiler = _compiler()
         assert compiler is not None
@@ -83,7 +86,8 @@ class AudioPacerTest(unittest.TestCase):
             if os.environ.get("NTR_REQUIRE_ASAN") == "1":
                 self.fail("ASan/UBSan runtime required (NTR_REQUIRE_ASAN=1) but unavailable")
             self.skipTest("ASan/UBSan runtime unavailable on this toolchain")
-        self._build_and_run(["-fsanitize=address,undefined", "-fno-omit-frame-pointer"], "asan_ubsan")
+        for test in ("audio_pacer_test", "sound_stretch_test"):
+            self._build_and_run(["-fsanitize=address,undefined", "-fno-omit-frame-pointer"], "asan_ubsan", test)
 
     def test_host_audio_pacer_wiring(self):
         """host.cpp handles Decision::fade_tail, sample-aligned pause fade, silence immunity, and deferred resume."""
@@ -99,7 +103,7 @@ class AudioPacerTest(unittest.TestCase):
         self.assertIn("prepare_pause_fade(", m_fade.group(0))
         self.assertIn("g_sound.silenced = true;", m_fade.group(0))
 
-        m_start = re.search(r"void start_audio\(.*?\n\}", host, re.S)
+        m_start = re.search(r"void start_audio\(\) \{.*?\n\}", host, re.S)
         self.assertIsNotNone(m_start)
         self.assertNotIn("SDL_ResumeAudioStreamDevice(", m_start.group(0))
         self.assertIn("g_sound.device_resumed = false;", m_start.group(0))

@@ -42,6 +42,7 @@
 #include "match_brain.h"
 #include "pxi.h"
 #include "runtime.h"
+#include "sky_look.h"
 #include "tournament.h"
 
 namespace ntr {
@@ -161,6 +162,7 @@ void serialize_all(StateIo& io) {
     pxi_state(io);
     wm_state(io);
     gpu2d_state(io);
+    sky_state(io);  // before the 3D, which may draw its last picture again
     gpu3d_state(io);
     sound_state(io);
     card_state(io);

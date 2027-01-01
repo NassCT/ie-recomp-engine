@@ -1,8 +1,8 @@
 # The dialogue box
 
 The story's dialogues in a box of ours, drawn over the window at its real resolution: who speaks, their face, the text
-and the answers. IE1 and IE2, European cartridges. Only with our own interface,
-off since 2026-12-24 (`NTR_INTERFACE=native`, `NATIVE-SCREENS.md`). With the DS's screens, a chosen Game font (`text_font`) other than the
+and the answers. IE1 and IE2, European cartridges. With our own interface,
+off since 2026-12-24 (`NTR_INTERFACE=native`, `NATIVE-SCREENS.md`), and in the menu themes (`NTR_THEME`, "In a theme" below). With the DS's screens, a chosen Game font (`text_font`) other than the
 DS's lifts the game's box the same way, but draws that
 same box again (`dialogue_sharp`): the cartridge's frame, colours, tabs and answers at their places, with the game's own
 font drawn as lines (`text_game_letter`), or a sharp one. The DS's letters leave it to the DS's picture.
@@ -41,8 +41,29 @@ The screenshot shortcut takes the window with the box. The picture of a savestat
 screens, so the box is missing there, as in the preview of the Display page and a picture
 the game captures of its own 3D; use `window NAME` in `tools/bot/drive.py`.
 
+## In a theme
+
+`runtime/ui/themed_dialogue.h` draws the same box in the colours and letters of the theme's pages, on their sheet of 1280 x 720 standing
+on the bottom of the screen. Everything else is as above: what is read, what is left out of the picture, the clicks. During a match
+(`native_in_match`) and on a phone the theme leaves the box as it is without one. On the light theme the game's coloured words are
+darkened to be read (`themed_talk_ink`).
+
+Looks (Nass, 2027-01-01): the character is cut by the lower edge of the box (the empty rows under some faces are measured and left
+out, `themed_talk_bust`) and stands out at the top; the answers have no frame around them, close to each other and to the box; the
+answers, the name and the box have slightly round corners, except in Arcade, which is all squares.
+
+The name and the face come together (`together` in `dialogue_view.cpp`): the games change the name up to ten pictures before the face,
+so the box keeps the name it had until the face is there or the line starts.
+
+Seen on 2027-01-01: IE2 in the four themes (face, name, text, three answers), the opening by steps, a click on an answer at 4:3, 21:9, the
+pause during a dialogue; IE1 in Arcade (face, name, the badge lit). Without a theme IE2's pictures are those of the build before.
+`test_themed_pages` draws it with words in
+the game's colours, nobody speaking, a name and answers known only as the game's picture, and clicks each answer. Not seen in the game: those
+pictures, a match's own box, a real gamepad or touch screen.
+
 ## Where the DS's box stays
 
+- During a match, in a theme.
 - The phone layout, the second window, online, and the replay of a recorded session.
 - A run without a window.
 

@@ -10,7 +10,7 @@
 
 namespace ntr::team {
 
-constexpr int kEleven = 11;
+constexpr int kEleven = 11, kFour = 4;
 
 struct Formation {
     std::string name;                   // "4-4-2"
@@ -68,8 +68,22 @@ inline std::array<PitchSpot, kEleven> lay_drawing(const Formation& f, const Pitc
     return out;
 }
 
+// The four of a challenge, where the cartridge draws them: from one goal to the other's.
+inline std::array<PitchSpot, kEleven> lay_four(const Formation& f, const PitchBox& box) {
+    std::array<PitchSpot, kEleven> out;
+    constexpr float kGoal = 160, kAttack = 72, kLeft = 32, kRight = 128;  // as they are drawn
+    for (size_t i = 0; i < size_t(kFour); i++) {
+        out[i].x = box.left + std::clamp((kGoal - float(f.y[i])) / (kGoal - kAttack), 0.0f, 1.0f) * (box.right - box.left);
+        out[i].y = box.top + std::clamp((float(f.x[i]) - kLeft) / (kRight - kLeft), 0.0f, 1.0f) * (box.bottom - box.top);
+        out[i].role = f.role[i];
+    }
+    spread(out, box);
+    return out;
+}
+
 // Each line of the formation keeps its order and its shape, spread so that no plate hides another.
 inline std::array<PitchSpot, kEleven> lay_pitch(const Formation& f, const PitchBox& box) {
+    if (f.role[0] && !f.role[size_t(kFour)]) return lay_four(f, box);
     std::array<PitchSpot, kEleven> out;
     constexpr float kLine[5] = {0, 0, 0.36f, 0.68f, 1};  // of the width, by role
     for (int role = 1; role <= 4; role++) {

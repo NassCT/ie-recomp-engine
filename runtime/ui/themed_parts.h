@@ -105,4 +105,28 @@ void big_place(const Big& b, float x, float y, float w, float h, bool chosen, bo
     if (chosen) b.frame(x, y, w, h, 3, b.look.accent, 6);
 }
 
+ImU32 big_heading(const Big& b) { return b.orange ? b.look.title : b.look.accent; }
+ImU32 big_strong(const Big& b) { return b.orange ? IM_COL32_WHITE : b.look.title; }
+ImU32 big_ink(const Big& b) { return b.orange ? IM_COL32_WHITE : b.look.ink; }
+ImU32 big_quiet(const Big& b) { return b.orange ? kEmberSoft : b.look.soft; }
+
+// On the right of the title's bar.
+void big_aside(const Big& b, const char* text, float room = 420) { b.say(1236 - room, b.orange ? 29 : 38, 24, IM_COL32_WHITE, text, room, 1, b.orange ? Say::Plain : Say::Bold); }
+
+// The ground of words inside a card.
+void big_band(const Big& b, float x, float y, float w, float h) { b.box(x, y, w, h, b.orange ? kEmberDeep : b.look.tile, b.orange ? 0 : 6); }
+
+// How much of something there is, then how much more of it.
+void big_part(const Big& b, float x, float y, float w, float h, float part, float more = 0) {
+    const float round = b.orange ? 0 : h / 2, used = std::max(w * std::clamp(part, 0.0f, 1.0f), h);
+    b.box(x, y, w, h, b.orange ? kEmberDeep : b.look.track, round);
+    if (part > 0) b.box(x, y, used, h, b.orange ? rgba(247, 165, 16) : b.look.accent, round);
+    if (more > 0) b.box(x + used, y, std::min(std::max(w * more, 4.0f), std::max(w - used, 4.0f)), h, b.look.more, round);
+}
+
+std::string on_one_line(std::string text) {  // the cartridge breaks its lines for a DS screen
+    std::replace(text.begin(), text.end(), '\n', ' ');
+    return text;
+}
+
 }  // namespace

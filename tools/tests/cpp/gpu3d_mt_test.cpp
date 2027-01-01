@@ -468,12 +468,19 @@ void test_bit_identical_modes() {
         if (c.scale == 1) {
             const char* share = std::getenv("NTR_3D_SHARE_SMALL");
             expect(s1.active_threads == 1, "threads=1 runs single-threaded");
-            expect(s4.active_threads == (share && share[0] == '1' ? 3 : 1), "scale 1 is shared only when asked, between 3 threads");
+            expect(s4.active_threads == (share && share[0] == '1' ? 3 : 1), "a light picture at scale 1 is shared only when asked, between 3 threads");
         } else {
             expect(s1.active_threads == 1, "threads=1 runs single-threaded");
             expect(s4.active_threads == 4, "scale >= 2 with >= 16 polys uses 4 bands");
             expect(s3.active_threads == 3, "scale >= 2 with >= 16 polys uses 3 bands");
         }
+    }
+    {  // At scale 1, a picture covered several times over is shared by itself, unless told not to.
+        const char* share = std::getenv("NTR_3D_SHARE_SMALL");
+        const Snapshot alone = capture_scene(1, 0, 1, 700, true, false), shared = capture_scene(1, 0, 4, 700, true, false);
+        compare_snapshots(alone, shared, "1x_heavy");
+        expect(alone.active_threads == 1, "threads=1 runs single-threaded");
+        expect(shared.active_threads == (share && share[0] == '0' ? 1 : 3), "a heavy picture at scale 1 is shared between 3 threads");
     }
     // Threshold check: < 16 polygons stays single-threaded even at 4x with threads=4.
     gpu3d_set_scale(4);

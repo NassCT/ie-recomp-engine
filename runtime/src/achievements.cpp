@@ -10,6 +10,7 @@
 #include <ntr/common.h>
 
 #include "known_dumps.h"  // NTR_GAME_SHORT_NAME
+#include "safe_file.h"
 
 namespace ntr {
 
@@ -241,14 +242,15 @@ void Achievements::load_state(const std::string& save_path) {
     save_path_ = save_path;
     state_.clear();
     const std::string path = state_path(save_path);
-    std::string text;
-    if (!slurp(fs_path(path), text)) return;  // nothing unlocked yet
+    std::string text, error;
     Json doc;
-    std::string error;
-    if (!json_parse(text, doc, error)) {
-        NTR_LOG("[achievements] %s: %s (starting over)\n", path.c_str(), error.c_str());
-        return;
-    }
+    const auto whole = [&](const std::string& json) { return json_parse(json, doc, error); };
+    const safe_file::State found = safe_file::load(fs_path(path), text, whole, false);
+    if (found == safe_file::State::Missing) return;  // nothing unlocked yet
+    if (found != safe_file::State::Good)
+        NTR_LOG("[achievements] %s was damaged: %s\n", path.c_str(), found == safe_file::State::Lost ? "starting over" : "the last good copy is used");
+    doc = Json();
+    if (!whole(text)) return;
     for (const Json& item : doc.get("achievements").items()) {
         const std::string& id = item.get("id").as_string();
         if (id.empty()) continue;
@@ -285,24 +287,9 @@ bool Achievements::save_state(std::string& error) const {
     doc.set("achievements", std::move(entries));
     const std::string text = json_write(doc);
 
-    // Whole file to a temporary name, then renamed over the old one.
     const fs::path path = fs_path(state_path(save_path_));
-    std::error_code ec;
-    if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
-    fs::path temp = path;
-    temp += ".tmp";
-    FILE* file = open_file(temp, "wb");
-    if (!file) {
-        error = "cannot write " + utf8_string(temp);
-        return false;
-    }
-    bool ok = std::fwrite(text.data(), 1, text.size(), file) == text.size();
-    ok = (std::fclose(file) == 0) && ok;
-    ec.clear();
-    if (ok) fs::rename(temp, path, ec);
-    if (ok && !ec) return true;
-    error = "cannot write " + utf8_string(path) + (ec ? ": " + ec.message() : "");
-    fs::remove(temp, ec);
+    if (safe_file::write_both(path, text)) return true;
+    error = "cannot write " + utf8_string(path);
     return false;
 }
 

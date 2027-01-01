@@ -140,6 +140,13 @@
 #define NTR_MATCH_FN_SHOT_RANGE 0x02143F7Cu  // (match, player): how far he may shoot from; the game's AI: 0.8 of ours
 #define NTR_MATCH_FN_SHOT_KIND 0x0207168Cu   // (match, n): 0: an ordinary shot
 #define NTR_MATCH_FN_DRIBBLE "ov094:0x0217a8d0"  // (match, player, place, flags): where the holder the game plays runs
+// The rules that can be changed (match_rules.cpp): Match_DuelPower, the list of bonuses (match, n), Match_ResolveDuel
+// (match, player, -, duel, distance) and the range of the shots
+#define NTR_MATCH_FN_POWER_HOOK "0x0206a130"
+#define NTR_MATCH_FN_BONUS "0x0206ce8c"
+#define NTR_MATCH_FN_RESOLVE "ov094:0x0217d440"
+#define NTR_MATCH_FN_RANGE_HOOK "ov015:0x02143fa8"
+#define NTR_MATCH_FN_TIRED 0x0207B974u         // (match, player): under 20 % of his FP
 // The game's letters A1-DF (config/ie2en/charset.tsv, the same fonts as ie2fr's), in UTF-8; the others are ASCII.
 // Technique names over a match's 3D cut-in: pictures data_iz/pic3d/script/<lang>/mbv_c.pkb, entry
 // mbv_c<n>.pac_ for the technique record n of data_iz/logic/<lang>/command.dat (28 bytes, name

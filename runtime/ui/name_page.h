@@ -1,7 +1,10 @@
 // The name entry as one page (native_name.h), in the look of theme.h: the letters of the name, and a keyboard for a gamepad
 // and the mouse. Included by ui.cpp only, after page_parts.h.
 
+int themed_name_page(Config& config, const NameView& v, const PageMouse& mouse);  // themed_name.h
+
 int name_page(Config& config, SDL_Renderer*, const NameView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_name_page(config, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, middle = (f.x0 + f.x1) / 2;

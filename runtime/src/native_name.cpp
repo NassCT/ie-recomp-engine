@@ -194,7 +194,7 @@ void type(const Game& game, uint32_t object, char32_t typed) {
 
 }  // namespace
 
-bool native_name_open() { return pages_on() && (scene_object() || explains()); }
+bool native_name_open() { return over_on() && (scene_object() || explains()); }
 void native::name_forget() { g_frames = g_leaving = 0, g_refused.clear(); }
 
 uint16_t native::name_frame(const Game& game, PageInput in) {
@@ -267,6 +267,7 @@ uint16_t native::name_frame(const Game& game, PageInput in) {
 bool native_name_view(NameView& v) {
     if (!native_name_open()) return false;
     v = {};
+    v.theme = theme_on();
     v.dark = 1;
     const uint32_t object = scene_object(), now = object ? rd32(object + kState) : 0;
     if (now < kReady || !g_frames) return true;

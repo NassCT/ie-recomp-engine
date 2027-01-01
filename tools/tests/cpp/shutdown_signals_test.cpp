@@ -84,6 +84,7 @@ uint64_t mods_native_fingerprint() { return 0; }
 std::vector<std::string> mods_native_loaded() { return {}; }
 void mods_native_shutdown() {}
 void match_ai_install_hooks() {}  // match_ai_hooks.cpp: no match hooks in these tests
+void match_rules_install_hooks() {}  // match_rules.cpp: no rules of a match in these tests
 void button_play_install_hooks() {}  // button_play.cpp: no buttons in these tests
 void native_match_install_hooks() {}  // native_match.cpp: the same
 void native_prematch_install_hooks() {}  // native_prematch.cpp: the same

@@ -155,7 +155,7 @@ std::string game_words(uint32_t number) {
 
 }  // namespace
 
-bool native_join_open() { return pages_on() && scene_object(); }
+bool native_join_open() { return over_on() && scene_object(); }
 void native::join_forget() { g_frames = g_leaving = g_row = 0, g_click = -1, g_sheet = {}, g_sheet_of = g_compared = 0, g_agreed = false, g_last = {}; }
 
 uint16_t native::join_frame(const Game& game, PageInput in) {
@@ -188,11 +188,13 @@ bool native_join_view(JoinView& v) {
     }
     if (g_agreed && g_last.ready) {
         v = g_last;
+        v.theme = theme_on();
         v.question.clear();
         v.dark = darkness(g_frames, g_leaving);
         return true;
     }
     v = {};
+    v.theme = theme_on();
     v.dark = 1;
     const uint32_t object = scene_object();
     if (!g_frames) return true;

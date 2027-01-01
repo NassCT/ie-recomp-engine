@@ -70,7 +70,10 @@ void gallery_music(const KitFrame& f, const GalleryView& v, float top, float bot
 
 }  // namespace
 
+int themed_gallery_page(Config&, SDL_Renderer*, const GalleryView&, const PageMouse&);  // themed_gallery.h
+
 int gallery_page(Config& config, SDL_Renderer* renderer, const GalleryView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_gallery_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     const float x = page_title(f, v.has_music ? L("Gallery") : L("Videos")), head = 46 * f.fit;
     if (!v.ready) return f.end(v.dark);

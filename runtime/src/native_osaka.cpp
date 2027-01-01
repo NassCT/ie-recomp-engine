@@ -99,7 +99,7 @@ uint16_t choice_frame(const Game& game, uint32_t object, const PageInput& in) {
 
 }  // namespace
 
-bool native_osaka_open() { return pages_on() && scene(); }
+bool native_osaka_open() { return over_on() && scene(); }
 
 void native::osaka_forget() { g = {}; }
 
@@ -133,6 +133,7 @@ bool native_osaka_view(OsakaView& v) {
         return false;
     }
     v = g.view;
+    v.theme = theme_on();
     v.ie1 = kIe1;
     v.dark = !v.ready ? 1.0f : darkness(g.frames, g.leaving);
     return true;

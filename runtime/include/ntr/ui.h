@@ -185,6 +185,9 @@ void capture_event(const SDL_Event& ev);
 // menu goes through here (a key press: the keyboard; a gamepad button, a trigger or a stick
 // pushed well past its middle, or a gamepad plugged in: that gamepad).
 void track_input_device(const SDL_Event& ev);
+// The gamepad the player was holding was unplugged, and nothing was pressed since. The menu says it.
+bool gamepad_gone();
+void forget_gamepad_gone();
 // Whether the last input came from a gamepad.
 bool last_input_is_gamepad();
 // A saved input in words: the key as printed ("Esc" in the player's language), or the button as
@@ -270,7 +273,18 @@ struct PageMouse {
     bool clicked = false, menu = false;  // the left and the right button, just pressed
     bool held = false;                   // the left one
     bool lost = false;                   // what it was doing is over without an end: a pause, another window
+    bool grab = false, along = false;    // a finger starts to move: it takes what can be dragged and clicks nothing; `along`: up or down, as a list goes
 };
+// How the pages show on a phone: for a finger (no keys drawn, larger places to touch), in the part of the window nothing of the phone covers.
+struct PageTouch {
+    bool finger = false;
+    float x = 0, y = 0, w = 0, h = 0;  // w 0: the whole window
+};
+void set_page_touch(const PageTouch& touch);
+void forget_page_drag();  // the page has gone
+bool page_dragging();  // the last picture of a page has something that follows the finger
+// Whether a page can be read there: on an upright phone its words would be a few pixels high, the game's own two screens are larger.
+inline bool page_fits(float w, float h) { return w >= 1280 * 0.42f && h >= 720 * 0.42f; }
 void use_game_fonts(const GameFont* (*font)(GameFace face));  // the letters of the orange look, game_font; none: the interface's own
 int team_page(Config& config, SDL_Renderer* renderer, const TeamView& view, const PageMouse& mouse);
 int items_page(Config& config, SDL_Renderer* renderer, const ItemsView& view, const PageMouse& mouse);  // "Items" (native_items.h)
@@ -311,6 +325,8 @@ int travel_page(Config& config, SDL_Renderer* renderer, const TravelView& view, 
 // logical pixels). Adds where its answers are to `answers`.
 void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& area,
                   std::vector<SDL_FRect>& answers);
+void dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& area,
+                  std::vector<SDL_FRect>& answers, PageTheme theme);  // in the look of the pages (themed_dialogue.h)
 // The same for the cartridge's own box drawn again, over the 4:3 picture of the bottom screen in `screen`.
 void dialogue_sharp(Config& config, SDL_Renderer* renderer, const DialogueView& view, const SDL_FRect& screen);
 void dialogue_box_forget();  // their textures

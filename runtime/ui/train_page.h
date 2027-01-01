@@ -74,7 +74,10 @@ void train_given(const KitFrame& f, SDL_Renderer* renderer, const TrainView& v, 
 
 }  // namespace
 
+int themed_train_page(Config& config, SDL_Renderer* renderer, const TrainView& v, const PageMouse& mouse);  // themed_train.h
+
 int train_page(Config& config, SDL_Renderer* renderer, const TrainView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_train_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, gap = 8 * fit;

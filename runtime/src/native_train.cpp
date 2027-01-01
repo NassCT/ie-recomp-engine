@@ -216,6 +216,7 @@ bool native_train_view(TrainView& v) {
     const bool given = page_shown(kGiven);
     if (!given && !page_shown(kChoice)) return false;
     v = {};
+    v.theme = theme_on();
     v.dark = 1;
     train::Page p = load_kept<train::Page>();
     if (p.mark != mark_of(given ? kGiven : kChoice) || !train::is_spot(p.spot)) return true;

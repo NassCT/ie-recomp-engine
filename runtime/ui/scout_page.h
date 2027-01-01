@@ -72,7 +72,10 @@ void scout_sheet(const KitFrame& f, SDL_Renderer* renderer, const ScoutView& v, 
 
 }  // namespace
 
+int themed_scout_page(Config& config, SDL_Renderer* renderer, const ScoutView& v, const PageMouse& mouse);  // themed_scout.h
+
 int scout_page(Config& config, SDL_Renderer* renderer, const ScoutView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_scout_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, gap = 10 * fit;

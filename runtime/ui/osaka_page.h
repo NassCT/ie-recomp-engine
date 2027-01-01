@@ -61,7 +61,10 @@ void osaka_player(ImDrawList* dl, SDL_Renderer* renderer, const OsakaView& v, co
 
 }  // namespace
 
+int themed_osaka_page(Config& config, SDL_Renderer* renderer, const OsakaView& v, const PageMouse& mouse);  // themed_train.h
+
 int osaka_page(Config& config, SDL_Renderer* renderer, const OsakaView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_osaka_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* const dl = f.dl;
     page_title(f, v.ie1 ? L("Inabikari centre") : L("Osaka centre"));

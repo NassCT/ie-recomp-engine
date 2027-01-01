@@ -19,8 +19,8 @@ It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when
 ## What is seen
 
 - **In a town**: a tint of the hour; at night the lit windows, their glow, and their light on the ground in front. The snow lies on what faces up, roofs included, thicker here and there; those who walk leave footprints, which new snow fills again in a minute and a half. The rain darkens the ground, makes puddles where the scene is reflected, and streaks.
-- **In a match seen from above**: snow on the grass, with the lines in red as is done on a snowy pitch, or on the beaten earth, whose lines keep their color; footprints, and a trail behind the ball. In the rain, puddles and rings where the drops land.
-- **In the duels and techniques**: the same as in a town, without the lit windows; the sky gets darker at night.
+- **In a match seen from above**: snow on the grass, with the lines in red as is done on a snowy pitch, or on the beaten earth, whose lines keep their color; footprints, and a trail behind the ball. In the rain, puddles with a sharp edge in a wet margin, darker at night, and rings where the drops land.
+- **In the duels and techniques**: the same as in a town, without the lit windows; the sky gets darker at night. Some techniques leave the stadium for a place of their own (space, stripes that go by): the hour stays there, nothing falls, no mist (`Sky::in_stadium`: the game then sends nothing wider than some 60 units, against 660 and more with the stadium).
 - **Storm**: the rain, leaning and thicker, a darker light, and a lightning every few seconds: a soft light over the scene that fades, never a white screen.
 - **Fog**: thicker with the distance, in banks that drift; the lit windows color it at night.
 - **Petals**: they fall slowly, and some lie on the ground.
@@ -85,6 +85,8 @@ A mod's own technique is not known unless its scene is in the lists (« Tornade 
 
 `sky.cpp` chooses once per frame from the place: `NTR_PRESENCE_AREA` tells a town from a match, the letter in the place's name an outdoor place (`mr01b04`: `b`) from a room (`i`). `sky.h` draws, once the scene is done and before what the game lays flat over it with the 3D engine (`over_scene`, `draw_sky` in `gpu3d.cpp`): the polygons of the panels are drawn last, after it.
 
+At a door, the games name the next place some twenty frames before the picture of this one is black (IE1; IE2 does it in the dark). The hour and the weather wait for the black (`sky_place.h`), a second at the most where there is no fade. After a quick save or a rewind they are at once those of the place loaded (`sky_state`), and the smoothed corners of the scene, which the effect needs, are in the savestate.
+
 The place of a pixel comes from its depth through the inverse of the projection, as for the soft shadows (SMOOTH-3D.md): the games put the camera in it. The way its surface faces comes from its neighbors. On the graphics card, `sky.comp.hlsl` does the same in passes over the finished scene (`Sky::describe` gives it what it needs, `draw_sky` in `gpu3d_native.cpp` runs them): what falls is drawn flake by flake, the rest pixel by pixel. The two pictures are the same to the eye, not to the bit, so `NTR_GPU_COMPARE` and the 3D test leave the effect out. **A change to one goes in the other.**
 
 A light of the game seen through, bright and blue (the ball on the ground that marks a spot, its beam), has no snow nor puddle on it and keeps most of its brightness at night (`glows` in `gpu3d.cpp`). A picture that is hardly there, seen through by more than three quarters, is not one: it is the foam of the tower lake of IE2, which would stay bright at night.
@@ -133,3 +135,19 @@ Measured before the reflections and the light were shared between neighboring pi
 The trial that knows the scenery, by the processor at x3 at night, in the street of the lamps (`mr02b07`, IE1): 91 ms of processor for a frame instead of 70 in the rain, 83 instead of 65 in the mist, all threads together, on a slow machine of 4 cores. Not measured on a real graphics card.
 
 Later, in the same street in the rain with the trial: of the processor time that painting takes, about half is for the wet ground, and half of that for following what is mirrored. Working out the way of a mirrored ray once took a tenth off the painting. Where the scenery trial is on or off now changes the whole frame by less than a tenth.
+
+**A modest machine** (1 January 2027, two cores of the same server, ×2, no graphics card; real time of a frame of the game with everything in it, 16.7 ms being full speed):
+
+| | IE1, `mr03b01` | IE2, `mr10b03` (Hokkaido) |
+|---|---|---|
+| without | 13.8 ms | 14.4 ms |
+| night | 17.7 (20.6 before) | painted at night by the game: 14.4 |
+| clouds | 16.5 (18.9 before) | |
+| rain, night and rain | 22, 23.5 (24.6 before) | 23.5, 23.7 |
+| night and snow, night and fog | 23, 25 (before) | 19.5, 20.0 |
+| night and rain, lighter by 2 | 19.5 | |
+
+Half of what was gained is for every option that changes the 3D: a rewind state no longer draws the frame again at the DS's size. The rest: the light of the windows is spread by two cores, and the way the surfaces face is only looked for when something needs it.
+
+**Lighter by itself** (`runtime/src/sky_effort.h`): when the processor paints and the work of a frame stays above 88 % of it for a second, a first step: 40 % fewer drops, flakes and petals, and the mist, the reflections and the shapes worked out for a whole pixel of the DS. Then a second one: the wet ground between the puddles shows the clouds only; the puddles keep their reflections. Each step takes two seconds, drop by drop and band by band. It goes back ten seconds after the work falls under 68 %, and waits twice as long when that fails. With the automatic 3D resolution it comes before ×1, where there is no weather. The log says it: `[sky] weather lighter by 1 of 2`. With a graphics card nothing of this happens, nor in a photo.
+

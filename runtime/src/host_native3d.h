@@ -34,7 +34,7 @@ void measure_next();  // frame_ns() will be the next frame's with new 3D
 // processor's times.
 bool test(const std::string& path, const std::string& title);
 bool test_running();
-// Once per frame of the game: true when the test has just ended, with what it wrote.
+// Once per frame of the game: true when a test has ended, with its result as a message (test_3d_message.h).
 bool test_tick(std::string& text);
 
 // host_present gets a token instead of pixels for a picture that is on the graphics card.

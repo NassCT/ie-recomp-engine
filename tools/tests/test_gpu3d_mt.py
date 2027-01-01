@@ -91,6 +91,10 @@ class Gpu3dMultiThreadTest(unittest.TestCase):
         run = subprocess.run([self.exe], capture_output=True, text=True, timeout=120, env=dict(os.environ, NTR_3D_SHARE_SMALL="1"))
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
+    def test_small_picture_never_shared(self):
+        run = subprocess.run([self.exe], capture_output=True, text=True, timeout=120, env=dict(os.environ, NTR_3D_SHARE_SMALL="0"))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
     def test_env_var_ntr_3d_threads_bit_identical(self):
         outputs = {}
         for val in ("1", "4", "0"):

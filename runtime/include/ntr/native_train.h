@@ -36,6 +36,7 @@ struct TrainPlayer {
 struct TrainView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     TrainMode mode = TrainMode::List;
     int stat = 0;                      // what is trained here
     bool hard = false;                 // one of the dearer spots, which give more

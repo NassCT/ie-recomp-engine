@@ -48,7 +48,7 @@ class ConfigFrTest(unittest.TestCase):
         # The language of the version played (ui_language of its dump in dumps.json).
         self.assertIn("const char* language = game_version().ui_language;", text)
         # Written and followed through for_version (the title, save and language of the version played).
-        self.assertIn("for_version(default_text());\n    std::fwrite(text.data()", text)
+        self.assertIn("safe_file::write(fs_path(path), for_version(default_text()))", text)
         self.assertIn("std::istringstream defaults(for_version(default_text()))", text)
 
 

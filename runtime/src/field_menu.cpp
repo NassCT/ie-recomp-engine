@@ -216,7 +216,7 @@ bool g_settings = false;  // that line was chosen
 
 // The window shows what a screen of the game would: that screen stays closed.
 bool ours_instead() { return g_whole && native::pages_on(); }
-bool pause_instead() { return g_whole && (native::pages_on() || native::theme_on() != PageTheme::None); }  // its settings have the game's
+bool pause_instead() { return g_whole && native::over_on(); }  // its settings have the game's
 
 // The title of a record, teamtitle.dat: 20 lines of 32 bytes, a name and three conditions (a number, how to compare with
 // it). The first line whose conditions are all met: the matches won as a percentage, how many were played, then the third number for each win.

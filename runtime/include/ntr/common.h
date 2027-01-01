@@ -85,6 +85,10 @@ struct Config {
     void set(const std::string& section, const std::string& key, const std::string& value);
     void warn(const Entry& e, const std::string& message) const;  // logs "[config] file:line: ..."
 };
+enum class ConfigFile { Whole, Repaired, Lost };  // as found; damaged: the last good copy is used, or the defaults
+// The settings the game goes on to write: a good copy is kept beside the file (safe_file.h). False as config_load.
+bool config_load_kept(const std::string& path, Config& out, ConfigFile& found);
+void config_keep_copy(const std::string& path);  // after the changes: that copy is the file as it is now
 bool config_load(const std::string& path, Config& out);  // false, with only the defaults, when the file is missing
 // Reads some other INI file (such as a mod's mod.ini) with no defaults underneath.
 bool ini_load(const std::string& path, Config& out);

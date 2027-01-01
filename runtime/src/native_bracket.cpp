@@ -82,6 +82,7 @@ const Page native::kBracketPage = {kScene, wanted, frame, forget, off, true};
 bool native_bracket_view(BracketView& v) {
     if (!kIe1 || !page_shown(kScene)) return false;
     v = {};
+    v.theme = theme_on();
     v.dark = 1;
     const Kept p = load_kept<Kept>();
     if (p.mark != kMark) return true;

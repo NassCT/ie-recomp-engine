@@ -173,6 +173,7 @@ Options	Opciones
 %d options	%d opciones
 No mod in use. Mods are added and turned on in the launcher.	Ningún mod activo. Los mods se añaden y activan en el lanzador.
 No options	Sin opciones
+Touch and swipe to change settings	Toca y desliza para cambiar los ajustes
 Nothing saved here yet	Todavía no hay nada aquí
 During the game: 	Durante la partida: 
 saves	guarda
@@ -670,6 +671,7 @@ Leave the group	Salir del grupo
 No friend yet. Choose a player on the map or in the Players tab to add them; you can also add a friend by name in the launcher.	Aún no tienes amigos. Elige un jugador en el mapa o en la pestaña Jugadores para añadirlo; también puedes añadir un amigo por su nombre en el launcher.
 %d new message	%d mensaje nuevo
 %d new messages	%d mensajes nuevos
+Mods not used, or only in part: %s. Each one is damaged, missing or made for another version of the game.	Mods no usados, o solo en parte: %s. Están dañados, faltan o son para otra versión del juego.
 Mods off online: %s. Everyone plays the same game.	Mods desactivados en línea: %s. Todos juegan al mismo juego.
 The game's data is not the one of the original cartridge, so the game did not start online.	Los datos del juego no son los del cartucho original: el juego no se ha iniciado en línea.
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	El paquete del juego se ha modificado o está dañado. Elimínalo y vuelve a preparar el juego con tu cartucho. Tu progreso en línea está a salvo.
@@ -1421,3 +1423,13 @@ Near	Cerca
 Far	Lejos
 Info	Info
 Tech.	Téc.
+The game cannot save: its folder is read-only, or the disk is full.	El juego no puede guardar: su carpeta es de solo lectura o el disco está lleno.
+Gamepad unplugged	Mando desconectado
+Your settings file was damaged: the last good copy was taken back.	El archivo de tus ajustes estaba dañado: se ha recuperado la última copia buena.
+Your settings file was damaged: the default settings are back.	El archivo de tus ajustes estaba dañado: han vuelto los ajustes iniciales.
+The graphics card stopped answering. The game goes on.	La tarjeta gráfica dejó de responder. La partida continúa.
+The graphics card stopped answering. The game is now drawn without it, more slowly.	La tarjeta gráfica dejó de responder. Ahora el juego se dibuja sin ella, más despacio.
+The graphics card stopped answering: the game had to start again.	La tarjeta gráfica dejó de responder: el juego ha tenido que reiniciarse.
+Destination	Destino
+You are here	Estás aquí
+%s and %s pressed together open this menu too.	%s y %s pulsados a la vez también abren este menú.

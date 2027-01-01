@@ -29,6 +29,7 @@ constexpr int kNameRows = 5;
 struct NameView {
     bool ready = false;
     float dark = 0;
+    PageTheme theme = PageTheme::None;  // the look, as TeamView's
     NameUse use = NameUse::Player;
     std::vector<std::string> letters;  // of the name, one each
     int most = 0;

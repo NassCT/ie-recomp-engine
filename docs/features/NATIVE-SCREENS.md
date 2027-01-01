@@ -29,6 +29,14 @@ pause menu, and the settings file keeps what was chosen. The launcher has the sa
 In a test, `NTR_THEME` replaces both: `original`, or a theme with the modern menus. With a second window (`second_window`), the game
 keeps the DS's menu and all its screens (`theme_setting`).
 
+**On a phone** (`[video] layout = phone`) a lying one shows the themed pages, an upright one the DS's screens (`phone_shows_pages`: the
+letters would be 7 points high). One finger has the page (`page_touch`, `touch::PageFinger`): a tap is a click when it is lifted, one that
+moves takes the player under it, or the list goes with it; Android's Back is B over a page, the pause menu on the field. The sheet keeps
+to what the notch leaves, and its keys become buttons. `NTR_PHONE_CUT=left,top,right,bottom` makes a notch for a test. Seen on
+2027-01-01 on a PC at 900 x 405, a finger simulated. Not seen: a real phone, a tablet.
+
+The Japanese cartridge of IE1 has no page: they read the European versions' memory.
+
 | Theme | `theme` | What it shows |
 |---|---|---|
 | Inazuma | `inazuma` | the start: the launcher's dark blue, its glass, lines and slanted letters; the pages are laid out as Victory's |
@@ -39,7 +47,8 @@ keeps the DS's menu and all its screens (`theme_setting`).
 They share the rules of the pages below (`team_rules.h`; only `TeamLayout`, the shape of the lists the arrows walk through,
 differs) and are drawn on a sheet of 1280 × 720 put to the window's size (`runtime/ui/themes.h`, `themed_team.h`,
 `themed_menu.h`, `themed_items.h`, `themed_equipment.h`, `themed_techniques.h`, `themed_formation.h`, `themed_shop.h`,
-`themed_save.h`, `themed_infos.h` for the blog and the records, `themed_help.h`, `themed_index.h`, `themed_tally.h` for Performances and Perf. Multi., `themed_shirts.h`; what they share is in `themed_parts.h`). Each is called at the top
+`themed_save.h`, `themed_infos.h` for the blog and the records, `themed_help.h`, `themed_index.h`, `themed_tally.h` for Performances and Perf. Multi., `themed_shirts.h`; of the story, `themed_travel.h`, `themed_name.h`, `themed_join.h`,
+`themed_train.h` with the centre, `themed_pass.h`, `themed_scout.h` with the search, `themed_relations.h`, `themed_friendly.h` with the tournament; of the title, `themed_gallery.h`; what they share is in `themed_parts.h` and, for a player's sheet, `themed_people.h`). Each is called at the top
 of the page it stands for (`if (v.theme != PageTheme::None)`), takes the same view and gives the same areas, so that the keys, the mouse
 and the bots know one page. They offer what the DS's screen offers and nothing more: no « Best equipment », and « Put on » in the shops of IE2
 only, whose screen asks it after a purchase. The index keeps its search and « New ones only », as Players keeps its search: they only show what is there.
@@ -47,7 +56,7 @@ The DS's menu never shows between two of them: the menu goes to black with the g
 while it has the scene of the DS's menu (0x8D, `field_menu_hides_top`), but under a DS screen that keeps it (IE1's tournament).
 A click does not count twice: for 12 of the menu's frames (0.4 s) after "Back", "Leave" takes none, nor do the answers of a question just asked (`team::kHurried`),
 which is drawn away from the line that asks it. `tools/tests/test_themed_pages.py` draws them all offscreen and clicks on every place. The pause menu keeps its pages and its rules: `runtime/ui/look.h` has the colours and the shapes its
-widgets take while it draws itself (`g_look`, set by `Dressed`); the high-contrast look, the online rooms and the phone's layout keep theirs. The page notes its theme each frame, so a quick save made in one opens in another.
+widgets take while it draws itself (`g_look`, set by `Dressed`); the high-contrast look and the online rooms keep theirs. The page notes its theme each frame, so a quick save made in one opens in another.
 
 The text of the DS's screens has its own setting beside it, **Game font** (`text_font`): `ds` (« Original »),
 the start since the owner's word of 2026-12-24 evening, keeps the DS's letters, pixel for pixel, with the words of the buttons;
@@ -58,7 +67,7 @@ outlines ([`REDRAWN-2D.md`](../graphics/REDRAWN-2D.md)) left the menu the same d
 
 The rest of the port is there with both: controls, mouse, wide screen, pause menu,
 quick saves, rewind, text speed. Nothing of the choice is in the game's save. A game without pages of ours offers only the
-font. The phone and the online game keep the DS's screens. The environment variable `NTR_INTERFACE=original` (the DS's
+font. The online game and an upright phone keep the DS's screens. The environment variable `NTR_INTERFACE=original` (the DS's
 letters and pictures), `original_hd` (the same screens in `traced`) or `native` (`new` too) replaces the file's choice as the game
 starts; a run without a window or a settings file of its own reads the DS's.
 
@@ -133,7 +142,7 @@ same as after the DS screens for the same choice (memory compared, IE2). When IE
 found: they were opened there by changing his lines in memory (his script 25030100), as that script does. Scene 0x70 ("Sort", overlay 38 of IE1) is never
 asked for by a script.
 
-The DS "Players" screen stays when a match opens it for another use, on the phone layout and online.
+The DS "Players" screen stays when a match opens it for another use, on an upright phone and online.
 Tried on French IE1, English IE1 and French Firestorm. The other European cartridges run the same code at places that are
 known (below), but nobody has played these screens on them yet, nor on Blizzard. The Japanese cartridge keeps its screens.
 
@@ -330,6 +339,9 @@ never of the same kind, the gloves of the whole team, the places the story locks
 | **Equipment** | the team, what the chosen player wears, their stats and what each thing would change | click a player, a place, a thing to put it on | L and R the player, up and down the place, A the list then puts on, X the best equipment, Y the menu (take off, other screens) |
 | **Techniques** | the team, the chosen player's six techniques (kind, element, cost, level, partners' faces), and the manuals of the bag, greyed with the reason when this player cannot learn one | click a manual to learn it; click a technique done by several, then its partners | L and R the player, A the partners, Y the menu (learn, other screens), X the other form of the few who have two |
 | **Formation** | the pitch and the plates of Players, the bench, the strength of the three lines, and the club's formations; one looked at shows on the pitch, with each player's way and what it does to the lines | drag a player onto another; click a formation | A carries and puts down, X the formations, Y the menu (key player, other screens) |
+
+A challenge's four are laid out as the cartridge draws them (`lay_four`, IE3's too), on larger plates and without the strengths of lines.
+The pages in the looks have the same sizes, margins, words and sounds as IE3's (`runtime/src/frontend/themed_*.h` in the 3DS engine): change both.
 
 A player with two forms (IE2's Shawn) changes between them with L or R on the Formation page, as on the DS.
 
@@ -572,7 +584,8 @@ screen.
 
 `native_save.cpp`, « Sauvegarde » of the field's menu, scene 0x60 on the first screen only (`Page::alone`). The same scene
 loads a game from the title, is opened by the story and by the wireless games: what it is for is at +0x64 of the way
-screens are asked for, and only 0, the field's menu, has the page.
+screens are asked for, and only 0, the field's menu, has the page; in the themes 1 too, the story's question (`0x307E` 1: the DS asks, then shows
+the same card; the scene leaves nothing behind it). `0x307E` 22 asks with 5, a card without a way back: the DS screen.
 
 - **What it writes.** Nothing itself. It calls the game's `SaveFile_Write` with the menu's own arguments (the DS screen's
   overlays 46 of IE1 and 51 of IE2), then `SaveFile_PollWrite` until the end, and then for the save's file (`card_saves_complete`, `card_saves_failed`): "saved" means written
@@ -586,7 +599,7 @@ screens are asked for, and only 0, the field's menu, has the page.
 - **Compared** with `tools/bot/save_compare.py`: each save loaded and saved again on both screens, all the bytes of the
   file but the play time and its checksums, then loaded once more. IE1 5 saves, IE2 7 saves: no difference.
 
-The save's question asked by the story keeps the DS screen.
+With the original and the old interface, the save's question asked by the story keeps the DS screen.
 
 ## The relations
 
@@ -783,7 +796,8 @@ lines of it. It writes the cursor of these scenes and presses A.
   each. A plays, or stops what plays; B leaves, where the DS's first one only stops. Open from the chapter 11 of the save's summary,
   as the scene's own test; before, the DS writes « ??? ».
 
-Its parts: `native_gallery.cpp`, `native_gallery.h` and `gallery_page.h`.
+In the themes the title's menu stays the cartridge's: its « Videos » (IE1) or « Gallery » (IE2) line, under the save, opens the page, and leaving
+comes back there. Its parts: `native_gallery.cpp`, `native_gallery.h`, `gallery_page.h` and, in the themes, `themed_gallery.h`.
 
 ## The extras
 

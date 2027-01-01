@@ -8,7 +8,9 @@ Notes in the C:  // @icall N        calls through a pointer take N arguments
                  // @in  f arg n    argument `arg` of f points to a local that f reads: n bytes are compared
                  // @out f arg n    ... that f writes: n bytes are filled in (both notes together: reads, then writes)
                  // @args f N   f takes a variable number of arguments (or leaves some unread): N are given here
-                 // @writes f arg off n   f writes n bytes at off in what `arg` points to, wherever it is  (rarely needed)"""
+                 // @writes f arg off n   f writes n bytes at off in what `arg` points to, wherever it is  (rarely needed)
+                 // @ret f lo hi   f only answers lo..hi (a count, a dice roll): needed when the answer indexes a local. Say why beside it
+                 // @ret f below N  f answers from 0 to its argument N, not included (a dice)"""
 import sys,re,os,subprocess,struct,hashlib,tempfile,json
 import numpy as np
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
@@ -61,6 +63,8 @@ def build(path,name,tmp):
         t,off,va,_,fs,ms,_,_=struct.unpack_from('<8I',b,ph+32*k)
         if t==1 and va>=CAND: seg.append((va,b[off:off+fs]+bytes(ms-fs)))
     return eo,seg
+def known(lo,hi,vals):
+    if lo=='below' and hi not in dict(vals): raise Bad(f'@ret ... below {hi}: no such argument (0-based: {sorted(dict(vals))})')
 def notes(src):
     ic=None; io={}
     for l in re.findall(r'//\s*@(.*)',src):
@@ -68,6 +72,7 @@ def notes(src):
         if p[0]=='icall': ic=int(p[1])
         elif p[0]=='args': io[('args',ds.byname[p[1]][1])]=int(p[2])
         elif p[0] in('in','out'): io.setdefault((ds.byname[p[1]][1] if p[1]!='*' else 0,int(p[2])),{})[p[0]]=int(p[3],0)
+        elif p[0]=='ret': io[('ret',ds.byname[p[1]][1])]=('below',int(p[3])) if p[2]=='below' else (int(p[2],0),int(p[3],0))
         elif p[0]=='writes': io.setdefault((ds.byname[p[1]][1],int(p[2])),{})['writes']=(int(p[3],0),int(p[4],0))
     return ic,io
 class Side:
@@ -149,7 +154,7 @@ class Check:
         code=re.sub(r'//.*|/\*.*?\*/','',c.src,flags=re.S if 0 else 0); m=re.search(r'^([^\n;{}=]*?)\b'+re.escape(c.name)+r'\s*\([^;{]*\)\s*\{',code,re.M)
         if not m: raise Bad('no definition of '+c.name)
         t=m[1].strip(); c.ret=0 if re.search(r'\bvoid\s*$',t) else 2 if re.search(r'\b([su]64|fx64|double|long long)\s*$',t) else 1
-        c.trace=False; c.ovr={}
+        c.trace=False; c.ovr={}; c.left=0
         if c.ret==0 and ds.result_used(c.mod,c.addr): raise Bad('returns void, but a caller reads r0 afterwards')
         c.entry,seg=build(path,c.name,tmp)
         m=ds.mods[c.mod]; c.img=[(ds.mods[x].base,ds.mods[x].data) for x in dict.fromkeys(('main','itcm','dtcm',c.mod))]
@@ -237,6 +242,7 @@ class Check:
         r=c.words(rng,4)
         if s.seed%5==0 and rng.random()<.8: r=np.array([int(s.seed%10==0)*int(rng.random()<.9),0,0,0]) # calm worlds: most calls answer 0 (or 1)
         r=[c.ovr.get(('r',k),int(r[0])),*(int(x) for x in r[1:])]
+        if mod and ('ret',pc) in c.io: lo,hi=c.io[('ret',pc)]; known(lo,hi,vals); lo,hi=(0,max(0,(dict(vals).get(hi,1)&0x7fffffff)-1)) if lo=='below' else (lo,hi); r[0]=lo+r[0]%(hi-lo+1)&0xffffffff
         for x in range(4): u.reg_write(UC_ARM_REG_R0+x,r[x])
         u.reg_write(UC_ARM_REG_R12,0x5eadbeef)
         return ('call',ds.funcs[(mod,pc)][2] if mod else hex(pc),tuple(args),hashlib.md5(repr(sorted(s.net().items())).encode()).hexdigest()[:8] if len(s.w)<4000 else len(s.w))
@@ -264,6 +270,7 @@ class Check:
             o=lambda s,k: s.orig[k>>12][k&4095] if k>>12 in s.orig else -1
             return 'ok','memory after: '+', '.join(f'[{k:#x}{c.rel(k)}] game {na.get(k,o(A,k)):#x} ours {nb.get(k,o(B,k)):#x}' for k in d)
         if ('many',) in A.log: return 'ok',None
+        if c.ret==0 and A.ret[0]!=B.ret[0]: c.left+=1
         for x in range(c.ret):
             if A.ret[x]!=B.ret[x]: 
                 if STK<=A.ret[x]<STKTOP and STK<=B.ret[x]<STKTOP: continue
@@ -316,7 +323,7 @@ class Check:
                 cov|=new; c.trace=True; c.one(w,o); c.trace=False
                 keep.append((w,o,list(c.a.reads or ()),sum(l[0]=='call' for l in c.a.log)))
         miss=sorted(code-cov)
-        return dict(name=c.name,ok=True,size=c.size,runs=done,skipped=skip,covered=round(1-len(miss)/max(1,len(code)),3),missed=[hex(x) for x in miss][:12])
+        return dict(name=c.name,ok=True,size=c.size,runs=done,skipped=skip,covered=round(1-len(miss)/max(1,len(code)),3),missed=[hex(x) for x in miss][:12],**({'left':c.left} if c.left and ds.result_used(c.mod,c.addr) is None else {}))
 def fmt(l):
     if l is None: return 'nothing more'
     if l[0]=='call': return f'{l[1]}({", ".join(hex(x) if isinstance(x,int) else "local:"+x[1].hex() for x in l[2])})'
@@ -334,6 +341,6 @@ if __name__=='__main__':
     for p in a:
         r=check(p,n,most); bad+=not r['ok']
         if js: print(json.dumps(r),flush=True)
-        elif r['ok']: print(f"OK   {r['name']}: same in {r['runs']} worlds, {r['covered']:.0%} of its code reached"+(f", not reached: {' '.join(r['missed'])}" if r['missed'] else '')+(f"  (left out: {r['skipped']})" if r['skipped'] else ''),flush=True)
+        elif r['ok']: print(f"OK   {r['name']}: same in {r['runs']} worlds, {r['covered']:.0%} of its code reached"+(f", not reached: {' '.join(r['missed'])}" if r['missed'] else '')+(f"  (left out: {r['skipped']})" if r['skipped'] else '')+(f"\n     void, only reached through pointers, and r0 ends different {r['left']} times: make sure no caller reads it" if r.get('left') else ''),flush=True)
         else: print(f"DIFF {r['name']}: {r['why']}",flush=True)
     sys.exit(bad>0)

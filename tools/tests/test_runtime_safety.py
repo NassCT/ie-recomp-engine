@@ -225,7 +225,9 @@ class RuntimeSafetyStaticAuditTest(unittest.TestCase):
 
     def test_ds_i17_achievements_creates_parent_dirs_and_card_uses_ec(self):
         ach = (ROOT / "runtime/src/achievements.cpp").read_text(encoding="utf-8")
-        self.assertIn("create_directories(path.parent_path(), ec)", ach)
+        self.assertIn("safe_file::write_both(", ach)  # which makes the folders
+        safe = (ROOT / "runtime/src/safe_file.h").read_text(encoding="utf-8")
+        self.assertIn("create_directories(file.parent_path(), ec)", safe)
         card = (ROOT / "runtime/src/arm7_card.cpp").read_text(encoding="utf-8")
         for m in re.finditer(r"fs::copy_file\s*\(([^;]+)\)", card):
             self.assertIn("ec", m.group(1), f"copy_file must pass std::error_code: {m.group(0)}")

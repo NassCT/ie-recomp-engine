@@ -99,7 +99,10 @@ void pass_side(const KitFrame& f, SDL_Renderer* renderer, const PassView& v, boo
 
 }  // namespace
 
+int themed_pass_page(Config& config, SDL_Renderer* renderer, const PassView& v, const PageMouse& mouse);  // themed_pass.h
+
 int pass_page(Config& config, SDL_Renderer* renderer, const PassView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_pass_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1;

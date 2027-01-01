@@ -314,9 +314,10 @@ bool hooked() {
 }
 bool pages_on() { return g_on && hooked(); }
 PageTheme theme_on() { return !g_on && g_theme != PageTheme::None && hooked() ? g_theme : PageTheme::None; }
+bool over_on() { return pages_on() || theme_on() != PageTheme::None; }
 bool scene_on(uint32_t scene) {
     if (pages_on()) return true;
-    constexpr const Page* kThemed[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kTechniquesPage, &kFormationPage, &kSavePage, &kBlogPage, &kRecordsPage, &kHelpPage, &kShopPage, &kIndexPage, &kBinderPage, &kTallyPage, &kResultsPage};
+    constexpr const Page* kThemed[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kTechniquesPage, &kFormationPage, &kSavePage, &kBlogPage, &kRecordsPage, &kHelpPage, &kShopPage, &kIndexPage, &kBinderPage, &kTallyPage, &kResultsPage, &kTrainPage, &kTrainedPage, &kPassPage, &kScoutPage, &kTransferPage, &kSearchPage, &kTeamsPage, &kRelationsPage, &kBracketPage};
     return theme_on() != PageTheme::None && std::any_of(std::begin(kThemed), std::end(kThemed), [&](const Page* page) { return page->scene == scene; });
 }
 int take_page_area() { return std::exchange(g_area, -1); }
@@ -642,6 +643,10 @@ using namespace native;
 void native_pages_enable(bool on) { g_on = on; }
 void native_pages_theme(PageTheme theme) { g_theme = theme; }
 bool native_pages_exist() { return true; }
+bool native_in_match() {
+    if (!g_state) g_state = game_state();
+    return g_state && in_match();
+}
 void native_page_press(int area) {
     if (g_areas.size() < 64) g_areas.push_back(area);
 }
@@ -741,6 +746,7 @@ bool native_portrait(uint32_t entry, PageTeam team, TeamPlayer& out, bool unpack
 void native_pages_enable(bool) {}
 void native_pages_theme(PageTheme) {}
 bool native_pages_exist() { return false; }
+bool native_in_match() { return false; }
 void native_pages_install_hooks() {}
 void native_page_press(int) {}
 int native_page_clicked() { return -1; }

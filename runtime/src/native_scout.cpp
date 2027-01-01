@@ -281,6 +281,7 @@ bool native_scout_view(ScoutView& v) {
     const bool transfer = page_shown(kTransfers);
     if (!transfer && !page_shown(kRecruits)) return false;
     v = {};
+    v.theme = theme_on();
     v.dark = 1;
     v.transfer = transfer;
     scout::Page p = load_kept<scout::Page>();

@@ -13,19 +13,32 @@
 #include <SDL3/SDL.h>
 
 #include <ntr/common.h>
+#include <ntr/dialogue_box.h>
 #include <ntr/native_binder.h>
 #include <ntr/native_blog.h>
+#include <ntr/native_bracket.h>
 #include <ntr/native_equipment.h>
 #include <ntr/native_formation.h>
+#include <ntr/native_friendly.h>
+#include <ntr/native_gallery.h>
 #include <ntr/native_help.h>
 #include <ntr/native_index.h>
+#include <ntr/native_join.h>
+#include <ntr/native_name.h>
+#include <ntr/native_osaka.h>
+#include <ntr/native_pass.h>
 #include <ntr/native_records.h>
+#include <ntr/native_relations.h>
 #include <ntr/native_results.h>
 #include <ntr/native_save.h>
+#include <ntr/native_scout.h>
+#include <ntr/native_search.h>
 #include <ntr/native_shirts.h>
 #include <ntr/native_shop.h>
 #include <ntr/native_tally.h>
 #include <ntr/native_techniques.h>
+#include <ntr/native_train.h>
+#include <ntr/native_travel.h>
 #include <ntr/ui.h>
 #include <imgui.h>
 
@@ -249,6 +262,124 @@ ResultsView results(int level, bool crested) {
     return v;
 }
 
+// --- The story's pages ---
+TeamView sheet(int i) {
+    TeamView v;
+    v.ready = true, v.chosen = player(i), v.element = v.chosen.element, v.fp = 80, v.fp_max = 89, v.tp = 70, v.tp_max = 106, v.full_name = "Nathan Jones-Delacroix", v.unknown = 2, v.compared = true, v.carried_name = "Kevin";
+    v.profile = "Joueur dangereux qui coupe la pelouse du terrain\nà la machette, même quand personne ne le lui demande.";
+    for (int k = 0; k < 4; k++) v.techniques.push_back(technique(k));
+    for (int k = 0; k < 7; k++) v.stats[k] = 29 + 3 * k;
+    return v;
+}
+
+TravelView travel(bool town, int region) {
+    TravelView v;
+    v.ready = true, v.town = town, v.region = region, v.cursor = 2, v.here = 3, v.stay = 3, v.back = region ? kTravelJapan : 3, v.objective = "Va voir l'entraîneur près du terrain, puis parle à toute l'équipe de Raimon.";
+    for (int i = 1; i < 9; i++) v.places[i] = {i != 5, 0.1f + 0.1f * float(i), 0.15f + 0.3f * float(i % 3), 0.1f, 0.1f};
+    if (region) v.places[kTravelJapan].open = v.places[kTravelCaravan].open = true;
+    return v;
+}
+
+NameView name(NameUse use, int letters) {
+    NameView v;
+    v.ready = true, v.use = use, v.most = 8, v.cursor = 4, v.can_leave = true, v.capitals = true, v.refused = letters == 8;
+    for (int i = 0; i < letters; i++) v.letters.push_back(i % 2 ? "é" : "W");
+    for (int i = 0; i < 48; i++) v.keys.push_back({NameKeyKind::Letter, i / 12, float(i % 12), 1, std::string(1, char('A' + i % 26)), i});
+    v.keys.push_back({NameKeyKind::Capitals, 4, 0, 2, "", 0}), v.keys.push_back({NameKeyKind::Accents, 4, 2, 2, "", 0}), v.keys.push_back({NameKeyKind::Space, 4, 4, 4, "", 0});
+    v.keys.push_back({NameKeyKind::Erase, 4, 8, 2, "", 0}), v.keys.push_back({NameKeyKind::Ok, 4, 10, 2, "", 0});
+    return v;
+}
+
+JoinView join(int members, bool room, const char* question) {
+    JoinView v;
+    v.ready = v.known = true, v.room = room, v.can_refuse = true, v.members = members, v.most = 100, v.place = 1, v.question = question, v.yes = true, v.sheet = sheet(4);
+    if (room) v.places.emplace_back();
+    for (int i = 0; i < members; i++) v.places.push_back(player(i + 4));
+    return v;
+}
+
+TrainView train(TrainMode mode) {
+    TrainView v;
+    v.ready = true, v.mode = mode, v.stat = 2, v.hard = true, v.player = 1, v.yes = true, v.money = 99999, v.money_word = "Motivation", v.who = player(2), v.full = true;
+    for (int i = 0; i < kTrainPlayers; i++) v.players[i] = {player(i), 40 + i, i % 3 ? 50 : 0, 1500, TrainWhy(i % 3)};
+    for (int i = 0; i < kTrainStats; i++) v.before[i] = 60 + i, v.after[i] = 60 + i + (i == 2 ? 9 : 0);
+    return v;
+}
+
+OsakaView osaka(bool done, int players) {
+    OsakaView v;
+    v.ready = true, v.done = done, v.chosen = 1, v.section = 5;
+    for (int i = 0; i < kOsakaSections; i++) v.sections.push_back({i, i != 4});
+    for (int i = 0; i < players; i++) v.players.push_back({player(i), {100 + i, 7}, {i % 4, 0}});
+    return v;
+}
+
+PassView pass(PassMode mode) {
+    PassView v;
+    v.ready = true, v.mode = mode, v.count = kPassPlayers, v.player = 1, v.giver = 1, v.receiver = mode == PassMode::Giver ? -1 : 2, v.other_form = true, v.yes = true, v.money = 5000, v.money_word = "Motivation";
+    for (int i = 0; i < kPassPlayers; i++) v.players[i] = player(i), v.gives[i] = i % 3 != 2;
+    for (int i = 0; i < kPassSlots; i++) v.give[i] = v.place[i] = {true, technique(i + 1)}, v.price[i] = 700, v.why[i] = i ? PassWhy::Money : PassWhy::Fine;
+    v.weak = true, v.about = "Un arrêt puissant qui bloque les tirs grâce à une main géante.";
+    return v;
+}
+
+ScoutView scout(ScoutMode mode, int count, bool transfer) {
+    ScoutView v;
+    v.ready = true, v.mode = mode, v.count = count, v.line = 0, v.transfer = transfer, v.yes = true, v.points = 3000, v.points_word = "Amitié", v.sheet = sheet(1), v.from = "Club de shogi et de go";
+    for (int i = 0; i < count; i++) v.players[i] = {player(i), 40 * (i + 1), ScoutWhy(i % 3)};
+    return v;
+}
+
+SearchView search(bool transfer, int asked) {
+    SearchView v;
+    v.ready = true, v.transfer = transfer, v.level = 99, v.cell = 9, v.relations = true, v.any = true, v.place = 2, v.name = "Wolfgang", v.across = 6, v.asking = asked == 1, v.yes = true, v.refused = asked == 2;
+    v.chosen[0] = 2, v.chosen[1] = 1, v.chosen[2] = 4;
+    for (int i = 0; i < 15; i++) v.places.push_back(i % 2 ? "Journalisme" : "Athlétisme"), v.by_club = true;
+    for (int i = 0; i < 22; i++) v.teams.push_back({i > 6, i % 2 ? "Tempête des Gémeaux" : "Zeus", player(i)});
+    return v;
+}
+
+RelationsView relations(bool whole, bool asking) {
+    RelationsView v;
+    v.ready = v.known = true, v.whole = whole, v.asking = asking, v.yes = true, v.node = 4, v.free = 2, v.friendship = 5000, v.cost = 240, v.can = true, v.says = "A quitté le club et peut revenir.", v.sheet = sheet(5), v.note = asking ? RelationsView::Note::None : RelationsView::Note::Friendship;
+    for (int i = 0; i < 40; i++) {
+        RelationsNode n;
+        n.state = RelationsNode::State(i % 4), n.x = 60 + 70 * (i % 8), n.y = 60 + 80 * (i / 8), n.gate = i % 7 == 6, n.back = i % 9 == 1, n.who = player(i), v.nodes.push_back(n);
+        if (i % 8) v.links.push_back({i - 1, i, i % 2 == 0});
+    }
+    return v;
+}
+
+FriendlyView friendly(int way, int teams, FriendlyWord word) {
+    FriendlyView v;
+    v.ready = true, v.spot = 1, v.way = way, v.teams = teams, v.word = word, v.prize = kLong;
+    v.condition = "Gagner le match sans utiliser une seule technique de tir, avec au moins trois buts d'écart et sans aucun remplacement !";
+    for (int i = 0; i < 18; i++) {
+        FriendlySpot s;
+        s.kind = !i ? FriendlyKind::Start : i % 9 == 8 ? FriendlyKind::Chest : FriendlyKind::Match, s.x = i ? 60 + 48 * ((i - 1) % 9) : 20, s.y = i ? i < 10 ? 50 : 140 : 96;
+        s.name = i % 2 ? "Chauffeurs de banc" : "Zeus", s.crest = player(i), s.known = i < 12, s.open = i < 6, s.wins = i, s.rank = i % 4, s.links[0] = i == 9 || i == 17 ? -1 : i + 1;
+        if (!i) s.links[1] = 10;
+        v.spots.push_back(s);
+    }
+    return v;
+}
+
+GalleryView gallery(bool music, bool open) {
+    GalleryView v;
+    v.ready = v.has_music = true, v.music = music, v.music_open = open, v.film = 9, v.scroll = 1, v.song = 14, v.playing = 2;
+    for (int i = 0; i < 38; i++) v.films.push_back({i + 1, i % 3 != 0, "Le grand tournoi commence enfin sous le soleil de la ville", 0, {}});
+    for (const int n : {13, 11, 15})
+        for (int i = 0; i < n; i++) v.songs.push_back(i % 2 ? "La Tempête des Gémeaux - Les ballons noirs" : "Allons-y !"), v.in_group[n == 13 ? 0 : n == 11 ? 1 : 2]++;
+    return v;
+}
+
+BracketView bracket(int round) {
+    BracketView v;
+    v.ready = v.national = true, v.round = round, v.us = 13, v.against = round < kBracketRounds ? 7 : -1;
+    for (int i = 0; i < kBracketPlaces; i++) v.team[i] = {i == 4 ? nullptr : i % 2 ? "Inazuma KFT" : "Royal Academy", i == 13 ? round : i % 4 == 3 ? 2 : 0};
+    return v;
+}
+
 std::set<int> span(std::set<int> all, int first, int count) {
     for (int i = 0; i < count; i++) all.insert(first + i);
     return all;
@@ -263,8 +394,55 @@ Drawn page(const char* name, std::set<int> needed, const View& view, Draw* with)
             }};
 }
 
+// The story's box, over a town's ground: a click on an answer gives its number.
+DialoguePicture letters_picture(int w, int h, int until, uint64_t id) {
+    DialoguePicture p;
+    p.id = id, p.w = w, p.h = h, p.rgba.assign(size_t(w) * size_t(h) * 4, 0);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < until; x += 3)
+            for (int c = 0; c < 4; c++) p.rgba[(size_t(y) * size_t(w) + size_t(x)) * 4 + size_t(c)] = c == 2 && y >= h / 2 ? 90 : 255;
+    return p;
+}
+
+enum : int { kSaid = 1000 };
+Drawn said(const char* name, std::set<int> needed, const DialogueView& view) {
+    return {name, std::move(needed), [=](PageTheme theme, const ui::PageMouse& mouse) {
+                const ImVec2 size = ImGui::GetIO().DisplaySize;
+                ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, size, IM_COL32(150, 130, 90, 255));
+                std::vector<SDL_FRect> answers;
+                ui::dialogue_box(g_config, g_renderer, view, {0, 0, size.x, size.y}, answers, theme);
+                if (int(answers.size()) != view.answer_count) fail(std::string(name) + ": not every answer has a place");
+                const SDL_FPoint at{mouse.x, mouse.y};
+                for (size_t i = 0; mouse.clicked && i < answers.size(); i++)
+                    if (SDL_PointInRectFloat(&at, &answers[i])) return kSaid + int(i);
+                return -1;
+            }};
+}
+
+void dialogues(std::vector<Drawn>& all) {
+    static const DialoguePicture face = letters_picture(64, 64, 60, 1), name = letters_picture(64, 32, 40, 2), rows = letters_picture(64, 64, 64, 3);
+    const auto line = [](const char32_t* text, uint32_t rgb) {
+        std::vector<DialogueLetter> out;
+        for (; *text; text++) out.push_back({.c = *text, .rgb = rgb});
+        return out;
+    };
+    DialogueView v;  // nobody speaks, and some words have the game's colours
+    v.rows = {line(U"Tu as trouvé ", 0xFFFFFF), {}, line(U"à l’école Raimon…", 0xFF6060)};
+    for (const DialogueLetter& l : line(U"la clé du club", 0xF8F800)) v.rows[0].push_back(l);
+    v.shown = 1000, v.waiting = true, v.beat = 1;
+    all.push_back(said("talk-told", {}, v));
+    v.face = &face, v.name = "Silvia Woods", v.shown = 20, v.waiting = false;
+    all.push_back(said("talk", {}, v));
+    v.answers = {"Oui", "Non", "Une réponse bien plus longue que les autres"}, v.answer_count = 3, v.chosen = 1;
+    all.push_back(said("talk-asks", {kSaid, kSaid + 1, kSaid + 2}, v));
+    v.name.clear(), v.name_picture = &name, v.answers.clear(), v.answers_picture = &rows, v.answer_count = 2, v.chosen = 0;
+    all.push_back(said("talk-pictures", {kSaid, kSaid + 1}, v));
+    all.push_back(said("talk-empty", {}, {}));
+}
+
 std::vector<Drawn> pages() {
     std::vector<Drawn> all;
+    dialogues(all);
     const auto equip = [&](const char* name, EquipMode mode, bool keeper, std::set<int> needed) { all.push_back(page(name, std::move(needed), equipment(mode, keeper), ui::equipment_page)); };
     std::set<int> team = span({kEquipBack, kEquipOk}, kEquipSlot, 3);
     for (int i = 0; i < kEquipPlayers; i++)
@@ -367,6 +545,48 @@ std::vector<Drawn> pages() {
     all.push_back(page("tally-new", {kTallyBack}, tally(0, 0), ui::tally_page));
     all.push_back(page("results", {kResultsBack}, results(27, false), ui::results_page));
     all.push_back(page("results-expert", {kResultsBack}, results(60, true), ui::results_page));
+    std::set<int> towns = {kTravelBack};
+    for (const int i : {1, 2, 3, 4, 6, 7, 8}) towns.insert(kTravelEntry + i);
+    all.push_back(page("travel", towns, travel(true, 0), ui::travel_page));
+    towns.insert({kTravelEntry + kTravelJapan, kTravelEntry + kTravelCaravan});
+    all.push_back(page("travel-region", towns, travel(false, 1), ui::travel_page));
+    const std::set<int> keys = span({kNameBack, kNameOk, kNameErase}, kNameKey, 53);
+    all.push_back(page("name", keys, name(NameUse::Player, 4), ui::name_page));
+    all.push_back(page("name-refused", keys, name(NameUse::Text, 8), ui::name_page));
+    all.push_back(page("join", span({kJoinBack, kJoinOk}, kJoinPlace, 3), join(14, true, ""), ui::join_page));
+    all.push_back(page("join-full", span({kJoinBack, kJoinOk}, kJoinPlace, 2), join(100, false, ""), ui::join_page));
+    all.push_back(page("join-sure", {kJoinYes, kJoinNo}, join(100, false, "Kevin quitte le club pour laisser sa place à Wolfgang ?"), ui::join_page));
+    std::set<int> trained = span({kTrainBack}, kTrainPick, kTrainPlayers), givers = span({kPassBack, kPassOk, kPassForm}, kPassPlayer, kPassPlayers), receivers = span({kPassBack, kPassOk}, kPassPlayer, kPassPlayers);
+    for (int i = 2; i < kTrainPlayers; i += 3) trained.erase(kTrainPick + i), givers.erase(kPassPlayer + i);  // at their most; nothing to give
+    receivers.erase(kPassPlayer + 1);                                                                       // who gives
+    all.push_back(page("train", trained, train(TrainMode::List), ui::train_page));
+    all.push_back(page("train-sure", {kTrainBack, kTrainYes, kTrainNo}, train(TrainMode::Sure), ui::train_page));
+    all.push_back(page("train-done", {kTrainOk}, train(TrainMode::Done), ui::train_page));
+    all.push_back(page("osaka", {kOsakaBack, kOsakaGo, kOsakaSection, kOsakaSection + 2, kOsakaSection + 3}, osaka(false, 0), ui::osaka_page));
+    all.push_back(page("osaka-done", {kOsakaGo}, osaka(true, 16), ui::osaka_page));
+    all.push_back(page("pass", givers, pass(PassMode::Giver), ui::pass_page));
+    all.push_back(page("pass-receiver", receivers, pass(PassMode::Receiver), ui::pass_page));
+    all.push_back(page("pass-technique", {kPassBack, kPassOk, kPassGive, kPassGive + 1}, pass(PassMode::Technique), ui::pass_page));
+    all.push_back(page("pass-place", {kPassBack, kPassOk, kPassPlace, kPassPlace + 1}, pass(PassMode::Place), ui::pass_page));
+    all.push_back(page("pass-sure", {kPassBack, kPassYes, kPassNo}, pass(PassMode::Sure), ui::pass_page));
+    all.push_back(page("scout", span({kScoutBack, kScoutAgain, kScoutChange, kScoutOk}, kScoutLook + 1, 4), scout(ScoutMode::List, 5, false), ui::scout_page));
+    all.push_back(page("scout-sure", {kScoutYes, kScoutNo}, scout(ScoutMode::Sure, 5, true), ui::scout_page));
+    all.push_back(page("scout-again", {kScoutYes, kScoutNo}, scout(ScoutMode::Again, 1, false), ui::scout_page));
+    all.push_back(page("search", span({kSearchBack, kSearchOk, kSearchClear}, kSearchCell + 4, 12 + 15), search(false, 0), ui::search_page));
+    all.push_back(page("search-teams", span({kSearchBack}, kSearchCell + 7, 15), search(true, 0), ui::search_page));
+    all.push_back(page("search-sure", {kSearchYes, kSearchNo}, search(true, 1), ui::search_page));
+    all.push_back(page("search-refused", {kSearchBack}, search(true, 2), ui::search_page));
+    all.push_back(page("relations", {kRelationsBack, kRelationsAsk, kRelationsZoom, kRelationsBefore, kRelationsAfter}, relations(false, false), ui::relations_page));
+    all.push_back(page("relations-whole", span({kRelationsBack, kRelationsZoom}, kRelationsNode, 4), relations(true, false), ui::relations_page));
+    all.push_back(page("relations-sure", {kRelationsYes, kRelationsNo}, relations(false, true), ui::relations_page));
+    all.push_back(page("friendly", span({kFriendlyBack}, kFriendlySpot + 2, 4), friendly(-1, 1, FriendlyWord::None), ui::friendly_page));
+    all.push_back(page("friendly-who", span({kFriendlyBack}, kFriendlyWay, 5), friendly(1, 3, FriendlyWord::None), ui::friendly_page));
+    all.push_back(page("friendly-save", {kFriendlyYes, kFriendlyNo}, friendly(0, 3, FriendlyWord::Save), ui::friendly_page));
+    for (const FriendlyWord word : {FriendlyWord::Prize, FriendlyWord::Condition, FriendlyWord::MultiEmpty, FriendlyWord::MultiCrest, FriendlyWord::TooFew}) all.push_back(page("friendly-word", {kFriendlyOk}, friendly(0, 1, word), ui::friendly_page));
+    all.push_back(page("gallery", span({kGalleryBack, kGalleryTab + 1}, kGalleryFilm + 4, 20), gallery(false, true), ui::gallery_page));
+    all.push_back(page("gallery-closed", span({kGalleryBack}, kGalleryFilm + 10, 14), gallery(false, false), ui::gallery_page));
+    all.push_back(page("gallery-music", span({kGalleryBack, kGalleryTab}, kGallerySong, 39), gallery(true, true), ui::gallery_page));
+    for (const int round : {0, 3, 4}) all.push_back(page("bracket", {kBracketBack}, bracket(round), ui::bracket_page));
     return all;
 }
 

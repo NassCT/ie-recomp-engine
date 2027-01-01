@@ -19,6 +19,7 @@ void native_pages_enable(bool on);  // off until asked; a page that is open goes
 enum class PageTheme : uint8_t { None, Arcade, VictoryLight, Inazuma, VictoryDark };
 void native_pages_theme(PageTheme theme);
 bool native_pages_exist();          // whether this game has any
+bool native_in_match();             // a match is being played
 
 // The areas every page has: the wheel turns to the page before or after.
 enum : int { kPagePrevious = 0x0B, kPageNext = 0x0C };

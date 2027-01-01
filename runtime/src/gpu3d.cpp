@@ -523,6 +523,7 @@ int clip_to_plane(const Vertex* in, int n, Vertex* out, int axis, int side, doub
                 const double clamped = std::clamp(interp, double(kClipMin), double(kClipMax));
                 v.clip[k] = int32_t(std::clamp<int64_t>(int64_t(clamped), kClipMin, kClipMax));
             }
+            if (reach != 1.0 && side > 0) v.clip[axis] = int32_t(std::clamp(widescreen_right_cut(reach, v.clip[3]), kClipMin, kClipMax));
             for (int k = 0; k < 3; k++) v.rgb[k] = cur.rgb[k] + (next.rgb[k] - cur.rgb[k]) * tf;
             v.u = cur.u + (next.u - cur.u) * tf;
             v.v = cur.v + (next.v - cur.v) * tf;
@@ -730,6 +731,11 @@ struct Rounding {
     smooth::Frame frame;
     std::vector<uint32_t> of;  // for each polygon of the list, one past the one of `frame` it came from; 0: not kept
     void clear() { frame.clear(), of.clear(); }
+    bool sound() const {  // what a savestate brought back
+        return std::all_of(frame.polys.begin(), frame.polys.end(), [&](const smooth::Poly& p) {
+                   return p.count <= 4 && p.first <= frame.corners.size() && p.count <= frame.corners.size() - p.first && p.proj < frame.projs.size();
+               }) && std::all_of(of.begin(), of.end(), [&](uint32_t at) { return at <= frame.polys.size(); });
+    }
     void add(const Vertex* verts, int n, uint32_t attr, uint32_t teximage, uint32_t palette, const int32_t* vp, const int32_t* proj);
 };
 Rounding g_round_building, g_round_frozen, g_round_front;  // of gx.building, of gx.frozen, of g_front_list (and g_light_list)
@@ -4480,23 +4486,37 @@ void draw_sky(BandPool& pool, int bands, uint32_t clear_depth) {
     rows(g_sky.height(), [&](int from, int to) { g_sky.places(from, to); });
     g_sky.look_around();
     rows(g_sky.cells(), [&](int from, int to) { g_sky.lamps(from, to); });
-    g_sky.spread();
+    pool.run(std::min(bands, 2), [&](int band) { bands > 1 ? g_sky.spread(band) : g_sky.spread(); });
     rows(g_sky.height(), [&](int from, int to) { g_sky.paint(from, to); });
     rows(g_sky.height(), [&](int from, int to) { g_sky.fall(from, to); });
 }
 
-// Whether a picture of the DS's size too is shared between the processor's cores (three at most). A PC's draws it in less
-// time than it takes to wake them; for one of a phone's, it is a good part of the frame.
-const bool g_share_small = [] {
+// Whether a picture of the DS's size too is shared between the processor's cores (three at most). On a phone it is a good
+// part of the frame, from a few polygons on. A PC draws most of them in less time than it takes to wake the cores, but not
+// those where large things stand in front of each other (the top of IE1's tower at dusk), which a slow PC feels: those only.
+// NTR_3D_SHARE_SMALL=0: never; 1: always, as on a phone.
+enum class ShareSmall { Never, Large, Always };
+const ShareSmall g_share_small = [] {
     const char* asked = std::getenv("NTR_3D_SHARE_SMALL");
-    if (asked && asked[0]) return asked[0] == '1';
+    if (asked && asked[0]) return asked[0] == '1' ? ShareSmall::Always : ShareSmall::Never;
 #ifdef __ANDROID__
-    return true;
+    return ShareSmall::Always;
 #else
-    return false;
+    return ShareSmall::Large;
 #endif
 }();
 constexpr size_t kMinSharedSmall = 64;  // polygons
+constexpr float kLargeSmall = 2.5f;     // the triangles' area, in pictures
+
+// Whether the triangles to draw cover the picture `times` times, those behind others included.
+bool triangles_cover(float times) {
+    float left = times * float(g_width) * float(g_height);
+    for (const TriSetup& t : g_tris) {
+        left -= std::min(t.abs_area * 0.5f, float(t.x1 - t.x0 + 1) * float(t.y1 - t.y0 + 1));
+        if (left <= 0) return true;
+    }
+    return false;
+}
 
 // The 3D that did not change. The games send their 3D again at every frame, and most of the time it is the same one:
 // someone who stands still, a match that waits for an order, the second of the two frames a picture lasts. At the DS's
@@ -4600,7 +4620,8 @@ bool render_frame(int margin, bool may_keep = false) {
     }
     if (!gx.frozen.empty()) build_triangles(gx.frozen, disp3d, alpha_ref);
 
-    const bool share_small = g_share_small && g_scale == 1 && max_bands > 1 && gx.frozen.size() >= kMinSharedSmall;
+    const bool share_small = g_scale == 1 && max_bands > 1 && gx.frozen.size() >= kMinSharedSmall && g_share_small != ShareSmall::Never &&
+                             (g_share_small == ShareSmall::Always || triangles_cover(kLargeSmall));
     const bool shared = g_scale >= 2 || share_small;
     const int shared_bands = !shared ? 1 : share_small ? std::min(max_bands, 3) : max_bands;
     const int active_bands = (gx.frozen.size() >= kMinMtPolygons && !g_tris.empty()) ? shared_bands : 1;
@@ -5343,6 +5364,13 @@ bool photo_render(const PhotoView& view, int scale, std::vector<uint32_t>& out, 
     // The polygons again, through the free camera.
     std::vector<Polygon> list, sorted;
     list.reserve(f.polys.size());
+    Rounding seen;  // the same for the hour and the weather: they find the place of each pixel from the camera
+    std::vector<std::array<int32_t, 16>> cameras(f.projs.size());
+    for (size_t i = 0; i < cameras.size() && sky_on(); i++) {
+        double m[16];
+        photo_mul(projs[i].data(), change[i].data(), m);
+        for (size_t k = 0; k < 16; k++) cameras[i][k] = int32_t(std::llround(std::clamp(m[k] * 4096, -2147483000.0, 2147483000.0)));
+    }
     constexpr double kClipLimit = 2147483000.0;
     for (const PhotoPoly& p : f.polys) {
         if (!perspective[p.proj] && view.hide_flat) continue;
@@ -5355,14 +5383,22 @@ bool photo_render(const PhotoView& view, int scale, std::vector<uint32_t>& out, 
             photo_apply(c, change[p.proj].data(), n);
             for (int k = 0; k < 4; k++) verts[i].clip[k] = int32_t(std::llround(std::clamp(n[k], -kClipLimit, kClipLimit)));
         }
+        if (sky_on()) seen.add(verts, p.count, p.attr, p.teximage, p.palette, &p.vp.x1, cameras[p.proj].data());
         Dropped why = Dropped::Culled;
         if (list.size() < kMostPolygons && clip_and_project(list, verts, p.count, p.attr, p.teximage, p.palette, p.vp, f.margin, why))
             list.back().piece = p.piece, list.back().host_tex = p.host_tex;
     }
     for (Polygon& p : list) p.w_depth = f.w_depth;
     sort_into(list, f.manual, sorted);
+    struct Sky {  // for this picture only, with all of its weather
+        explicit Sky(const smooth::Frame& frame) : from(frame.polys.empty() ? nullptr : &frame) { use(); }
+        ~Sky() { g_sky_from = nullptr, g_sky.ease = ease; }
+        void use() const { g_sky_from = from; }
+        const smooth::Frame* from;
+        const float ease = std::exchange(g_sky.ease, 0.0f);
+    } const sky(seen.frame);
 
-    if (g_backend) {
+    if (g_backend && (!sky_on() || g_backend->draws_sky())) {
         width = (kScreenWidth + 2 * f.margin) * scale;
         height = kScreenHeight * scale;
         const int samples = fitting_samples(scale, f.margin);
@@ -5376,6 +5412,7 @@ bool photo_render(const PhotoView& view, int scale, std::vector<uint32_t>& out, 
         }
         g_backend = nullptr;  // the processor draws this one, and the game's from the next on
         gpu3d_backend_failed();
+        sky.use();  // the game's picture was drawn again meanwhile
     }
     // Set the planes in use aside, draw, then put them back.
     const int saved_scale = g_scale, saved_margin = g_margin, saved_w = g_width, saved_h = g_height;
@@ -5489,9 +5526,12 @@ void gpu3d_state(StateIo& io) {
         tween_restart();  // in-between frames resume from the next 3D frame
         clear_tex_cache();
         g_lifted.clear(), g_tween_lifted.clear();  // of the game before
-        g_round_building.clear(), g_round_frozen.clear(), g_round_front.clear();  // not saved: from the next 3D frame on
+        g_round_building.clear(), g_round_frozen.clear(), g_round_front.clear();  // saved for the sky only: else from the next 3D frame on
     }
-    if (!io.loading()) restore_native();
+    // A rewind state has the list the picture is drawn from: the copy at the DS's size is made again when it is asked for.
+    const bool copy_later = io.light() && g_front_list_valid && (g_scale_shown > 1 || g_backend_front);
+    if (io.loading()) g_native_changed = false;
+    else if (!copy_later) restore_native();
     io.section("GPU3");
     sync_all(io, gx.matrix_mode, gx.proj, gx.model, gx.dir, gx.texm, gx.proj_slot, gx.model_stack, gx.dir_stack,
              gx.tex_slot, gx.proj_sp, gx.model_sp, gx.tex_sp, gx.stack_error, gx.clip, gx.clip_stale);
@@ -5501,9 +5541,24 @@ void gpu3d_state(StateIo& io) {
     sync_all(io, gx.building, gx.vertex_total, gx.frozen, gx.render_due);
     sync_all(io, gx.fifo_ids, gx.fifo_ids_left, gx.fifo_args, gx.port_args, gx.port_id);
     sync_all(io, gx.box_visible, gx.pos_out, gx.vec_out);
+    // The hour and the weather need the corners of the picture they are painted on: without them, the first one after a
+    // load, and each one of the rewind, would be as bright as the game's.
+    uint8_t with_corners = sky_on();
+    io.value(with_corners);
+    if (with_corners) {
+        for (Rounding* r : {&g_round_building, &g_round_frozen, &g_round_front}) {
+            sync_all(io, r->frame.corners, r->frame.polys, r->frame.projs, r->of);
+            if (io.loading() && !r->sound()) return io.fail("bad 3D corners");
+        }
+    }
     if (io.loading()) {  // saved pointers mean nothing now
         for (std::vector<Polygon>* list : {&gx.building, &gx.frozen}) {
             // A state of another session: what the host drew with its own pictures is left out until the next 3D frame.
+            std::vector<uint32_t>& of = (list == &gx.building ? g_round_building : g_round_frozen).of;
+            if (!io.light() && of.size() == list->size()) {
+                size_t at = 0;
+                std::erase_if(of, [&](uint32_t) { return (*list)[at++].host_tex != 0; });
+            }
             if (!io.light()) std::erase_if(*list, [](const Polygon& p) { return p.host_tex != 0; });
             forget_render_pointers(*list, io.light());
         }
@@ -5521,7 +5576,9 @@ void gpu3d_state(StateIo& io) {
         if (g_back.color.size() == f.color.size()) f = g_back;  // as draw_native_back left it
         sync_all(io, native, f.color, f.alpha, g_native.color, g_native.alpha);
     } else if (redraw) {
-        io.value(g_native_stale);
+        uint8_t stale = g_native_stale || g_native_changed;
+        io.value(stale);
+        if (io.loading()) g_native_stale = stale;
         sync_all(io, g_front_list_margin, g_front_list, g_native.color, g_native.alpha);
     } else {
         sync_all(io, g_scale_shown, g_front.color, g_front.alpha, g_native.color, g_native.alpha);
@@ -5556,7 +5613,11 @@ void gpu3d_state(StateIo& io) {
         // Drawn again at the resolution chosen now, as the game had drawn it.
         forget_render_pointers(g_front_list, true);
         g_front_list_valid = true;
-        if (backend_draws() && backend_scene(g_front_list, g_front_list_margin, 0)) {
+        const auto by_backend = [] {
+            const Rounded rounded(g_front_list, g_round_front, g_front_list_margin);
+            return backend_scene(g_front_list, g_front_list_margin, 0);
+        };
+        if (backend_draws() && by_backend()) {
             g_backend_front = true;
             g_back_native = g_front_compared = false;
             g_scale = g_scale_shown = g_scale_wanted;
@@ -5642,6 +5703,8 @@ void gpu3d_set_sky(const sky::Look& look, bool match, uint32_t place, bool ready
     if (place != shown) g_sky.tracks.clear(), g_sky.pitch.clear(), g_sky.forget_mist();  // the footprints of another place
     shown = place, g_sky_look = look, g_sky_match = match, g_sky_ready = ready;
 }
+bool gpu3d_sky_by_processor() { return sky_on() && g_scale_shown > 1 && !backend_draws(); }
+void gpu3d_set_sky_ease(float ease) { g_sky.ease = ease; }
 void gpu3d_set_smooth_models(bool on) { g_smooth_models = on; }
 void gpu3d_set_clean_textures(bool on, bool wait) { g_clean_textures = on, g_clean_wait = wait; }
 void gpu3d_set_redraw(bool on) { g_redraw_sprites = on; }

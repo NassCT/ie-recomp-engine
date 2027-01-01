@@ -26,8 +26,8 @@ constexpr uint32_t kPoll = per_game(0x02038D48u, 0x02038CDCu);       // (manager
 constexpr uint32_t kSummary = per_game(0x02038DACu, 0x02038D40u);    // (manager, slot, 0x80 bytes written): 0 read
 constexpr uint32_t kTeamLevel = per_game(0x0206B4B8u, 0x0206C2A8u);  // (tables, side), as the summary has it
 constexpr uint32_t kMembers = per_game(0x0207AA94u, 0x0207C0E4u);
-// How the game asks for the scene: 0 from the field's menu. The title's load, the story's own question and the wireless
-// games are others, with the cartridge's screen.
+// How the game asks for the scene: 0 from the field's menu, 1 when the story offers to save (the DS asks first, then shows the
+// same card, and the scene leaves nothing behind it). The title's load and the wireless games are others, with the cartridge's screen.
 constexpr uint32_t kUse = 0x64;
 constexpr int32_t kNoSave = -127;  // of kSummary
 
@@ -54,7 +54,7 @@ void read_summary(const Game& game, save::Page& p) {
     for (uint32_t i = 0; i < uint32_t(save::kSummaryWords); i++) p.summary[i] = p.any ? rd32(kScratch + 4 * i) : 0;
 }
 
-bool wanted() { return !rd32(asked() + kUse) && field_menu_asks() && !in_match(); }
+bool wanted() { return rd32(asked() + kUse) <= uint32_t(theme_on() != PageTheme::None) && field_menu_asks() && !in_match(); }
 void forget() { g_other_state = true; }
 
 void write(const Game& game, save::Page& p) {
@@ -101,7 +101,7 @@ void frame(const Game& game, const PageInput& in) {
         }
     } else if (p.step == SaveStep::Writing) {
         write(game, p);
-    } else if (p.frames >= kFadeFrames) {
+    } else if (p.frames >= (rd32(asked() + kUse) ? save::kReadFrames : kFadeFrames)) {  // a button that hurried the words does not answer
         const list::Result r = in.area >= 0 ? save::click(p, in.area, further(p)) : save::press(p, in.pressed, further(p));
         sound(game, uint32_t(r.sound));
         if (r.leave) {

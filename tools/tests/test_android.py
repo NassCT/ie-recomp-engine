@@ -807,6 +807,33 @@ class AndroidJavaBridgeTest(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("ok", run.stdout)
 
+    def test_app_update_keeps_the_player_files(self):
+        java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
+        sources = [java_root / name for name in (
+            "ModuleManifest.java", "ModuleStore.java", "GameLaunchConfig.java",
+            "PrepareKit.java", "PreparationNotices.java", "PreparationOrigin.java",
+            "ModuleReplacement.java", "GameSession.java")]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            comp = subprocess.run(
+                ["javac", "--release", "8", "-encoding", "UTF-8", "-Xlint:all,-options", "-Werror",
+                 "-d", tmp, *map(str, sources), str(ROOT / "tools" / "tests" / "java" / "AppUpdateTest.java")],
+                capture_output=True, text=True)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            pak = _fake_pak(folder / "ie1.pak", b"YEEF")
+            arguments = [str(folder / "work")]
+            (folder / "work").mkdir()
+            for version in ("0.1.65", "0.1.66"):
+                library = folder / "libie1.so"
+                library.write_bytes(b"\x7fELF" + os.urandom(2048))
+                bundle = folder / f"{version}.iemod"
+                _android().pack_module("ie1", library, bundle, pak, engine_ver=version, include_achievements=False)
+                arguments += [version, str(bundle)]
+            run = subprocess.run(["java", "-Xmx128m", "-cp", tmp, "io.github.nassct.ierecomp.AppUpdateTest", *arguments],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("ok", run.stdout)
+
     def test_pending_cartridge_fd_ownership(self):
         java_root = ROOT / "android" / "app" / "src" / "main" / "java" / "io" / "github" / "nassct" / "ierecomp"
         with tempfile.TemporaryDirectory() as tmp:

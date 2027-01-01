@@ -31,7 +31,18 @@ Things to know about the original compiler (CodeWarrior for ARM9):
 Notes that check.py may ask for (one per line in the C, exactly):
 `// @args f N` f takes a variable number of arguments, N here. `// @icall N`  calls through pointers take N arguments. `// @in f ARG BYTES` / `// @out f ARG BYTES`: argument ARG (0-based) of f points to a local that f
 reads / fills (use `*` as f for a call through a pointer). Put the real size of the local.
-Be honest with these notes: too small a size or N hides mistakes.
+`// @ret f LO HI` / `// @ret f below N`: f only answers from LO to HI, or from 0 to its argument N not included (a count, a dice); say why beside it.
+`// @unset ADDR r6` / `// @unset ADDR sp+16 8` (for in_game.py only): the game reads this value before setting it.
+Be honest with these notes: too small a size or N hides mistakes. One real case: a local noted as one point of 8 bytes was the two
+posts of a goal, 16 bytes. check.py said OK, a whole match did not.
+When check.py says that a `void` function only reached through pointers ends with another r0, look at who calls it: it may return something.
+
+## In the real game
+
+`in_game.py` builds the game with every function found, beside the original code, and plays the same recorded keys with each
+(`build`, `record`, `compare`, `find`; its first lines say how). `compare` looks at a picture out of 20, all the sound and the save.
+`find` names the function that makes the first difference. check.py comes first, this comes last: both have seen mistakes that the
+other had not.
 
 If the function is not C (hand-written assembler: mrc/mcr/msr/swi, protection code that computes its own address, thumb BIOS calls), write nothing and list it
 as "asm". If after 6 tries it still differs, list it as "failed" with a line on why. Never change check.py, ds.py, game.h or another function's file.

@@ -21,6 +21,7 @@
 #include <ntr/mod_settings.h>
 
 #include "known_dumps.h"  // NTR_GAME_TITLE and NTR_FILE_STEM
+#include "safe_file.h"
 
 
 namespace ntr {
@@ -93,6 +94,8 @@ resolution_3d = 2
 interpolate_3d = false
 ; Smoothed 3D textures (bilinear filter; the DS does not filter). Only with resolution_3d above 1.
 smooth_textures = false
+; The game's slow fades in small steps instead of the DS's 16 (false: as on the DS).
+smooth_fades = true
 ; Open in full screen (the "fullscreen" shortcut switches).
 fullscreen = true
 ; Image scaling: nearest (the DS's pixels) or lcd (with the DS screen's grid).
@@ -465,6 +468,8 @@ interpolate_3d = false
 ; Textures de la 3D lissées (filtre bilinéaire ; la DS ne filtre pas). Seulement avec
 ; resolution_3d au-dessus de 1.
 smooth_textures = false
+; Les fondus lents du jeu par petits crans au lieu des 16 de la DS (false : comme sur la DS).
+smooth_fades = true
 ; Ouvrir en plein écran (le raccourci "fullscreen" bascule).
 fullscreen = true
 ; Agrandissement de l'image : nearest (les pixels de la DS) ou lcd (avec la grille de l'écran DS).
@@ -890,29 +895,6 @@ bool parse_int_strict(const std::string& raw, int& out) {
     return true;
 }
 
-bool write_whole(const std::string& path, const char* data, size_t size) {
-    if (path.empty()) return false;
-    const std::filesystem::path target = fs_path(path);
-    std::filesystem::path tmp = target;
-    tmp += ".tmp";
-    FILE* file = open_file(tmp, "wb");
-    if (!file) return false;
-    bool ok = (size == 0 || std::fwrite(data, 1, size, file) == size);
-    if (ok) ok = std::fflush(file) == 0;
-    ok = (std::fclose(file) == 0) && ok;
-    std::error_code ec;
-    if (ok) {
-        std::filesystem::rename(tmp, target, ec);
-        ok = !ec;
-    }
-    if (!ok) {
-        std::error_code rm_ec;
-        std::filesystem::remove(tmp, rm_ec);
-        return false;
-    }
-    return true;
-}
-
 }  // namespace
 
 // Files from before video.widescreen = off|16:9|21:9: the wide (16:9) and ultrawide (21:9)
@@ -1003,11 +985,10 @@ void hide_trials(Config& config) {
 
 }  // namespace
 
-bool config_load(const std::string& path, Config& out) {
+namespace {
+void take_settings(const std::string& path, std::istream& file, Config& out) {
     out = defaults();
     out.path = path;
-    std::ifstream file(fs_path(path));
-    if (!file) return false;
     read_ini(file, true, out);
     // Files from before video.layout: wide_layout = true was the hybrid layout, false the
     // stacked one.
@@ -1026,6 +1007,31 @@ bool config_load(const std::string& path, Config& out) {
     migrate_defaults(out);
     hide_trials(out);
     NTR_LOG("[config] settings from %s\n", path.c_str());
+}
+}  // namespace
+
+bool config_load(const std::string& path, Config& out) {
+    std::ifstream file(fs_path(path));
+    if (file) return take_settings(path, file, out), true;
+    out = defaults();
+    out.path = path;
+    return false;
+}
+
+bool config_load_kept(const std::string& path, Config& out, ConfigFile& found) {
+    using safe_file::State;
+    std::string text;
+    const State state = safe_file::load(fs_path(path), text, safe_file::whole_ini);
+    found = state == State::Repaired ? ConfigFile::Repaired : state == State::Lost ? ConfigFile::Lost : ConfigFile::Whole;
+    if (state == State::Missing) {
+        out = defaults();
+        out.path = path;
+        return false;
+    }
+    std::istringstream file(state == State::Lost ? std::string() : text);
+    take_settings(path, file, out);
+    if (found != ConfigFile::Whole)
+        NTR_LOG("[config] %s was damaged (kept beside it as .damaged): %s\n", path.c_str(), state == State::Lost ? "the defaults" : "the last good copy");
     return true;
 }
 
@@ -1047,26 +1053,7 @@ bool ini_load(const std::string& path, Config& out) {
 }
 
 bool config_write_default(const std::string& path) {
-    if (path.empty()) return false;
-    const std::filesystem::path target = fs_path(path);
-    std::filesystem::path tmp = target;
-    tmp += ".tmp";
-    FILE* file = open_file(tmp, "wb");
-    if (!file) return false;
-    const std::string text = for_version(default_text());
-    std::fwrite(text.data(), 1, text.size(), file);
-    bool ok = std::ferror(file) == 0 && std::fflush(file) == 0;
-    ok = (std::fclose(file) == 0) && ok;
-    std::error_code ec;
-    if (ok) {
-        std::filesystem::rename(tmp, target, ec);
-        ok = !ec;
-    }
-    if (!ok) {
-        std::error_code rm_ec;
-        std::filesystem::remove(tmp, rm_ec);
-        return false;
-    }
+    if (path.empty() || !safe_file::write(fs_path(path), for_version(default_text()))) return false;
     NTR_LOG("[config] wrote the default settings to %s\n", path.c_str());
     return true;
 }
@@ -1153,6 +1140,10 @@ bool config_save(const std::string& path, const Config& config) {
             const std::string key = strip(line.substr(0, equals));
             const std::string value = config.get(section, key);
             raw = key + " =" + (value.empty() ? std::string() : " " + value);
+            // A trial that is in no menu and not in the default text: kept as the player wrote it (match_rules.h).
+            if (section == "game" && key == "match_difficulty") {
+                if (const std::string rules = config.get("game", "match_rules"); !rules.empty()) raw += "\nmatch_rules = " + rules;
+            }
         }
         text += raw + "\n";
     }
@@ -1162,7 +1153,11 @@ bool config_save(const std::string& path, const Config& config) {
         if (starts_with(key, prefix.c_str()) && !entry.value.empty())
             text += key.substr(prefix.size()) + " = " + entry.value + "\n";
     }
-    return write_whole(path, text.data(), text.size());
+    return !path.empty() && safe_file::write(fs_path(path), text, safe_file::Flush::No);  // one a step of a slider; there is a good copy (config_keep_copy)
+}
+
+void config_keep_copy(const std::string& path) {
+    if (!path.empty()) safe_file::keep_copy(fs_path(path), safe_file::whole_ini);
 }
 
 void Config::warn(const Entry& entry, const std::string& message) const {

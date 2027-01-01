@@ -120,6 +120,11 @@ class PauseMenuGamepadTest(unittest.TestCase):
         self.assertIn("game resumed", log)  # B / Circle closed it
         return ini.read_text()
 
+    def test_view_and_menu_together(self):
+        # Steam keeps the Xbox / PS / Home button: both orders open the menu, and both close it (pad_holds.h).
+        for first, second in (("back", "start"), ("start", "back")):
+            self.play("sound", f"xboxone,300-312:{first};302-312:{second};m30-36:{first};m32-36:{second}")
+
     def test_playstation_pad(self):
         # Sound page; right: from Resume into the page, on its first item (the mute button); Cross: on, Cross: off;
         # right: the volume; right, right, left: 40; Circle: back to the Sound tab; Circle: resume.

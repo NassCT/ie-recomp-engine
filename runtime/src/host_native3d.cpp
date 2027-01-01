@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <string_view>
+#include <utility>
 
 #include <SDL3/SDL.h>
 
@@ -16,6 +18,7 @@
 #include "native3d_watch.h"
 #include "ntr/common.h"
 #include "runtime.h"
+#include "test_3d_message.h"
 
 #ifndef NTR_ENGINE_VERSION  // given by the build; a check of one file alone has none
 #define NTR_ENGINE_VERSION "0.0.0"
@@ -235,8 +238,25 @@ struct Test {
     Gpu3dCompare compare = nullptr;
     int compare_every = 1;
     uint64_t pictures = 0, wrong_pictures = 0, wrong_pixels = 0, pixels = 0, card_ns = 0;
+    size_t start = 0;       // of this test in `text`
+    bool done = false;      // test_tick has not said so yet
+    uint32_t made_up_wrong = 0, sizes_wrong = 0;  // made-up frames, sizes
+    std::string times, summary;  // the times at x1 and x4, in the line to read first
 };
 Test g_test;
+
+constexpr uint64_t kFewestPlayed = 120;  // pictures, of the 600 or so of a whole test
+
+// The line to read first in a message.
+std::string test_summary(bool card, bool stopped) {
+    if (!card) return "In short: the graphics card cannot draw the 3D here." + g_test.times;
+    std::string out = "In short: ";
+    if (stopped) out += "the graphics card STOPPED.";
+    else if (g_test.wrong_pixels || g_test.made_up_wrong || g_test.sizes_wrong) out += "DIFFERENT pictures.";
+    else if (g_test.pictures < kFewestPlayed) out += "same pictures so far, but NOT ENOUGH were compared while playing (menu opened, or no 3D).";
+    else out += "same pictures.";
+    return out + g_test.times;
+}
 
 bool save_test() {
     std::ofstream out(fs_path(g_test.path), std::ios::binary);
@@ -298,6 +318,7 @@ bool test(const std::string& path, const std::string& title) {
     g_test = {};
     g_test.path = path;
     if (!earlier.empty()) g_test.text = earlier + "\n";
+    g_test.start = g_test.text.size();
     g_test.was_active = was_active;
     // Saved at each step: what is known stays if the driver takes the game down.
     add_line("3D test, %s, engine %s, %s", title.c_str(), NTR_ENGINE_VERSION, SDL_GetPlatform());
@@ -321,6 +342,7 @@ bool test(const std::string& path, const std::string& title) {
             sum += differ;
             worst = std::max(worst, differ);
         }
+        g_test.made_up_wrong = wrong;
         add_line("Made-up frames: %u drawn, %u with differences, %.1f pixels per million, %.1f in the worst", frames, wrong,
                  sum * 1e6 / frames, worst * 1e6);
     }
@@ -332,11 +354,18 @@ bool test(const std::string& path, const std::string& title) {
         Gpu3dMeasure soft, hard;
         gpu3d_measure(nullptr, scale, 1, soft);
         const bool drawn = card && last_ms < kLongestCardMs && gpu3d_measure(card, scale, 1, hard);
+        if (scale == 1 || scale == 4) {
+            char part[96];
+            if (drawn) std::snprintf(part, sizeof part, " x%d: processor %.1f ms, graphics card %.1f ms.", scale, soft.processor_ms, hard.processor_ms + hard.card_ms);
+            else std::snprintf(part, sizeof part, " x%d: processor %.1f ms.", scale, soft.processor_ms);
+            g_test.times += part;
+        }
         if (!drawn) {
             add_line("x%-3d | %8.2f |        - |        - |        -", scale, soft.processor_ms);
             continue;
         }
         add_line("x%-3d | %8.2f | %8.2f | %8.2f | %8.1f", scale, soft.processor_ms, hard.processor_ms, hard.card_ms, hard.differ_ppm);
+        g_test.sizes_wrong += hard.differ_ppm > 0;
         last_ms = hard.card_ms;
     }
     last_ms = 0;
@@ -347,7 +376,11 @@ bool test(const std::string& path, const std::string& title) {
         last_ms = hard.card_ms;
     }
     saved = save_test();
-    if (!card) return saved;
+    if (!card) {
+        g_test.summary = test_summary(false, false);
+        g_test.done = true;
+        return saved;
+    }
     // From here on the game goes on, test_tick ends it.
     if (own) g.renderer = std::move(own);
     g_test.samples = gpu3d_supersampling();
@@ -376,14 +409,16 @@ void finish_test() {
     g_gpu3d_compare_every = g_test.compare_every;
     gpu3d_set_supersampling(g_test.samples);
     if (!g_test.was_active) gpu3d_set_backend(nullptr);
+    g_test.summary = test_summary(true, stopped);
+    g_test.done = true;
     save_test();
 }
 }  // namespace
 
 bool test_tick(std::string& text) {
-    if (!g_test.frames_left || (--g_test.frames_left && active())) return false;
-    finish_test();
-    text = g_test.text;
+    if (g_test.frames_left && (!--g_test.frames_left || !active())) finish_test();
+    if (!std::exchange(g_test.done, false)) return false;
+    text = test_3d_message(g_test.summary, std::string_view(g_test.text).substr(g_test.start));
     return true;
 }
 

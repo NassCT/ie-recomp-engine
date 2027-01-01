@@ -164,6 +164,7 @@ const Page native::kPassPage = {kScene, wanted, frame, forget, off, false, 0x5D}
 bool native_pass_view(PassView& v) {
     if (!page_shown(kScene)) return false;
     v = {};
+    v.theme = theme_on();
     v.dark = 1;
     pass::Page p = load_kept<pass::Page>();
     if (p.mark != kMark) return true;

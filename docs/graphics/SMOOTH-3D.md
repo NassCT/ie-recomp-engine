@@ -70,8 +70,6 @@ A new texture takes about 2 ms (32 x 32), 8 ms (64 x 64), 38 ms (128 x 128) or 1
 
 With `NTR_TRIALS=1`, F10 shows the game as on the DS, and F10 again as in the settings (`as_on_ds` in `host.cpp`). The 3D goes to the DS's size, which leaves out all that only acts above it (the three options here, the weather, mods' large textures), the letters are the DS's, with no filter and no anti-aliasing. The widescreen stays, so that the two pictures have the same things at the same place: the one before fades over the new one in a third of a second (with a second window or one of our own pages, the change is at once). No setting changes, nothing is written, the game does not stop. Opening the pause menu goes back to the settings' picture. Off on phones and during a goal replay or the benchmark. `NTR_AS_ON_DS=900,1200` does it at those frames, for tests.
 
-At the DS's size in widescreen, the last column on the right can show what is behind the picture, dark: so it was before, with `resolution_3d = 1`.
-
 ## Seeing it
 
 ```

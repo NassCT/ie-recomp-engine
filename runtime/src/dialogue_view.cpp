@@ -451,6 +451,20 @@ int sprites_after(IeHookCall*, void*) {
     return IE_HOOK_CONTINUE;
 }
 
+// The game writes a name some pictures before it has the face, and ours has them side by side: the name waits for it, no
+// longer than until the line starts.
+struct {
+    std::string name;
+    uint64_t picture = 0, face = 0;  // 0: none
+} g_shown;
+
+void together(DialogueView& out) {
+    const uint64_t face = out.face ? out.face->id : 0, picture = out.name_picture ? out.name_picture->id : 0;
+    const bool early = !out.shown && !out.answer_count && face == g_shown.face;
+    if (early && !g_shown.picture && (out.name != g_shown.name || picture)) out.name = face ? g_shown.name : std::string(), out.name_picture = nullptr;
+    g_shown = {out.name, out.name_picture ? out.name_picture->id : 0, face};
+}
+
 }  // namespace
 
 void dialogue_view_frame(DialogueStyle style, bool jumped, bool redrawn) {
@@ -460,6 +474,7 @@ void dialogue_view_frame(DialogueStyle style, bool jumped, bool redrawn) {
     if (jumped) {
         g_name_age = -1, g_name_known = false;  // the name given last is not the one of this line
         g_said.fill({});
+        g_shown = {};
         g_places.clear();
         g_framed = true;  // it may be going away
         g_drawn = read_kinds(), g_drawing = !g_drawn.empty(), g_moment = moment_now();  // it may have been drawing its sprites
@@ -507,7 +522,7 @@ bool dialogue_open() {
 bool dialogue_view(DialogueView& out, bool page) {
     out = {};
     std::vector<Gpu3dLifted> lifted = gpu3d_lifted();
-    if (lifted.empty()) return false;
+    if (lifted.empty()) return g_shown = {}, false;
     const int moment = lifted.front().piece >> 4;
     Said& said = g_said[size_t(moment)];
     if (said.moment != moment) listen(said, moment);  // a savestate has just been loaded
@@ -539,7 +554,7 @@ bool dialogue_view(DialogueView& out, bool page) {
         const float tw = float(piece.picture->w / kZoom), th = float(piece.picture->h / kZoom);
         piece.u0 = p.u0 / tw, piece.u1 = p.u1 / tw, piece.v0 = p.v0 / th, piece.v1 = p.v1 / th;
     }
-    if (!frame && !sharp) return false;  // the face goes away after the box: ours has it inside
+    if (!frame && !sharp) return g_shown = {}, false;  // the face goes away after the box: ours has it inside
     out.open = std::clamp(right / 256, 0.0f, 1.0f);
     out.light = gpu2d_light();
     if (!letters && !page) out.shown = 0;  // while the box opens, the count is still that of the page before
@@ -579,6 +594,7 @@ bool dialogue_view(DialogueView& out, bool page) {
         if (out.answer_count == 2 && said.yes_no) out.answers = yes_and_no();
     }
     if (int(out.answers.size()) != out.answer_count) out.answers.clear();  // the game's own picture then
+    if (!sharp && !page) together(out);
     return true;
 }
 

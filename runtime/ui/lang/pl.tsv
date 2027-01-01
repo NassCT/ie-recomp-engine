@@ -733,6 +733,7 @@ Leave the group	Opuść grupę
 No friend yet. Choose a player on the map or in the Players tab to add them; you can also add a friend by name in the launcher.	Nie masz jeszcze żadnych znajomych. Wybierz gracza na mapie lub w zakładce Gracze, aby go dodać; możesz również dodać znajomego, wpisując jego nazwę w launcherze.
 %d new message	%d nowa wiadomość
 %d new messages	Nowe wiadomości: %d
+Mods not used, or only in part: %s. Each one is damaged, missing or made for another version of the game.	Mody nieużywane lub użyte tylko częściowo: %s. Są uszkodzone, brakuje ich lub są do innej wersji gry.
 Mods off online: %s. Everyone plays the same game.	Wyłączone mody w trybie online: %s. Wszyscy grają w tę samą grę.
 The game's data is not the one of the original cartridge, so the game did not start online.	Dane gry nie pochodzą z oryginalnego kartridża, więc gra nie uruchomiła się w trybie online.
 The game package was changed or is damaged. Delete it, then prepare the game again from your cartridge. Your online progress is safe.	Pakiet gry został zmodyfikowany lub jest uszkodzony. Usuń go, a następnie ponownie przygotuj grę z kartridża. Twoje postępy w trybie online są bezpieczne.
@@ -1516,3 +1517,11 @@ Restart the game for this change. Quick saves made with the train and without it
 In your save of %s, the station is still closed: go on with the story there.	W twoim zapisie gry %s stacja jest jeszcze zamknięta: kontynuuj tam fabułę.
 You came by train: it runs until you close both games.	Trwa podróż pociągiem: kursuje, dopóki nie zamkniesz obu gier.
 The train cannot run with the mods in use.	Pociąg nie może kursować z używanymi modami.
+The game cannot save: its folder is read-only, or the disk is full.	Gra nie może zapisywać: jej folder jest tylko do odczytu albo dysk jest pełny.
+Gamepad unplugged	Kontroler odłączony
+Your settings file was damaged: the last good copy was taken back.	Plik ustawień był uszkodzony: przywrócono ostatnią dobrą kopię.
+Your settings file was damaged: the default settings are back.	Plik ustawień był uszkodzony: przywrócono ustawienia początkowe.
+The graphics card stopped answering. The game goes on.	Karta graficzna przestała odpowiadać. Gra toczy się dalej.
+The graphics card stopped answering. The game is now drawn without it, more slowly.	Karta graficzna przestała odpowiadać. Gra jest teraz rysowana bez niej, wolniej.
+The graphics card stopped answering: the game had to start again.	Karta graficzna przestała odpowiadać: gra musiała uruchomić się ponownie.
+%s and %s pressed together open this menu too.	%s i %s naciśnięte razem też otwierają to menu.

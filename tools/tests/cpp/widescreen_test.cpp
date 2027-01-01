@@ -486,6 +486,31 @@ void test_gx_widescreen_clipping_and_render() {
     gpu3d_frame_start();
 }
 
+// A ground that goes on past both edges covers the last columns too, whatever its distance (clip w) is.
+void test_gx_wide_edges_covered() {
+    gpu3d_init();
+    gpu3d_set_scale(1);
+    gx_viewport(0, 0, 255, 191);
+    for (const int margin : {kWide1610Margin, kWideMargin, kUltrawideMargin}) {
+        for (const int w : {4096, 4099, 4401, 5003, 7919, 9001}) {
+            gpu3d_set_widescreen(margin);
+            load_identity_camera();
+            gx_cmd(0x10, 0);  // the projection: w is a constant
+            const int32_t m[16] = {4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, w};
+            gx_load_mtx44(m);
+            gx_cmd(0x10, 1);
+            emit_ndc_triangle(-7.9, -7.9, 7.9, -7.9, 0.1, 7.9);
+            gx_cmd(0x50, 0);
+            gpu3d_frame_start();
+            const uint8_t* alpha = gpu3d_hi_row_alpha(150);
+            expect(alpha[0] == 31, "the first column of a widened frame is covered");
+            expect(alpha[kScreenWidth + 2 * margin - 1] == 31, "the last column of a widened frame is covered");
+        }
+    }
+    gpu3d_set_widescreen(0);
+    load_identity_camera();
+}
+
 void test_wide_touch_tracker() {
     WideTouchTracker t;
     // Quick tap at 270 with 1-frame game lag and ADC right-edge rounding to 254.
@@ -1314,6 +1339,7 @@ void test_pages_and_menus() {
 int main() {
     test_gx_box_test_widescreen();
     test_gx_widescreen_clipping_and_render();
+    test_gx_wide_edges_covered();
     test_wide_touch_tracker();
     test_touch_mapping_and_clamping();
     test_wide_touch_hooks();

@@ -200,6 +200,13 @@
 #define NTR_MATCH_FN_SHOT_RANGE 0x0214459Cu  // (match, player): how far he may shoot from; the game's AI: 0.8 of ours
 #define NTR_MATCH_FN_SHOT_KIND 0x0207168Cu   // (match, n): 0: an ordinary shot
 #define NTR_MATCH_FN_DRIBBLE "ov094:0x0217aef0"  // (match, player, place, flags): where the holder the game plays runs
+// The rules that can be changed (match_rules.cpp): Match_DuelPower, the list of bonuses (match, n), Match_ResolveDuel
+// (match, player, -, duel, distance) and the range of the shots
+#define NTR_MATCH_FN_POWER_HOOK "0x0206a130"
+#define NTR_MATCH_FN_BONUS "0x0206ce8c"
+#define NTR_MATCH_FN_RESOLVE "ov094:0x0217da60"
+#define NTR_MATCH_FN_RANGE_HOOK "ov015:0x021445c8"
+#define NTR_MATCH_FN_TIRED 0x0207B974u         // (match, player): under 20 % of his FP
 
 // What the closed online services gave (closed_services.cpp, docs/modding/CLOSED-SERVICES.md).
 #define NTR_GIFTS 0x020CAD48u  // 4 bytes of the save's copy: items 1-8, ?, players, items 101-108

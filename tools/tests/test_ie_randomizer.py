@@ -185,6 +185,14 @@ class RandomizerTest(unittest.TestCase):
                 changed += a["uid"] != b["uid"]
         self.assertGreater(changed, 3)
 
+    def test_replaced_captain(self):
+        """Without keep_captains, who takes the captain's place leads the team."""
+        edits, _ = rz.randomize(make_doc(), "seed", {"keep_captains": False, "chaos_opponents": True})
+        after = applied(self.doc, edits)
+        for t, u in zip(self.doc["teams"][1:], after["teams"][1:]):
+            self.assertEqual(u["captain"], u["members"][0]["uid"])
+        self.assertNotEqual([t["captain"] for t in after["teams"]], [t["captain"] for t in self.doc["teams"]])
+
     def test_formations_kits(self):
         allowed = rz.eleven_a_side(self.doc)
         self.assertEqual(allowed, [1, 2], "the minigame and the odd 3-5-2 are left out")

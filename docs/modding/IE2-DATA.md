@@ -301,7 +301,7 @@ and sorts by.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0x00 | 16 | Nickname ("Eager"; "???" for many) |
+| 0x00 | 16 | The short name again, as `unitbase.dat` 0x20 (all 2 063 players with a record): the index and the search sort by it |
 | 0x10 | 24 | Name, as `unitbase.dat` |
 | 0x28 | 1 | Element, the same as `unitbase.dat` 0x5A (all 2 400) |
 | 0x2A | 2 | The player's uid (`unitno.dat`; all 2 400) |
@@ -310,9 +310,8 @@ and sorts by.
 | 0x2E, 0x2F, 0x30, 0x34 | | ? (perhaps where and how a player is recruited) |
 
 The names are those of `unitbase.dat` for all 2 400 records (23 bytes at most); 2 064 players have a record, some
-several. `ie2_data.py` exports the nickname (`nickname`) and, on `apply`, writes the name, element and position
-of each player it changes to all its records here, with the nickname when given (`usearch.dat.bps`); so does the
-launcher's editor (0.1.26).
+several. `ie2_data.py` shows the short name kept here as `nickname` and, on `apply`, writes the name, short name,
+element and position of each player it changes to all its records here (`usearch.dat.bps`); so does the launcher's editor.
 
 ## Recruitment prices: `data_iz/logic/HeadhuntData.dat`, `data_iz/logic/ScoutData.dat`
 

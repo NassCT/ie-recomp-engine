@@ -54,6 +54,7 @@
 #include "line_layers.h"
 #include "pool.h"
 #include "runtime.h"
+#include "slow_fade.h"
 
 namespace ntr {
 
@@ -171,6 +172,7 @@ struct Engine {
     // The internal reference points of BG2 and BG3 (fixed point, 8 fractional bits), loaded
     // from BGxX/BGxY when written and at VBlank, moved by PB/PD after every line.
     int32_t ref_x[2] = {}, ref_y[2] = {};
+    uint8_t fade_lifted = 0;  // the level of the fade this picture is drawn without (slow_fade.h)
     uint32_t screen[kWidth * kHeight] = {};  // what the host gets at native size
     std::vector<uint32_t> big;               // the enlarged picture
     std::vector<BigLine> big_lines;
@@ -199,8 +201,13 @@ Engine g_engines[2] = {
 // Little-endian reads of the register block of an engine.
 struct Regs {
     const uint8_t* p;
-    explicit Regs(const Engine& e) : p(memory().io.data() + e.io_base) {}
+    const uint8_t lifted;
+    explicit Regs(const Engine& e) : p(memory().io.data() + e.io_base), lifted(e.fade_lifted) {}
     uint16_t h(uint32_t off) const { return uint16_t(p[off] | p[off + 1] << 8); }
+    // The fades: none when the window draws it (slow_fade.h).
+    uint16_t bld_y() const { return lifted ? 0 : h(kBldY); }
+    uint16_t bright() const { return lifted ? 0 : h(kMasterBright); }
+    uint16_t bright_shown() const { return lifted ? uint16_t(0x8000u | lifted) : h(kMasterBright); }  // for what is drawn over the veil
     uint32_t w(uint32_t off) const { return load32(p + off); }
 };
 
@@ -341,7 +348,7 @@ Effects read_effects(const Regs& r) {
     fx.targets2 = (cnt >> 8) & 0x3Fu;
     fx.eva = std::min<uint32_t>(alpha & 31u, 16);
     fx.evb = std::min<uint32_t>((alpha >> 8) & 31u, 16);
-    fx.evy = std::min<uint32_t>(r.h(kBldY) & 31u, 16);
+    fx.evy = std::min<uint32_t>(r.bld_y() & 31u, 16);
     return fx;
 }
 
@@ -1095,7 +1102,7 @@ void note_line(Engine& e, const Regs& r, uint32_t y, const Scanline& s, const bo
     BigLine& line = e.big_lines[y];
     line.with_3d = layered && s.bg0_3d && shown[0];
     line.with_text = layered && g_find_letters.load(std::memory_order_relaxed) && note_letters(e, r, s, shown, line);
-    line.bright = r.h(kMasterBright);
+    line.bright = r.bright();
     if (line.with_text) e.big_frame = true;
     if (!line.with_3d) {
         e.side_window_valid[y] = false;
@@ -1275,7 +1282,7 @@ void keep_layers(Engine& e, const Regs& r, uint32_t y, const Scanline& s, const 
     if (g_redraw) e.big_frame = true;
     std::memset(static_cast<void*>(&line), 0, sizeof line);  // compared as bytes
     line.layered = layered;
-    line.bright = r.h(kMasterBright);
+    line.bright = r.bright();
     for (int bg = 0; bg < 4; bg++) {
         if (layered && shown[bg] && !(bg == 0 && s.bg0_3d)) std::memcpy(d.layer[bg].row(int(y)), s.bg[bg], sizeof s.bg[bg]);
         else std::memset(d.layer[bg].row(int(y)), 0, sizeof s.bg[bg]);
@@ -1877,12 +1884,12 @@ void line_words(const Engine& e, const Regs& r, uint32_t y, uint32_t (&words)[kL
     int n = 0;
     words[n++] = r.w(kDispCnt);
     for (uint32_t at = kBgCnt; at < 0x60; at += 4) words[n++] = r.w(at);  // 22 of them
-    words[n++] = r.h(kMasterBright);
+    words[n++] = r.bright();
     for (int i = 0; i < 2; i++) words[n++] = uint32_t(e.ref_x[i]), words[n++] = uint32_t(e.ref_y[i]);
     words[n++] = words[0] & 0x1000 ? g_table[e.is_a() ? 0 : 1].line[y] : 0;
     words[n++] = uint32_t(noting(e.is_a())) | uint32_t(g_find_letters.load(std::memory_order_relaxed)) << 1 |
                  uint32_t(g_over_window.load(std::memory_order_relaxed)) << 2 | uint32_t(gpu3d_backend() != nullptr) << 3 |
-                 uint32_t(g_hide_map_words.load(std::memory_order_relaxed)) << 4 | uint32_t(g_words_wanted) << 5 |
+                 uint32_t(g_hide_map_words.load(std::memory_order_relaxed)) << 4 | uint32_t(g_words_wanted) << 5 | uint32_t(r.lifted != 0) << 6 |
                  uint32_t(g_hidden_layers.load(std::memory_order_relaxed)) << 8;
     static_assert(1 + (0x60 - kBgCnt) / 4 + 1 + 4 + 1 + 1 == kLineWords);
 }
@@ -2167,7 +2174,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
         e.left_out[y] = false;
         std::memset(s.composed, 0, sizeof s.composed);
         control_words_line(engine_a, y, s.composed, nullptr, nullptr, 0);
-        emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
+        emit(r.bright(), s.composed, s.top3d, kWidth, out);
         if (noting(engine_a)) note_line(e, r, y, s, shown, false);
         if (auto& frame = g_kept[engine_a ? 0 : 1]) frame->line[y].valid = false;  // drawn over, by what is not in its key
         if (g_redraw || g_keep_all) keep_layers(e, r, y, s, shown, false);
@@ -2206,7 +2213,7 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
             same = false;
         }
         if (same && kept->whole && !g_redraw && !g_keep_all) {
-            if (kept->composed) control_words_same_line(engine_a, y, kept->plain, r.h(kMasterBright));
+            if (kept->composed) control_words_same_line(engine_a, y, kept->plain, r.bright_shown());
             else control_words_no_line(engine_a);
             if (noting(engine_a)) e.big_frame |= e.big_lines[y].with_3d;
             move_ref_points(e, r);
@@ -2218,8 +2225,8 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
             std::memset(s.bg[0], 0, sizeof s.bg[0]);
             draw_3d_bg(r, y, s);
             compose_veiled(r, s, kept->veil);
-            control_words_line(engine_a, y, s.composed, s.mixed ? s.plain : nullptr, s.plain_weight, r.h(kMasterBright), 0);
-            emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
+            control_words_line(engine_a, y, s.composed, s.mixed ? s.plain : nullptr, s.plain_weight, r.bright_shown(), 0);
+            emit(r.bright(), s.composed, s.top3d, kWidth, out);
             if (noting(engine_a)) e.big_frame = true;
             move_ref_points(e, r);
             return;
@@ -2315,8 +2322,8 @@ void draw_line(Engine& e, bool engine_a, uint32_t y) {
     }
     e.left_out[y] = !composed;
     if (composed) {
-        control_words_line(engine_a, y, s.composed, s.mixed || s.dimmed ? s.plain : nullptr, s.plain_weight, r.h(kMasterBright), s.dimmed);
-        emit(r.h(kMasterBright), s.composed, s.top3d, kWidth, out);
+        control_words_line(engine_a, y, s.composed, s.mixed || s.dimmed ? s.plain : nullptr, s.plain_weight, r.bright_shown(), s.dimmed);
+        emit(r.bright(), s.composed, s.top3d, kWidth, out);
     } else {
         control_words_no_line(engine_a);
     }
@@ -2396,6 +2403,73 @@ void gpu2d_keep_frame(bool on) {
         for (Engine& e : g_engines) e.redraw.reset();
 }
 
+namespace {
+bool g_smooth_fades = false;
+
+struct Fade {
+    SlowFade slow;
+    float dark = 0;         // of the veil over this picture
+    uint32_t words[4] = {};  // at the first line
+    int left_alone = 0;      // frames: the registers changed between the lines, an effect of its own
+};
+Fade g_fades[2];  // by engine
+
+// DISPCNT, BLDCNT, BLDY, MASTER_BRIGHT
+void fade_words(const Engine& e, uint32_t (&words)[4]) {
+    const uint8_t* io = memory().io.data() + e.io_base;
+    words[0] = load32(io + kDispCnt);
+    words[1] = load32(io + kBldCnt) & 0xFFFF;
+    words[2] = io[kBldY] & 31u;
+    words[3] = load32(io + kMasterBright) & 0xFFFF;
+}
+
+// How far to black the whole picture of an engine is, 0 to 16; -1 when it is not all of it, or not by one thing.
+int whole_fade(const Engine& e, const uint32_t (&words)[4]) {
+    const uint32_t cnt = words[0], effects = words[1];
+    const int master = (words[3] & 31u) ? int(words[3] >> 14) : 0, effect = words[2] ? int(effects >> 6) & 3 : 0;
+    const bool layers = ((cnt >> 16) & 3u) == 1 && !(cnt & 0x80) && effect >= 2;  // the colour effects are those of the layers
+    if (master) return master == 2 && !layers ? int(std::min(words[3] & 31u, 16u)) : -1;
+    if (!layers) return 0;
+    const uint32_t shown = (cnt >> 8) & 0x1Fu;
+    // Towards white, in windows, with a layer left out, or one mixed with another.
+    if (effect != 3 || cnt & 0xE000u || (effects & shown) != shown || (effects >> 8) & 0x3Fu) return -1;
+    return effects & 0x20u || (palette_at(e.pal_base) & kRgb) == 0 ? int(std::min(words[2], 16u)) : -1;
+}
+
+// Before the lines of a picture. What the game reads back (a capture) has its own fade.
+void fades_begin() {
+    for (int i = 0; i < 2; i++) {
+        Engine& e = g_engines[i];
+        Fade& f = g_fades[i];
+        e.fade_lifted = 0;
+        f.dark = 0;
+        fade_words(e, f.words);
+        if (f.left_alone) f.left_alone--;
+        const int level = g_smooth_fades && !g_capture_on && !f.left_alone ? whole_fade(e, f.words) : -1;
+        if (level < 0) {
+            f.slow.reset();
+            continue;
+        }
+        const float dark = f.slow.frame(level);
+        if (level == 0 || level == SlowFade::kFull) continue;
+        e.fade_lifted = uint8_t(level);
+        f.dark = dark;
+    }
+}
+
+// Before each of the others.
+void fades_line() {
+    for (int i = 0; i < 2; i++) {
+        if (!g_engines[i].fade_lifted) continue;
+        uint32_t words[4];
+        fade_words(g_engines[i], words);
+        if (!std::equal(words, words + 4, g_fades[i].words)) g_fades[i].left_alone = 60;
+    }
+}
+}  // namespace
+
+void gpu2d_set_smooth_fades(bool on) { g_smooth_fades = on; }
+
 void gpu_render_line(uint32_t line) {
     if (g_keep_all) g_kept_lines = line == 0 ? 1 : g_kept_lines + 1;
     if (line == 0) {
@@ -2403,6 +2477,8 @@ void gpu_render_line(uint32_t line) {
         g_capture_on = load32(memory().io.data() + kDispCapCnt) & 0x80000000;
         if (g_capture_on) g_last_capture = g_picture_number.load(std::memory_order_relaxed);
     }
+    if (line == 0) fades_begin();
+    else fades_line();
     draw_line(g_engines[0], true, line);
     draw_line(g_engines[1], false, line);
     if (line != uint32_t(kHeight) - 1) return;
@@ -2685,6 +2761,8 @@ static void forget_drawn_over() {
     }
 }
 
+float gpu2d_fade_veil(int screen) { return g_fades[screen == 0 ? top_engine() : 1 - top_engine()].dark; }
+
 void gpu_vblank() {
     g_capture_on = false;
     g_picture_number.fetch_add(1, std::memory_order_relaxed);
@@ -2761,7 +2839,10 @@ bool gpu2d_3d_on_top() { return top_engine() == 0; }
 // The lines drawn so far in this frame, and what the enlarged picture needs of them.
 void gpu2d_state(StateIo& io) {
     io.section("GPU2");
-    if (io.loading()) forget_kept();
+    if (io.loading()) {
+        forget_kept();
+        for (Fade& f : g_fades) f = {};
+    }
     for (Engine& e : g_engines) {
         draw_left_out(e);
         io.value(e.ref_x);
