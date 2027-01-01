@@ -457,6 +457,62 @@ public final class ModuleStore {
         return config;
     }
 
+    /**
+     * The player removed this game: what its preparation on the phone kept for the next one goes
+     * too, whatever the kit (PhonePreparer). Not while a game is being prepared.
+     */
+    public void forgetCompiled(String moduleId) {
+        if (!ModuleManifest.isSafeModuleId(moduleId)) return;
+        try {
+            File[] kits = new File(filesRoot.getCanonicalFile(), "prepare").listFiles();
+            if (kits == null) return;
+            for (File older : kits) {
+                File[] works = ModuleManifest.isValidSha256Hex(older.getName()) ? older.listFiles() : null;
+                if (works == null) continue;
+                for (File work : works) {
+                    File made = new File(work, "obj/" + moduleId);
+                    if (made.isDirectory() && made.getCanonicalFile().equals(made)) deleteTreeForceWritable(made);
+                }
+            }
+        } catch (IOException ignored) {
+            // Only room is lost.
+        }
+    }
+
+    /**
+     * The player prepares again a game this very kit already made: something is wrong with it, so
+     * nothing compiled for it is trusted. Once for each installed module: a second try cut short
+     * goes on from what it compiled. After an update the kit is another one: nothing goes.
+     */
+    public void forgetCompiledWith(String gameCode, PrepareKit kit) {
+        try {
+            File[] modules = gameCode == null ? null : modulesRoot.listFiles();
+            if (modules == null) return;
+            for (File module : modules) {
+                String id = module.getName();
+                if (!PreparationOrigin.CURRENT.equals(preparationOriginStatus(id, kit))) continue;
+                ModuleManifest manifest = ModuleManifest.readFile(new File(module, MANIFEST_FILE));
+                if (!gameCode.equals(manifest.gameCode) || !ModuleManifest.isSafeModuleId(manifest.gameId)) continue;
+                File work = new File(filesRoot.getCanonicalFile(), "prepare/" + kit.fingerprint() + "/" + manifest.gameId);
+                File made = new File(work, "obj/" + id), done = new File(work, "again-" + id);
+                if (!made.isDirectory() || !made.getCanonicalFile().equals(made)) continue;
+                // Which installation it was done for: its date names it, and is compared to no other.
+                long installed = new File(module, PreparationOrigin.FILE).lastModified();
+                if (done.length() == 8) {
+                    try (java.io.DataInputStream in = new java.io.DataInputStream(new FileInputStream(done))) {
+                        if (in.readLong() == installed) continue;
+                    }
+                }
+                if (!deleteTreeForceWritable(made)) continue;
+                try (java.io.DataOutputStream out = new java.io.DataOutputStream(new FileOutputStream(done))) {
+                    out.writeLong(installed);
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Each object is still checked before it is used.
+        }
+    }
+
     /** Removes a module's binaries/data pack; preserves player saves by default (decision 0010). */
     public boolean removeModule(String moduleId, boolean deletePlayerData) {
         if (!ModuleManifest.isSafeModuleId(moduleId)) return false;
@@ -498,7 +554,7 @@ public final class ModuleStore {
 
     /**
      * Safely deletes only slot-0 suspend states ({@code *-slot0.state} and their {@code .png} /
-     * {@code .txt} sidecars) for {@code moduleId}. Never touches manual savestates (slots 1–9)
+     * {@code .txt} / {@code .save} sidecars) for {@code moduleId}. Never touches manual savestates (slots 1–9)
      * or in-game cartridge saves ({@code saves/}).
      */
     public int clearSuspendStates(String moduleId) {
@@ -567,7 +623,8 @@ public final class ModuleStore {
             if (name.endsWith("-slot0.state")) {
                 out.add(f);
             } else if (includeSidecars
-                    && (name.endsWith("-slot0.state.png") || name.endsWith("-slot0.state.txt"))) {
+                    && (name.endsWith("-slot0.state.png") || name.endsWith("-slot0.state.txt")
+                            || name.endsWith("-slot0.state.save"))) {
                 out.add(f);
             }
         }

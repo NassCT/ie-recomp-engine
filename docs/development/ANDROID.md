@@ -354,10 +354,16 @@ cartridge is read in place, through the open file that Android's file picker giv
   symlink, old stamp or changed input cannot be linked as a reused object. Translation is regenerated
   from the verified cartridge; the PAK's actual SHA-256 is checked independently. The linker uses
   the full pack identity, including the runtime object and link metadata: if only those change,
-  the valid objects from an **interrupted** preparation can be linked without compiling again.
-  A failed cached link retries once with fresh objects. A finished preparation still removes its
-  intermediate objects to save space; this is not yet a cache of already installed games or an
-  automatic update of them. Existing saves and installed modules are not modified by preparation.
+  the valid objects can be linked without compiling again. A failed cached link retries once with fresh
+  objects.
+- **After an update** the whole preparation runs again, since a module belongs to one version of the app,
+  but the objects stay (`obj/<module id>/`, about 40 MB a game) and the next kit's work starts by taking
+  them: only what changed is compiled. The compiler is known by what it is (`ie_cc_id`: LLVM's version,
+  our patches, the target, the source of `compiler.cpp`, `phone_compiler.py`), not by the file of the kit; one that does not say is
+  known by its whole file. A change of `guest_c.h`, which every file includes, compiles everything.
+  The rest of the old work goes before the new one starts. Removing a game removes its objects.
+- **Low battery**: at 20 % or less and not plugged in, the notification and the launcher say so. Nothing stops.
+- Existing saves and installed modules are not modified by preparation.
 - **`PrepareService`** runs it in the process `:compiler`, in the foreground (`dataSync`), with a
   notification to follow or stop it. The process ends after each game. One file at a time on a 4 GB
   phone, two above. Android 15 stops such a service after six hours a day: the work is kept.

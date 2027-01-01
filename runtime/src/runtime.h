@@ -188,6 +188,7 @@ bool gpu3d_menu_shown();  // 2D drawn with the 3D engine, whose lines may go on 
 bool gpu3d_sides_empty();  // that, or only 2D drawn with the 3D engine: a menu
 bool gpu3d_menu_only();  // 2D drawn with the 3D engine that reaches neither side: not a match beside a touchline, nor nothing at all
 bool gpu2d_page_sides();  // the touch screen's side columns hold nothing of its own: its 4:3 part is what goes on beside it
+void gpu2d_edges(std::vector<uint32_t>& out, int columns);  // of each line of the touch screen, its first and its last ones, at the DS's size: its 2D alone
 bool gpu2d_movie(int screen);  // that screen (0 top, 1 bottom) shows colours put in memory pixel by pixel: a movie
 int gpu3d_widescreen();  // the margin asked for (video.widescreen), whatever the frame shows
 int gpu3d_wide_perspective_margin();  // active widescreen margin for full-width perspective 3D, else 0
@@ -382,11 +383,14 @@ void sound_set_interpolation(SoundInterpolation mode);
 // stay programmed but muted; voices and streams stay on the channels. `reverb`: a light room
 // reverb on the music. [audio] native_sound and native_reverb; off by default.
 void sound_set_native(bool on, bool reverb);
+// How loud the music and the effects are beside each other, 0 to 100 (100: as the game plays them). The voices and the
+// weather go with the effects; the videos' sound, music and voices in one, with the music. [audio] music_volume, effects_volume.
+void sound_set_levels(int music, int effects);
 // IE2's voices, recorded at half the mixer's rate, brought to it with a band-limited filter instead of the game's own
 // averages of two samples. NTR_NATIVE_VOICES=1; off by default. On from the next stream that starts, off at once.
 void sound_set_native_voices(bool on);
 // The game opened the stream <name>.SAD (FS_OpenFileEx, hle.cpp); `loops` is its loop flag.
-// For the music mods, which may replace it (music/<name>.wav).
+// For its volume, and for the music mods, which may replace it (music/<name>.wav).
 void sound_stream_opened(const std::string& name, bool loops);
 void sound_vblank();   // passes this frame's samples to the host
 // The weather's own sound, over the game's (weather_sound.h): how much rain and storm there is, 0 to 1, how much
@@ -643,6 +647,7 @@ struct MatchOnField {
 };
 int match_on_field(MatchOnField* out, int room);  // how many were written; 0 without the addresses
 bool match_open_play();                           // the ball is in play: no set piece, duel menu or cut-in
+bool match_duel_asked();                          // our player chooses his command in a duel
 bool match_in_own_area(uint32_t entry);  // near the goal his team defends, where a foul is a penalty
 // The order to try a team's 11 players as pass receivers (the most open teammate ahead first);
 // false: leave the game's order (normal, not a rival holder, no match)
@@ -706,6 +711,8 @@ struct MatchStatsView;
 void speedrun_frame(bool timer_on, bool stats_on, uint16_t ds_buttons);
 void speedrun_assist(const char* reason);           // rewind, fast_forward, save_state, debug (NTR_POKE)
 void speedrun_save_changed(const SaveSummary& save);  // at boot and after every save: chapter splits
+// The game resets the console (a lost story match goes back to the title): a match still going is over, its score logged.
+void speedrun_console_reset();
 void speedrun_restart();                             // the pause menu's « New run »
 void speedrun_shutdown();                            // at exit: the run is finished and written
 const SpeedrunTimer& speedrun_timer();
@@ -714,6 +721,9 @@ const std::string& speedrun_file();                  // the splits file, "" befo
 // with [ui] match_stats on (the card to show).
 bool match_stats_view(ui::MatchStatsView& view);
 bool match_stats_take_card();
+// The vibration of this frame of the match (rumble.h), nothing outside one.
+struct RumblePulse;
+RumblePulse match_rumble();
 void match_stats_told();  // the page at the end of the match showed them: no card
 
 // =====================================================================================

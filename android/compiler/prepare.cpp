@@ -100,6 +100,8 @@ public:
         tell(IE_STEP_READ, 0);
         pack_id_ = phone::cache::check_pack(pack_);
         compiler_id_ = sha256_of(own_file());
+        const std::string cc = ie_cc_id();
+        object_id_ = phone::cache::object_id(pack_, cc.empty() ? compiler_id_ : cc);
         load_dumps();
         fs::create_directories(work_);
         if (!fs::is_directory(fs::symlink_status(work_))) throw std::runtime_error("invalid preparation directory");
@@ -116,7 +118,7 @@ public:
             // when its bytes are intact. Once only, rebuild all generated
             // objects; the installed game is never touched by this work.
             if (!reused) throw;
-            fs::remove_all(work_ / "obj");
+            fs::remove_all(objects());
             compile(/*retry in the linking step=*/true);
             link(/*progress starts after retry=*/800);
         }
@@ -200,9 +202,11 @@ private:
             return true;
         }
 
-        // A runtime-only update changes link identity, but the verified
-        // C objects can survive. Any code/ABI/cart/compiler change starts
-        // its own preparation. Old stamps have no trusted object index.
+        // Now that the edition is known: the objects of the others leave no more room for this one.
+        need_room(kWorkRoom - std::min(kWorkRoom, used()));
+
+        // Any code/ABI/cart/compiler change starts its own preparation. The
+        // objects stay whatever changed: each one says what it was made from.
         const bool same_code = before && before->same_code(stamp_);
         bool keep_pak = write_now;
         if (!write_now && before && before->compiler == compiler_id_ &&
@@ -291,7 +295,7 @@ private:
         // Start translation from its real inputs each time, never from a
         // partially written directory (compiled objects remain separate).
         fs::remove_all(modules);
-        fs::remove_all(gen);  // the old C is not needed to validate cached objects
+        fs::remove_all(gen);  // the old C is not needed to validate kept objects
         fs::remove_all(part);
         xlat::extract_cartridge(*rom_, modules, pack_ / "dsprot.tsv", fs::exists(variants) ? variants : fs::path());
         tell(IE_STEP_TRANSLATE, 200);
@@ -323,9 +327,9 @@ private:
     }
 
     bool compile(bool retry = false) {
-        const fs::path gen = work_ / "gen", obj = work_ / "obj";
+        const fs::path gen = work_ / "gen", obj = objects();
         fs::create_directories(obj);
-        if (!fs::is_directory(fs::symlink_status(obj))) throw std::runtime_error("invalid object cache directory");
+        if (!fs::is_directory(fs::symlink_status(obj.parent_path())) || !fs::is_directory(fs::symlink_status(obj))) throw std::runtime_error("invalid object cache directory");
         std::vector<fs::path> files;
         for (const auto& e : fs::directory_iterator(gen))
             if (e.path().extension() == ".c") {
@@ -368,7 +372,7 @@ private:
                     const auto source = phone::cache::digest_file(files[k]);
                     if (!source) throw std::runtime_error("cannot verify generated C");
                     if (source->bytes != sizes[k]) throw std::runtime_error("generated source inventory changed");
-                    if (phone::cache::object_valid(out, stamp_.code, *source)) {
+                    if (phone::cache::object_valid(out, object_id_, *source)) {
                         cached = true;
                     } else {
                         // Only these generated filenames; never follow
@@ -387,7 +391,7 @@ private:
                             const auto again = phone::cache::digest_file(files[k]);
                             if (!again || again->sha256 != source->sha256 || again->bytes != source->bytes)
                                 throw std::runtime_error("generated C changed during compilation");
-                            phone::cache::record_object(out, stamp_.code, *source);
+                            phone::cache::record_object(out, object_id_, *source);
                         }
                     }
                 } catch (const std::exception& e) {
@@ -447,20 +451,20 @@ private:
     void link(int first = 0) {
         tell(IE_STEP_LINK, first);
         if (phone::cache::check_pack(pack_) != pack_id_) throw std::runtime_error("kit changed during preparation");
-        std::vector<std::string> objects;
+        std::vector<std::string> made;
         for (const auto& e : fs::directory_iterator(work_ / "gen"))
             if (e.path().extension() == ".c") {
                 const auto source = phone::cache::digest_file(e.path());
-                const std::string object = (work_ / "obj" / e.path().stem()).string() + ".o";
-                if (!source || !phone::cache::object_valid(object, stamp_.code, *source))
+                const std::string object = (objects() / e.path().stem()).string() + ".o";
+                if (!source || !phone::cache::object_valid(object, object_id_, *source))
                     throw LinkFailure("compiled object changed before link");
-                objects.push_back(object);
+                made.push_back(object);
             }
-        if (objects.empty()) throw LinkFailure("no compiled C to link");
-        std::sort(objects.begin(), objects.end());
+        if (made.empty()) throw LinkFailure("no compiled C to link");
+        std::sort(made.begin(), made.end());
         std::string list;
         uint64_t room = 0;
-        for (const std::string& o : objects) {
+        for (const std::string& o : made) {
             list += "\"" + o + "\"\n";
             room += fs::file_size(o);
         }
@@ -473,7 +477,7 @@ private:
         char said[4096] = "";
         if (ie_cc_link(argv.data(), int(argv.size()), said, sizeof said) != 0) {
             // A damaged object would fail the same way for ever.
-            fs::remove_all(work_ / "obj");
+            fs::remove_all(objects());
             throw LinkFailure(std::string("link: ") + said);
         }
         tell(IE_STEP_LINK, 1000);
@@ -513,9 +517,10 @@ private:
         phone::cache::write_atomic(work_ / ("stamp-" + dump_.id), stamp_.text());
         ::sync();
         // The app takes only the module; the rest is this side's. Its end does not depend on this.
+        // The objects it is made of stay, for the next kit: most of them will do again.
         std::error_code gone;
-        for (const char* name : {"stamp", "stamp.part", "manifest.tsv", "manifest.tsv.part", "objects.txt", "objects.txt.part", "modules", "gen", "gen.part", "obj"})
-            fs::remove_all(work_ / name, gone);
+        keep_only_used(gone);
+        for (const char* name : kScratch) fs::remove_all(work_ / name, gone);
         if (what_.progress) what_.progress(what_.user, IE_STEP_FINISH, 1000);  // too late to stop
     }
 
@@ -528,18 +533,40 @@ private:
         return json.substr(at + key.size(), end - at - key.size());
     }
 
-    // Work under way; never a finished module.
+    // Each version of the game has its own (IE2 has two): preparing one leaves the other's.
+    fs::path objects() const { return work_ / "obj" / dump_.id; }
+
+    void keep_only_used(std::error_code& gone) const {
+        std::vector<fs::path> old;
+        // Older versions of the app put the objects one folder above.
+        std::error_code unread;
+        for (fs::directory_iterator it(work_ / "obj", unread), end; !unread && it != end; it.increment(unread))
+            if (!it->is_directory(gone)) old.push_back(it->path());
+        gone.clear();
+        for (fs::directory_iterator it(objects(), gone), end; !gone && it != end; it.increment(gone)) {
+            const fs::path name = it->path().filename();
+            const fs::path object = name.extension() == ".cache" ? name.stem() : name;
+            std::error_code none;
+            if (object.extension() != ".o" || !fs::exists(work_ / "gen" / (object.stem().string() + ".c"), none)) old.push_back(it->path());
+        }
+        for (const fs::path& p : old) fs::remove_all(p, gone);
+    }
+
+    static constexpr const char* kScratch[] = {"stamp", "stamp.part", "manifest.tsv", "manifest.tsv.part",
+                                               "objects.txt", "objects.txt.part", "modules", "gen", "gen.part"};
+
+    // Work under way; never a finished module nor its objects.
     void clear(bool keep_pak = false) {
-        for (const char* name : {"stamp", "stamp.part", "manifest.tsv", "manifest.tsv.part", "objects.txt", "objects.txt.part", "modules", "gen", "gen.part", "obj"})
-            fs::remove_all(work_ / name);
+        for (const char* name : kScratch) fs::remove_all(work_ / name);
         if (!keep_pak) fs::remove(work_ / "game.pak");
     }
 
+    // What is there already of the work's room. Before the cartridge is known, any edition's objects.
     uint64_t used() const {
         uint64_t sum = 0;
-        for (const char* name : {"modules", "gen", "obj"}) {
+        for (const fs::path& made : {work_ / "modules", work_ / "gen", dump_.id.empty() ? work_ / "obj" : objects()}) {
             std::error_code none;
-            for (fs::directory_iterator it(work_ / name, none), end; !none && it != end; it.increment(none))
+            for (fs::recursive_directory_iterator it(made, none), end; !none && it != end; it.increment(none))
                 if (it->is_regular_file(none)) sum += it->file_size(none);
         }
         return sum;
@@ -557,7 +584,7 @@ private:
     std::unique_ptr<xlat::RomFile> rom_;
     std::vector<Dump> dumps_;
     Dump dump_;
-    std::string pack_id_, compiler_id_;
+    std::string pack_id_, compiler_id_, object_id_;
     phone::cache::Stamp stamp_;
 };
 

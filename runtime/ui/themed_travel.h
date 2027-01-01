@@ -74,7 +74,10 @@ int themed_travel_page(Config& config, SDL_Renderer* renderer, const TravelView&
     constexpr float x = 48, y = 92, w = 690, h = w * 3 / 4, side = x + w + 30, wide = 1232 - side, pad = 20, gap = 20;
     const ImU32 ink = orange ? IM_COL32_WHITE : b.look.ink, head = orange ? b.look.title : b.look.accent;
     big_card(b, x - 4, y - 4, w + 8, h + 8);
-    if (SDL_Texture* const t = kit_texture(renderer, v.ground_id, v.ground, kTravelWidth, kTravelHeight)) b.dl->AddImage(as_texture_ref(t), b.at(x, y), b.at(x + w, y + h));
+    if (SDL_Texture* const t = kit_texture(renderer, v.ground_id, v.ground, kTravelWidth, kTravelHeight)) {
+        constexpr float from = float(kTravelSide) / (256 + 2 * kTravelSide);  // the map alone
+        b.dl->AddImage(as_texture_ref(t), b.at(x, y), b.at(x + w, y + h), ImVec2(from, 0), ImVec2(1 - from, 1));
+    }
     themed_places(b, v, x, y, w, h);
 
     // The chosen place.

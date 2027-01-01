@@ -155,6 +155,7 @@ its uid is 0. A new player takes a record in the middle and the next ones move d
 | 0x4A | 1 | Level (confirmed: the level that the experience gives on the player's curve, in all 1 154 records of the series) |
 | 0x4B | 1 | 1 for the first Raimon players, 12 to 42 for most of those who joined later ? |
 | 0x4F, 0x50 | 1, 1 | 1 for most players from chapter 7, 0 for those who left and for a player who just joined ? |
+| 0x4F | 1 × 7 | What training added to each stat, signed (-78 to 50 seen), in the order of `unitstat.dat` 0x10: kick, body, guard, control, speed, guts, stamina (the player's sheet is the stat of the level plus this). The line above read its first two |
 | 0x57 | 1 | The place in the team, 1 to 16; 0 in the reserve (10 players have one in the saves of chapters 7 and 8, where the game says « Il faut au moins 11 joueurs ») |
 | 0x58 | 1 | The rank in the team, 0 in the reserve; the records are put in the order of the pitch and it is counted again when the Players page is left (seen in both games, with the DS's page and the port's) |
 | 0x61 | 4 | The low bytes of `unitstat.dat` 0x3E, 0x40, 0x42, 0x44 of the player (meaning not known) |
@@ -164,8 +165,8 @@ curves of 98 `u32`, the experience needed for levels 2 to 99; curves 1 to 7 hold
 curve given by `unitbase.dat` 0x40 (1 to 6, the "?" of [`IE2-DATA.md`](IE2-DATA.md)). Checked in every record of
 every save; the summary's level (0x55) is then the rounded mean of the team list's levels. `ie2_save.py` sets the
 experience to the first point of the asked level, writes the level and the summary's level again. The seven stats
-are not stored: they follow from the level and `unitstat.dat` (kick 13 → 72 for Mark), apart from what trainings
-may add, not found. FP and TP now are not changed by the tool (the game fills them when the team rests).
+are not stored: they follow from the level and `unitstat.dat` (kick 13 → 72 for Mark), apart from what training
+adds (0x4F of the record). FP and TP now are not changed by the tool (the game fills them when the team rests).
 
 ### The team (0x3FB8)
 

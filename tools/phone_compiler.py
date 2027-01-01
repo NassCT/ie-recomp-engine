@@ -56,6 +56,9 @@ def build(llvm: Path, ndk: Path, work: Path, out: Path, jobs: int) -> None:
     for made in (next((phone / "lib").glob("libie_compiler.so")), phone / "bin/phone-cc"):
         run([strip, "--strip-all", "-o", out / made.name, made])
         print(f"{out / made.name}: {(out / made.name).stat().st_size / (1 << 20):.1f} MiB")
+    # What an object of an earlier kit is trusted by (ie_cc_id): it must name this version.
+    if f"llvm {VERSION} AArch64 aarch64-linux-android24 ".encode() not in (out / "libie_compiler.so").read_bytes():
+        sys.exit("error: the compiler does not say what it is")
     shutil.copy(llvm / "llvm/LICENSE.TXT", out / "LLVM-LICENSE.txt")
 
 

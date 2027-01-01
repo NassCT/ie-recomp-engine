@@ -254,7 +254,7 @@ Touch the bottom screen to use it as the stylus. The button with three bars open
 Display mode	Tryb wyświetlania
 Play in a window or on the whole screen (F11 switches during the game).	Graj w trybie okienkowym lub na całym ekranie (klawisz F11 pozwala przełączać tryby w trakcie gry).
 Window	Okno
-Full screen	Pełny ekran
+Fullscreen	Pełny ekran
 Vsync	Vsync
 Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.	Wyświetla każdą klatkę synchronicznie z ekranem, dzięki czemu obraz nie drga ani nie rozrywa się podczas przewijania. Auto włącza ją na ekranach 60 Hz, gdzie gra dostosowuje się wtedy do tempa ekranu.
 One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Jeden duży ekran z drugim, mniejszym, nałożonym na niego, a obraz 3D poszerzony do kształtu ekranu (funkcja eksperymentalna: menu pozostają w formacie 4:3); Auto wybiera 16:10, 16:9, 21:9 lub Wyłączone na podstawie kształtu ekranu.
@@ -539,7 +539,6 @@ Quick load	Szybkie wczytywanie
 Previous slot	Poprzedni slot
 Next slot	Następny slot
 Screenshot	Zrzut ekranu
-Fullscreen	Pełny ekran
 Photo mode	Tryb fotograficzny
 Report a problem	Zgłoś problem
 Players here (hold)	Gracze tutaj (przytrzymaj)
@@ -1454,9 +1453,9 @@ Haptic feedback
 A short system vibration for a touch control press. None for the stylus or a held control.	
 Play in a window or on the whole screen. F11 switches during the game.	
 Without B, you do the other one. The game's own setting, the same as in its menu.	
-Main volume	
-Music volume	
-Sound effects	
+Main volume	Głośność ogólna
+Music volume	Muzyka
+Sound effects	Efekty dźwiękowe
 Audio output	
 The game's own setting, the same as in its menu. Kept when you save in the game.	
 Sound quality	
@@ -1525,3 +1524,27 @@ The graphics card stopped answering. The game goes on.	Karta graficzna przestał
 The graphics card stopped answering. The game is now drawn without it, more slowly.	Karta graficzna przestała odpowiadać. Gra jest teraz rysowana bez niej, wolniej.
 The graphics card stopped answering: the game had to start again.	Karta graficzna przestała odpowiadać: gra musiała uruchomić się ponownie.
 %s and %s pressed together open this menu too.	%s i %s naciśnięte razem też otwierają to menu.
+The music alone, under the main volume. 100 is as the game plays it.	Sama muzyka, w ramach głośności ogólnej. 100: tak jak w grze.
+The effects and the voices, under the main volume. 100 is as the game plays them.	Efekty i głosy, w ramach głośności ogólnej. 100: tak jak w grze.
+Match disputed	
+Match cancelled	
+Match completed	
+Talk	
+Switch	
+Ball	
+Near	
+Far	
+Info	
+Tech.	
+Destination	
+You are here	
+Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	
+Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	
+Performance benchmark	
+Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	
+Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	
+Apply ×%d	
+Run again	
+Run benchmark	
+Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	
+Touch and swipe to change settings	

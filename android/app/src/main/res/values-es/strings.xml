@@ -96,6 +96,7 @@
     <string name="prepare_phase_compile_retry_units">Recompilación: %1$d/%2$d unidades listas</string>
     <string name="prepare_phase_link">Enlazando el módulo</string>
     <string name="prepare_phase_finish">Verificando el módulo para instalarlo</string>
+    <string name="prepare_battery_low">Batería baja: conecta el teléfono. Si se detiene, se conserva lo hecho.</string>
     <string name="prepare_stop">Detener</string>
     <string name="prepare_unknown_cartridge">Este archivo no es un cartucho que IE Recomp conozca, o ha sido modificado.</string>
     <string name="prepare_local_file_required">Guarda el cartucho en Descargas de este teléfono y elige el archivo local.</string>

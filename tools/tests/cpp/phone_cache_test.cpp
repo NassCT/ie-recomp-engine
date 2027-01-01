@@ -109,6 +109,27 @@ int main(int argc, char** argv) {
     CHECK(identity(std::string(64, 'c'), cartridge) != original_code);
     CHECK(identity(compiler, std::string(64, 'c')) != original_code);
 
+    // An object depends on the compiler, its options and the headers; not on who wrote the C.
+    const auto made = [&](const std::string& cc = "cc 1") { return cache::object_id(pack, cc); };
+    const auto original_object = made();
+    CHECK(made("cc 2") != original_object);
+    for (const char* name : {"manifest.tsv", "dumps.tsv", "runtime.o", "link.txt"}) {
+        const std::string before = read(pack / name);
+        write(pack / name, "another");
+        CHECK(made() == original_object);
+        write(pack / name, before);
+    }
+    for (const char* name : {"compile.txt", "include/ntr/guest_c.h"}) {
+        const std::string before = read(pack / name);
+        write(pack / name, before + " ");
+        CHECK(made() != original_object);
+        write(pack / name, before);
+    }
+    write(pack / "include/new.h", "");
+    CHECK(made() != original_object);
+    fs::remove(pack / "include/new.h");
+    CHECK(made() == original_object);
+
     const auto final_pack = seal(pack);
     CHECK(cache::check_pack(pack) == final_pack);
     write(pack / "runtime.o", "tampered");

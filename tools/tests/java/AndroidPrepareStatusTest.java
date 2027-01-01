@@ -60,6 +60,10 @@ public final class AndroidPrepareStatusTest {
             } catch (java.io.IOException expected) {}
         }
 
+        check(PrepareStatus.batteryLow(20, 100, 0) && PrepareStatus.batteryLow(40, 200, 0), "low battery");
+        check(!PrepareStatus.batteryLow(21, 100, 0), "enough battery");
+        check(!PrepareStatus.batteryLow(5, 100, 1), "low but plugged in");
+        check(!PrepareStatus.batteryLow(-1, -1, 0) && !PrepareStatus.batteryLow(5, 0, 0), "unknown battery");
         check(state.read().code == PrepareStatus.IDLE && !state.read().active, "initial idle");
         Process first = start(root, 35);
         try {

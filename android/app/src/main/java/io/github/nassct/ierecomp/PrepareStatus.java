@@ -287,4 +287,11 @@ public final class PrepareStatus {
             }
         }
     }
+
+    private static final int LOW_BATTERY = 20;
+
+    /** Unknown is not low. */
+    static boolean batteryLow(int level, int scale, int plugged) {
+        return level >= 0 && scale > 0 && plugged == 0 && level * 100L <= (long) LOW_BATTERY * scale;
+    }
 }

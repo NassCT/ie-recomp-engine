@@ -8,8 +8,10 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -44,6 +46,15 @@ public final class PrepareService extends Service {
     private NotificationManager notifications;
     private PowerManager.WakeLock awake;
     private PrepareStatus.Session status;
+
+    /** Worth saying during minutes of full work: little is left, and the phone is not plugged in. */
+    public static boolean batteryLow(Context context) {
+        // The last state the system told; nothing stays registered.
+        Intent battery = context.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (battery == null) return false;
+        return PrepareStatus.batteryLow(battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+                battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1), battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0));
+    }
 
     static int percent(int step, int done) {
         int safeStep = Math.max(0, Math.min(STEP_AT.length - 2, step));
@@ -122,6 +133,13 @@ public final class PrepareService extends Service {
                             >= PowerManager.THERMAL_STATUS_MODERATE;
             int jobs = PhonePreparer.jobsForPreparation(memory.totalMem, memory.availMem,
                     Runtime.getRuntime().availableProcessors(), memory.lowMemory, hot, PrepareKit.IE3_PACK.equals(game));
+            try (java.io.InputStream head = getContentResolver().openInputStream(cartridge)) {
+                if (head != null) {
+                    ModuleBridge.openStore(this).forgetCompiledWith(PrepareKit.codeOf(head), ModuleBridge.openKit(this));
+                }
+            } catch (java.io.IOException | RuntimeException e) {
+                Log.w(TAG, "Cannot tell which edition is prepared again");
+            }
             return ModuleBridge.openPreparer(this).run(game, file.getFd(), jobs, new PhonePreparer.Listener() {
                 private int legacyPercent;
                 private int stage = PrepareStatus.STAGE_UNKNOWN;
@@ -285,8 +303,10 @@ public final class PrepareService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         // Only a measured unfinished compilation stage gets a determinate
         // bar. At all units ready, linking/verification still have to happen.
+        String said = progressLabel(this, stage, compile);
+        if (batteryLow(this)) said += "\n" + getString(R.string.prepare_battery_low);
         boolean measured = stage == PrepareStatus.STAGE_COMPILE && compile != null && compile.completed < compile.total;
-        return base(progressLabel(this, stage, compile)).setOngoing(true).setOnlyAlertOnce(true)
+        return base(said).setStyle(new Notification.BigTextStyle().bigText(said)).setOngoing(true).setOnlyAlertOnce(true)
                 .setProgress(measured ? compile.total : 0, measured ? compile.completed : 0, !measured)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .addAction(new Notification.Action.Builder(null, getString(R.string.prepare_stop), onStop).build())

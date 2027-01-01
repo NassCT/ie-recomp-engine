@@ -134,18 +134,18 @@ class PauseMenuGamepadTest(unittest.TestCase):
         self.assertRegex(text, r"(?m)^mute = false$")
 
     def test_xbox_pad_and_next_page(self):
-        # Display page; RB: the Sound page, focus on the mute button; down (Sound quality; the greyed
+        # Display page; RB: the Sound page, focus on the mute button; down (Music, Effects, Sound quality; the greyed
         # rows are passed, Audio output comes with a save) to the last row: Mute in the background; A: on;
         # B: back to the Sound tab; B: back to the game.
-        text = self.play("display", "xboxone,300-300:guide;m20-20:rightshoulder;m40-40:dpdown;"
-                                    "m48-48:dpdown;m56-56:dpdown;m64-64:south;m76-76:east;m88-88:east")
+        text = self.play("display", "xboxone,300-300:guide;m20-20:rightshoulder;m40-40:dpdown;m48-48:dpdown;"
+                                    "m56-56:dpdown;m64-64:dpdown;m72-72:dpdown;m80-80:south;m92-92:east;m104-104:east")
         self.assertRegex(text, r"(?m)^mute = false$")
         self.assertRegex(text, r"(?m)^mute_unfocused = true$")
 
     def test_a_list(self):
-        # Sound page, Sound quality: Cross opens the list, down and Cross take High quality; Cross and down
+        # Sound page, Sound quality (under Music and Effects): Cross opens the list, down and Cross take High quality; Cross and down
         # again, Circle: the list alone closes; Circle: the tab; Circle: resume.
-        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m28-28:dpdown;m52-52:south;"
+        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m28-28:dpdown;m36-36:dpdown;m44-44:dpdown;m52-52:south;"
                                   "m60-60:dpdown;m68-68:south;m76-76:south;m84-84:dpdown;m92-92:east;m104-104:east;m116-116:east")
         self.assertRegex(text, r"(?m)^native_sound = true$")
 
@@ -153,10 +153,10 @@ class PauseMenuGamepadTest(unittest.TestCase):
         # Owner's test of 0.1.32: once back in the page names with left, right often did not go
         # into the page again (ImGui only takes items inside the move's cone, and the page's
         # items were far above or below the page name). Sound page: into the page (the mute button),
-        # down to the next row, left: back to the Sound tab, down twice (another name, far from the
+        # down to Sound quality (on the sliders above it, left changes the level), left: back to the Sound tab, down twice (another name, far from the
         # page's items); right: into the page again, on the mute button; right: the volume; right: 40; Circle -> tab;
         # Circle -> resume.
-        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m30-30:dpdown;m40-40:dpleft;m50-50:dpdown;"
+        text = self.play("sound", "ps5,300-300:guide;m20-20:dpright;m24-24:dpdown;m28-28:dpdown;m32-32:dpdown;m40-40:dpleft;m50-50:dpdown;"
                                   "m60-60:dpdown;m70-70:dpright;m76-76:dpright;m84-84:dpright;m100-100:east;m115-115:east")
         self.assertRegex(text, r"(?m)^volume = 40$")
         self.assertRegex(text, r"(?m)^mute_unfocused = false$")

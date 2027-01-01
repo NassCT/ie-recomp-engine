@@ -152,7 +152,7 @@ struct Big {
             const float less = css * 2 / 3;
             if (dot_of(less, Say::Small) * 8 > dot * 12 && wide(less, text, Say::Small) <= room) return say(x, cy, less, col, text, room, align, Say::Small);
         }
-        if (w * float(dot) > room * s + float(dot)) return std::min(room, kit_text(dl, g_fonts.bold, css * 0.86f, ox + x * s, oy + cy * s, col, text, room * s, align) / s);  // ours, narrower, rather than a word cut
+        if ((dot == 1 && dot_of(css, face) > 1) || w * float(dot) > room * s + float(dot)) return std::min(room, kit_text(dl, g_fonts.bold, css * 0.86f, ox + x * s, oy + cy * s, col, text, room * s, align) / s);  // ours, narrower, rather than a word cut or tiny
         const float d = float(dot), left = ox + x * s + (room * s - w * d) * align;
         const float py = std::floor(oy + cy * s - float(font->top + font->bottom) * d / 2);
         draw_letters(dl, *font, std::floor(left), py, d, col, text, nullptr, ox + (x + room) * s + d);  // what still has no room is cut

@@ -233,7 +233,8 @@ final class ModuleReplacement {
 
     private static void addSuspend(File file, List<File> files) throws IOException {
         String name = file.getName();
-        if (name.endsWith("-slot0.state") || name.endsWith("-slot0.state.png") || name.endsWith("-slot0.state.txt")) {
+        if (name.endsWith("-slot0.state") || name.endsWith("-slot0.state.png") || name.endsWith("-slot0.state.txt")
+                || name.endsWith("-slot0.state.save")) {
             if (!file.getCanonicalFile().equals(file) || !file.isFile()) throw new IOException("Invalid automatic suspend file");
             files.add(file);
         }
@@ -241,7 +242,9 @@ final class ModuleReplacement {
 
     private static String suspendGroup(File file) {
         String name = file.getPath();
-        if (name.endsWith(".state.png") || name.endsWith(".state.txt")) return name.substring(0, name.length() - 4);
+        if (name.endsWith(".state.png") || name.endsWith(".state.txt") || name.endsWith(".state.save")) {
+            return name.substring(0, name.lastIndexOf('.'));
+        }
         return name;
     }
 

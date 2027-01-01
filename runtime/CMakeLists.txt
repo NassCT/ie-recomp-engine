@@ -101,6 +101,7 @@ add_library(ntr-runtime STATIC
     src/match_ai.cpp
     src/match_ai_hooks.cpp
     src/match_rules.cpp
+    src/match_chain.cpp
     src/match_brain.cpp
     src/closed_services.cpp
     src/button_play.cpp

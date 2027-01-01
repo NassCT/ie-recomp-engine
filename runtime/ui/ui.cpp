@@ -46,12 +46,14 @@
 #include "../src/window_text.h"
 #include "../src/touch_pad.h"
 #include "../src/android_haptic.h"
+#include "../src/rumble.h"
 #else  // the player's kit, where src/ is runtime/ (tools/release.py)
 #include "../runtime/runtime.h"
 #include "../runtime/traced_letter.h"
 #include "../runtime/window_text.h"
 #include "../runtime/touch_pad.h"
 #include "../runtime/android_haptic.h"
+#include "../runtime/rumble.h"
 #endif
 
 namespace ntr::ui {
@@ -1924,6 +1926,7 @@ struct PanelState {
     std::string mod;            // the mod whose options the Mods page shows ("": the list)
     bool gamepad_view = false;  // the Controls page lists the gamepad bindings, else the keyboard's
     bool view_chosen = false;   // gamepad_view was picked by the player (else: a gamepad is connected)
+    bool show_benchmark = false;  // the Display page unfolds and scrolls to the speed test
     bool focus_page = false;    // right from the left column, or LB / RB: focus the page's first item
     std::string ds_chosen = "A";  // DS button highlighted in the Controls diagram
 };
@@ -2151,7 +2154,7 @@ void screens_rows() {
     tip(L("Touch the bottom screen to use it as the stylus. The button with three bars opens the menu; Back does too."));
     if (false) {
 #endif
-    toggle_row(L("Full screen"), L("Play in a window or on the whole screen. F11 switches during the game."), "video", "fullscreen");
+    toggle_row(L("Fullscreen"), L("Play in a window or on the whole screen. F11 switches during the game."), "video", "fullscreen");
     std::string wide_desc = L("One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.");
     if (auto_wide) wide_desc += std::string(" ") + L("In use: ") + (pip ? widescreen : std::string(L("Off")));
     choice_row(L("Widescreen"), wide_desc.c_str(), "video", "widescreen", {"auto", "16:10", "16:9", "21:9", "off"},
@@ -2189,9 +2192,82 @@ void screens_rows() {
 #endif
 }
 
+// The test of the 3D resolutions, as in Inazuma Eleven 3: a minute of play, then what it recommends.
+void benchmark_row(PauseAction& action) {
+    if (!g_session.options.benchmark_status) return;
+    const SettingsOptions::BenchmarkUi bench = g_session.options.benchmark_status();
+    if (!bench.available) return;
+    if (bench.running) {
+        char desc[256];
+        const int pct = int(std::lround(std::clamp(bench.progress, 0.0f, 1.0f) * 100.0f));
+        if (bench.in_warmup) {
+            std::snprintf(desc, sizeof desc,
+                          L("Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue."),
+                          bench.current_scale, bench.phase_index, bench.total_phases, pct);
+        } else {
+            std::snprintf(desc, sizeof desc,
+                          L("Measuring ×%d (%d/%d): %d%%. Resume the game to continue."),
+                          bench.current_scale, bench.phase_index, bench.total_phases, pct);
+        }
+        const char* stop_label = L("Stop");
+        const float stop_w = sk_width(stop_label, nullptr, SkSize::Sm);
+        opt(L("Performance benchmark"), desc, stop_w, U(30), [&] {
+            if (sk(stop_label, nullptr, Tone::Red, SkSize::Sm, 0, false, "##bench_stop") &&
+                g_session.options.benchmark_stop) {
+                g_session.options.benchmark_stop();
+            }
+        });
+    } else if (bench.completed && bench.recommended_scale >= 1) {
+        char desc[320];
+        if (bench.limited_3d) {
+            std::snprintf(desc, sizeof desc,
+                          L("Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy)."),
+                          bench.recommended_scale);
+        } else {
+            std::snprintf(desc, sizeof desc,
+                          L("Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms)."),
+                          bench.recommended_scale, bench.recommended_mean_ms, bench.recommended_p95_ms);
+        }
+        char apply_label[64];
+        std::snprintf(apply_label, sizeof apply_label, L("Apply ×%d"), bench.recommended_scale);
+        const char* rerun_label = L("Run again");
+        const float apply_w = sk_width(apply_label, "check", SkSize::Sm);
+        const float rerun_w = sk_width(rerun_label, "refresh", SkSize::Sm);
+        const float gap = U(8);
+        const std::string rec_str = std::to_string(bench.recommended_scale);
+        const bool already_applied = same(get("video", "resolution_3d"), rec_str.c_str());
+        opt(L("Performance benchmark"), desc, apply_w + gap + rerun_w, U(30), [&] {
+            const ImVec2 pos = ImGui::GetCursorScreenPos();
+            if (sk(apply_label, "check", already_applied ? Tone::Glass : Tone::On, SkSize::Sm, 0, false, "##bench_apply")) {
+                store("video", "resolution_3d", rec_str);
+                if (g_session.options.benchmark_applied) g_session.options.benchmark_applied(bench.recommended_scale);
+            }
+            ImGui::SetCursorScreenPos(ImVec2(pos.x + apply_w + gap, pos.y));
+            if (sk(rerun_label, "refresh", Tone::Glass, SkSize::Sm, 0, false, "##bench_rerun") &&
+                g_session.options.benchmark_start) {
+                g_session.options.benchmark_start();
+                action = PauseAction::Resume;
+            }
+        });
+    } else {
+        const char* run_label = L("Run benchmark");
+        const float run_w = sk_width(run_label, "play", SkSize::Sm);
+        opt(L("Performance benchmark"),
+            L("Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC."),
+            run_w, U(30), [&] {
+                if (sk(run_label, "play", Tone::Glass, SkSize::Sm, 0, false, "##bench_start") &&
+                    g_session.options.benchmark_start) {
+                    g_session.options.benchmark_start();
+                    action = PauseAction::Resume;
+                }
+            });
+    }
+}
+
 // What most players never need.
 void advanced_rows(PauseAction& action) {
     static bool open = std::getenv("NTR_UI_ADVANCED") != nullptr;  // for the captures
+    if (g_panel.show_benchmark) open = true;
     if (!fold(L("ADVANCED"), open)) return;
     // The graphics APIs offered.
     std::vector<GraphicsApi> apis = {{"auto", L("Auto")}};
@@ -2225,6 +2301,8 @@ void advanced_rows(PauseAction& action) {
                : refused ? L("Your graphics card or its driver could not do it: the processor draws the 3D. The game's log says why.")
                          : L("Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested)."),
                "video", "renderer", {"software", "gpu"}, {L("Processor"), L("Graphics card (test)")}, !on_gpu);
+    benchmark_row(action);
+    if (std::exchange(g_panel.show_benchmark, false)) ImGui::SetScrollHereY(1.0f);
     if (g_session.options.test_3d) {
         const char* start = L("Run the test");
         opt(L("3D test"),
@@ -2286,12 +2364,22 @@ void volume_row() {
     });
 }
 
+// A level of its own under the main volume.
+void level_row(const char* key, const char* name, const char* desc) {
+    const bool muted = get_bool("audio", "mute");
+    opt(name, desc, U(kSliderW), U(20), [&] {
+        ImGui::BeginDisabled(muted);
+        int level = g_session.config->get_int("audio", key, 0, 100);
+        if (slider((std::string("##") + key).c_str(), level, 0, 100, 5, " %")) store("audio", key, std::to_string(level));
+        ImGui::EndDisabled();
+    }, muted);
+}
+
 void sound_page() {
     section(L("SOUND"), true);
     volume_row();
-    // The game has one volume for the two.
-    missing_row(L("Music volume"), L("As in the game"));
-    missing_row(L("Sound effects"), L("As in the game"));
+    level_row("music_volume", L("Music volume"), L("The music alone, under the main volume. 100 is as the game plays it."));
+    level_row("effects_volume", L("Sound effects"), L("The effects and the voices, under the main volume. 100 is as the game plays them."));
     if (hold_b_known())
         game_setting_row("listen", L("Audio output"), L("The game's own setting, the same as in its menu. Kept when you save in the game."),
                          &GameSettings::headphones, L("Speakers"), L("Headphones"));
@@ -3097,6 +3185,18 @@ void bindings_rows(const Action* actions, size_t count, bool gamepad, Family fam
     }
 }
 
+// A change is felt at once, at the strength chosen.
+void rumble_row() {
+    const std::string before = get("gamepad", "rumble");
+    choice_row(L("Vibrations (trial)"), L("Short vibrations of the controller in the matches: shots, techniques, saves, duels and goals."), "gamepad",
+               "rumble", {"off", "light", "medium", "strong"}, {L("Off"), L("Light"), L("Medium"), L("Strong")});
+    const std::string now = get("gamepad", "rumble");
+    if (now == before) return;
+    RumbleMotors::Order order;
+    if (RumbleMotors().play(MatchRumble::kShot, rumble_strength(now), 0, order))
+        if (SDL_Gamepad* pad = SDL_GetGamepadFromID(held_gamepad())) SDL_RumbleGamepad(pad, order.low, order.high, order.ms);
+}
+
 void controls_page() {
     std::string pad_name;
     const SDL_GamepadType type = connected_pad(&pad_name);
@@ -3122,6 +3222,7 @@ void controls_page() {
         choice_row(L("Match with the buttons"),
                    L("New: our player is picked and stops by himself, a white arrow shows who gets the pass, and L stops the match to draw the runs. Before: the older way."),
                    "game", "button_style", {"second", "first"}, {L("New (trial)"), L("Before")});
+    if (g_session.options.trials && g_panel.gamepad_view) rumble_row();
     section(L("DS BUTTONS"));
     ds_controls_diagram(g_panel.gamepad_view, family);
     bindings_rows(kDsButtons, std::size(kDsButtons), g_panel.gamepad_view, family);
@@ -4030,6 +4131,7 @@ void shutdown() {
 void process_event(const SDL_Event& ev) { ImGui_ImplSDL3_ProcessEvent(&ev); }
 
 bool last_input_is_gamepad() { return gamepad_used_last(); }
+uint32_t held_gamepad() { return gamepad_used_last() ? g_held_pad : 0; }
 
 std::string input_name(const std::string& input, bool gamepad) { return input_label(input, gamepad); }
 
@@ -4278,6 +4380,12 @@ bool close_list() {
 void pause_open_game() {
     g_panel.page = Page::Game;
     g_panel.mod.clear();
+}
+
+void pause_open_benchmark() {
+    g_panel.page = Page::Display;
+    g_panel.mod.clear();
+    g_panel.show_benchmark = true;
 }
 
 // The colours of the words for as long as the pause menu draws itself in a theme.
@@ -6091,13 +6199,14 @@ void match_clock(const char* text, bool hurry, bool left) {
     g_u = saved_u;
 }
 
-void fps_counter(double fps, bool page) {
-    if (fps < 0) return;  // not measured yet
+void fps_counter(double fps, bool page, const std::string& running) {
+    if (fps < 0 && running.empty()) return;  // not measured yet
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
     g_u = overlay_unit(ImGui::GetIO());
-    char text[16];
-    std::snprintf(text, sizeof text, "%.0f FPS", fps);
+    char number[16];
+    std::snprintf(number, sizeof number, "%.0f FPS", fps);
+    const char* text = running.empty() ? number : running.c_str();
     const float margin = U(10), pad = U(6);
     const ImVec2 t = text_size(g_fonts.heavy, 12, text);
     ImVec2 lo(margin, g_corner_frame == ImGui::GetFrameCount() ? g_corner_foot + U(4) : margin);

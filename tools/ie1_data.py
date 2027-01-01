@@ -160,7 +160,7 @@ def cmd_apply(args) -> int:
     d.apply_prices(scout, doc.get("search_prices", []), "search_prices")
     d.apply_players(unit, stat, doc.get("players", []))
     usearch = bytearray(get("usearch.dat"))
-    d.apply_search(usearch, unit, get("unitno.dat"), doc.get("players", []))
+    d.apply_search(usearch, unit, get("unitno.dat"), doc.get("players", []), get("unitbase.dat"))
     d.apply_techniques(cmd, doc.get("techniques", []))
     d.apply_teams(team, doc.get("teams", []))
     fmt = bytearray(get("fmt.pkb", COMMON))

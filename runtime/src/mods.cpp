@@ -75,6 +75,7 @@
 #include "game_files.h"
 #include "game_text.h"
 #include "known_dumps.h"
+#include "match_chain.h"
 #include "match_rules.h"
 #include "mod_data.h"
 #include "mod_program.h"
@@ -1281,6 +1282,7 @@ AppliedMods apply_mods() {
 void mods_apply() {
     match_ai_install_hooks();  // the runtime's own hooks come before the native mods'
     match_rules_install_hooks();
+    match_chain_install_hooks();
     closed_services_install_hooks();
     button_play_install_hooks();
     native_pages_install_hooks();

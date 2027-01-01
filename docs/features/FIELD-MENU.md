@@ -6,6 +6,10 @@ IE2, European cartridges. Only with our own interface, off since 2026-12-24
 `runtime/ui/theme.h`, shared with the other screens drawn by us. A
 screenshot of the field has neither the bag nor the button.
 
+With a theme (`NTR_THEME`, `runtime/ui/themed_menu.h`) the menu covers the game's picture: its lists, the chosen line (if it opens no
+list) on a large card which opens it when clicked, and the four who walk with the hero, or the team of the wireless games. The four are a
+small note with no frame: until 2027-01-01 they had large cards, which players took for buttons.
+
 ## What it is
 
 The game still runs its own menu: the lists, the cursor, the sounds, what the story has not given yet, the screen a line

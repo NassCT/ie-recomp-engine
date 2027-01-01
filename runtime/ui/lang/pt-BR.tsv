@@ -254,7 +254,7 @@ Touch the bottom screen to use it as the stylus. The button with three bars open
 Display mode	Modo de exibição
 Play in a window or on the whole screen (F11 switches during the game).	Jogue em uma janela ou na tela inteira (F11 alterna durante o jogo).
 Window	Janela
-Full screen	Tela cheia
+Fullscreen	Tela cheia
 Vsync	Vsync
 Shows each frame in step with the screen, so the picture neither judders nor tears while it scrolls. Auto turns it on for 60 Hz screens, where the game then follows the screen's pace.	Mostra cada quadro em sincronia com a tela, para a imagem não tremer nem se partir ao rolar. Auto ativa em telas de 60 Hz, nas quais o jogo passa a seguir o ritmo da tela.
 One screen large with the other small over it and the 3D widened to the screen's shape (experimental: menus stay 4:3); Auto picks 16:10, 16:9, 21:9 or Off from your screen's shape.	Uma tela grande com a outra pequena por cima e o 3D ampliado para o formato da tela (experimental: os menus continuam em 4:3); Auto escolhe 16:10, 16:9, 21:9 ou Desativado conforme o formato da sua tela.
@@ -539,7 +539,6 @@ Quick load	Carregar rápido
 Previous slot	Slot anterior
 Next slot	Próximo slot
 Screenshot	Captura de tela
-Fullscreen	Tela cheia
 Photo mode	
 Report a problem	Relatar um problema
 Players here (hold)	
@@ -883,7 +882,7 @@ Not enough TP
 Partners not available	
 Keeper in the box	
 Not possible now	
-Advantage	
+Advantage	Vantagem
 How sharp the 3D is. A larger size asks more of your PC; Auto takes the largest one it keeps at full speed.	
 Both draw the same picture: the processor works on every PC, the graphics card keeps the large sizes smooth (being tested).	
 ADVANCED	
@@ -966,8 +965,8 @@ Defense first
 Line-up %d	
 As it was before	
 These numbers are our own reckoning, not the game's.	
-Line-ups	
-Use	
+Line-ups	Escalações
+Use	Usar
 Players who cannot take their place: %d	
 You have not played against them yet.	
 You have not met this player yet.	
@@ -1314,7 +1313,7 @@ Seems too weak to use it
 This player has no technique to pass on.	
 Teach %s to %s for %d points? They will forget %s.	
 Teach %s to %s for %d points?	
-Original	
+Original	Original
 With you and in challenges	
 The rest of the team	
 Nobody in the reserve.	
@@ -1327,7 +1326,7 @@ Run away
 Challenge won!	
 Challenge lost	
 Only the team's players swap here.	
-Game font	
+Game font	Fonte do jogo
 Choose where to send the ball	
 Original: the game's own letters, pixel for pixel as on the DS. Modern: another font, not the game's, sharp at your screen's resolution.	
 Modern	
@@ -1434,3 +1433,118 @@ The graphics card stopped answering. The game goes on.	A placa de vídeo parou d
 The graphics card stopped answering. The game is now drawn without it, more slowly.	A placa de vídeo parou de responder. Agora o jogo é desenhado sem ela, mais devagar.
 The graphics card stopped answering: the game had to start again.	A placa de vídeo parou de responder: o jogo precisou reiniciar.
 %s and %s pressed together open this menu too.	%s e %s pressionados juntos também abrem este menu.
+The music alone, under the main volume. 100 is as the game plays it.	Só a música, abaixo do volume geral. 100: como no jogo.
+The effects and the voices, under the main volume. 100 is as the game plays them.	Os efeitos e as vozes, abaixo do volume geral. 100: como no jogo.
+Music volume	Música
+Sound effects	Efeitos sonoros
+Main volume	Volume geral
+Your game was not saved: your guest could not be taken out of it. Your last good save is kept.	
+Tournament: match %d of %d	
+Won %s. The next team is stronger! Hold L + R to stop here.	
+%s: you have won the tournament!	
+%s: the tournament ends here.	
+The tournament is over. Your game is as you left it.	
+The match could not start. Your game is as you left it.	
+Tap to watch it again	
+Needs rewind (Game page)	
+Touch - / +: speed · II: pause · CAM: free camera · X: back to the match	
+Match disputed	
+Match cancelled	
+Match completed	
+Friendly match: %s in queue	
+Talk	
+Switch	
+Ball	
+Near	
+Far	
+Info	
+Tech.	
+Destination	
+You are here	
+Not in this game yet.	
+Frame rate limit	
+Unlimited: the 3D moves as smoothly as your PC can, which works harder. 30 at most: for tools such as Lossless Scaling.	
+Original: the game's own letters, pixel for pixel as on the DS. Barlow: this menu's font, sharp at your screen's resolution.	
+APPEARANCE	
+The look of the launcher and of this menu.	
+The menu of the game itself.	
+QUALITY	
+In the towns: under 100 shows more of the place, over 100 comes closer. 100 is the game's own view. Seen once this menu is closed.	
+SMOOTHNESS	
+WINDOW	
+Left-handed controls	
+Moves movement controls to the right and action buttons to the left. Screens and stylus stay unchanged.	
+Haptic feedback	
+A short system vibration for a touch control press. None for the stylus or a held control.	
+Play in a window or on the whole screen. F11 switches during the game.	
+Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	
+Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	
+Performance benchmark	
+Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	
+Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	
+Apply ×%d	
+Run again	
+Run benchmark	
+Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	
+Without B, you do the other one. The game's own setting, the same as in its menu.	
+Audio output	
+The game's own setting, the same as in its menu. Kept when you save in the game.	
+Sound quality	
+High quality	
+MOVEMENT	
+KEYS	
+Keep the place of the keys	
+Hold the rewind key to go back in time, by as much as this; uses a little processor and memory.	
+MENUS	
+This menu on a plain black frame, with brighter text and a thicker outline. On phones, touch controls use white symbols and stronger outlines.	
+Distinct match markers	
+A white chevron marks the controlled player; a hollow diamond marks the pass target. Only for the existing button-play indicators.	
+COLOURS AND FLASHES	
+ATMOSPHERE	
+Default	
+Dynamic	
+Sunset	
+Cherry blossom	
+Dawn	
+Blizzard	
+Autumn leaves	
+Passing clouds	
+Outdoors and in the matches. Default: the game's own hour, nothing changes. Dynamic: a whole day goes by in 24 minutes. Needs 3D resolution ×2, seen once this menu is closed.	
+Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	
+Follow the season	
+For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	
+TRAVEL	
+Train between the two games	
+At the station, an agent takes you to the other game, and back. Your game is saved before the train leaves.	
+You came by train: it runs until you close both games.	
+%s is missing: add its cartridge in the launcher.	
+%s has no save yet: start a game there first.	
+The train cannot run with the mods in use.	
+Restart the game for this change. Quick saves made with the train and without it are kept apart.	
+In your save of %s, the station is still closed: go on with the story there.	
+MATCH	
+COMFORT	
+LANGUAGE	
+Menu language	
+Also at the top of every page.	
+Game language	
+The cartridge's	
+No options	
+No mod in use. Mods are added and turned on in the launcher.	
+Seconds; the replay needs rewind (Game page).	
+Game	
+Accessibility	
+Matches, comfort and language	
+Menus, colours and keys	
+Touch and swipe to change settings	
+TP spent	
+TRAINING TARGETS	
+Timeline changed. Targets restart in the next match.	
+Waiting for match data.	
+Optional practice. Measured from the first observed frame; no rewards or changes to your save.	
+Target reached	
+Score two goals	
+Use three techniques	
+Score a goal within 40 TP	
+Budget exceeded	
+Runs the game several times faster while held (the speed is on the Game page).	

@@ -110,6 +110,45 @@ public final class AndroidPrepareTest {
         check(store.listInstalled().size() == 1, "in the library");
         check(preparer.readyModules().isEmpty(), "taken");
 
+        // The app is updated: another kit, another workspace. What was compiled follows.
+        File prepared = new File(files, "prepare");
+        File before = new File(prepared, args[5]);
+        final int[] counts = new int[2];
+        PhonePreparer.Listener counting = new PhonePreparer.Listener() {
+            @Override
+            public boolean onProgress(int step, int done) {
+                return true;
+            }
+
+            @Override
+            public boolean onCompileProgress(int attempt, int completed, int total, int reused,
+                                             long bytesDone, long bytesTotal, boolean verified) {
+                counts[0] = total;
+                counts[1] = reused;
+                return true;
+            }
+        };
+        String older = args[5].replace(args[5].charAt(0), args[5].charAt(0) == '1' ? '2' : '1');
+        String oldest = args[5].replace(args[5].charAt(0), args[5].charAt(0) == '3' ? '4' : '3');
+        check(before.renameTo(new File(prepared, older)), "the work of another kit");
+        check(new File(prepared, oldest + "/ie1/obj/game0").mkdirs()
+                && new File(prepared, oldest + "/ie1/obj").setLastModified(1000), "and of one before");
+        check(new File(prepared, older + "/ie2fr/obj").mkdirs() && new File(prepared, "notes/ie1/obj").mkdirs(), "other work");
+        check(preparer.readyModules().isEmpty(), "nothing of it is ready for this kit");
+        check(run(preparer, args[1], counting).code == PhonePreparer.DONE, "prepared with the new kit");
+        check(counts[0] > 1 && counts[1] == counts[0], "nothing compiled again: " + counts[1] + " of " + counts[0]);
+        check(preparer.readyModules().size() == 1, "ready again");
+        check(!new File(prepared, oldest).exists() && !new File(prepared, older + "/ie1").exists()
+                && new File(prepared, older + "/ie2fr/obj").isDirectory() && new File(prepared, "notes/ie1/obj").isDirectory(),
+                "only this game's old work goes");
+
+        File made = new File(prepared, args[5] + "/ie1/obj/game0");
+        check(made.isDirectory() && new File(made.getParentFile(), "game1").mkdirs(), "its objects stay");
+        ModuleStore games = new ModuleStore(prepared.getParentFile(), "1.0.0", "arm64-v8a");
+        games.forgetCompiled("../game0");
+        games.forgetCompiled("game0");
+        check(!made.exists() && new File(made.getParentFile(), "game1").isDirectory(), "a game removed takes its objects");
+
         check(PhonePreparer.jobsFor(3900L << 20, 8) == 1, "4 GB: one file at a time");
         check(PhonePreparer.jobsFor(5500L << 20, 8) == 2, "6 GB: two");
         check(PhonePreparer.jobsForPreparation(8000L << 20, 3000L << 20, 8, false, false, true) == 2,

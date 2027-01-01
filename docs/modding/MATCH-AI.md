@@ -32,7 +32,7 @@ against 11) with `NTR_WATCH` (who reads and writes a RAM range), `NTR_POKE` and 
 | 0x96 | 2 | TP now |
 | 0x98 | 6 × 2 | The ids of his six techniques (0: none); their levels at 0xA4 |
 | 0xAA | 1 | His level |
-| 0xD0 | 0x16 | The match stats: two halfwords and their resets (+0x04, +0x06), then at **+0x08 the 7 stats the match uses** and at **+0x0F the 7 base stats**, in the order kick, body, control, guard, speed, stamina, guts (as `units.dat`, [`IE2-DATA.md`](IE2-DATA.md)) |
+| 0xD0 | 0x16 | The match stats: two halfwords and their resets (+0x04, +0x06), then at **+0x08 the 7 stats the match uses** and at **+0x0F the 7 base stats**, in the order of `unitstat.dat` 0x10: kick, body, guard, control, speed, guts, stamina (not checked in a match apart from kick; as `units.dat`, [`IE2-DATA.md`](IE2-DATA.md)) |
 | 0xE8 | 4 | Pointer to the player's place |
 | 0xEC | 4 | Pointer to the player's order |
 | 0xF0 | 2 | Flags: 0x40 the game plays him, 0x80 he keeps the goal |
@@ -464,6 +464,33 @@ routines are the same code at other addresses. Seen in matches: the French IE1 a
 the setting the pictures and the sound are those of the build before), and the English ones (`YEEP`, `BEEP`: the same keys with
 `luck 0` and `elements 300` make another match; without the setting, two runs give the same pictures). Italian and Spanish have their
 addresses from `tools/port_addresses.py`, every reference agreeing, and were not played. The Japanese IE1 has other structures: the setting does nothing there.
+
+### Chained shots, a trial (2027-01-01)
+
+Not in the menu, IE1 and IE2 in their European cartridges: `chain_shots = 1` under `[game]` in the settings file, or
+`NTR_CHAIN_SHOTS=1`, read when the game starts. A team-mate on the way of a shot may play his own technique on it, as in IE3.
+`runtime/src/match_chain.cpp`; no hook at all without the setting. Off online, with a second player and in a replay.
+
+- **Who**: the nearest player before the goalkeeper in the cone of the shot, the game's own (10 to 20 px wide at the shooter, then
+  12 to 18 degrees on each side), rival or team-mate. The team-mate is where he could shoot from, has the points and one of IE3's
+  chain techniques: the 23 of its 37 that IE1 and IE2 have, under the same numbers (`match_chain_allowed`).
+- **What happens**: the game's screen for an answer to a shot opens for him; the return button lets the ball go, to a rival or another
+  team-mate further on. A chain never fails. He pays his technique and shoots at the goal with it alone, and the search starts again from him: several may follow, and a
+  rival further on may still block. The rivals chain too; the game rolls their choice as it does for an answer.
+- **IE1**: its code, pictures and data have long shots (T) and answers to a shot (B), and the game never turns them on (see
+  `IE2-DATA.md`). The trial turns them on too, for both teams. Long shots also wait for bit 3 of 0x1E of the match's record in
+  `games.dat`, which 4 of IE1's 512 records have: the trial gives them to the matches of 11. Their button says S in IE1.
+- **On the screen**: the button keeps the letter B, which is part of the picture, and the hint line stays empty: the picture of
+  "pick a shot" is not in video memory there. The top screen shows the team-mate on the rivals' side. Our own match display shows his
+  technique with the letter C and "let it through"; its portrait is still the shooter's.
+- **A tap on the goal** is a pass when a team-mate is within 8 px of the line (`0x02068FE4`, the original's rule): the chain needs him a
+  little aside.
+- **Checked** in matches of the French cartridges (2027-01-01): a chain and a goal in both, its replay, a rival who blocks the chained
+  shot, a refusal then the rival's block, two team-mates, rivals who chain (IE2); in IE1 a long shot and a block. Without the
+  setting, the same inputs give the same 4 MB of memory and the same pictures as the build before. A whole
+  story match was played in each French game with the setting on (five chained shots in IE2, six in IE1, both halves, up to
+  the end of the match), and chained shots on the English, Italian and Spanish cartridges of IE1 and IE2 Firestorm. Not
+  played: Blizzard, a shoot-out.
 
 ### Legend, a trial (2026-12-25)
 

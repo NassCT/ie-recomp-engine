@@ -1,7 +1,7 @@
 // The hour and the weather (sky.h, docs/graphics/SKY.md) on the graphics card: over the finished picture of the scene,
 // before what the game draws flat over it. The words here are those of sky.h, which does the same on the processor.
-// Not the processor's to the bit: places are floats here, the mirrors are looked up for each pixel, and where two flakes
-// meet only the brighter one is seen.
+// Not the processor's to the bit: places are floats here, the puddles show squares of one pixel
+// of the DS and not of half of one, and where two flakes meet only the brighter one is seen.
 //
 // Passes, `sizes.z`:
 //   0 look     what the middle of the picture looks at, and samples of how high the pitch is
@@ -11,6 +11,7 @@
 //   4 clear    nothing falls yet
 //   5 fall     each flake or drop, on the pixels it covers
 //   6 paint    the colors of the raster buffer, from those of the finished picture
+//   7 mirrors  before paint: what the wet ground shows, once for a pixel of the DS
 #include "gpu3d.hlsli"
 
 ByteAddressBuffer given : register(t0, space0);    // the cloud pattern, the footprints, what falls on the match seen from above
@@ -453,6 +454,22 @@ float2 waves(float3 p) {
     return float2(0.6 * sin(p.x * 0.42 + p.z * 0.63 + t * 0.055) + 0.4 * sin(p.z * 0.95 - p.x * 0.31 - t * 0.083),
                   0.6 * sin(p.x * 0.58 - p.z * 0.37 + t * 0.060) + 0.4 * sin(p.x * 0.83 + p.z * 0.51 - t * 0.071));
 }
+float3 mirrored(float4 p, int x, int y) {
+    const float3 sight = normalize(p.xyz - eye.xyz);
+    const float2 slope = waves(p.xyz);
+    float3 who;
+    const float3 beyond = seen_along(p.xyz, float3(sight.x + slope.x * 0.02, -sight.y, sight.z + slope.y * 0.02), p.w);
+    const float much = stood_over(x, y, p.xyz, slope.x, who);
+    return lerp(beyond, who, max(much, 0.0));
+}
+// The mirrors' pass: for each pixel of the DS, what its middle shows and how far it is, 0 when that is not the ground. Following
+// the way of the light for each pixel of a large picture cost the card more than all the rest of the rain. Squares half that
+// size in the puddles, as sky.h's `Mirrors`, were tried: nothing gained at x2, and half the gain lost at x4.
+uint mirror_at(int2 at) { return (kLamps + sizes.x * sizes.y * 12 + size.x * size.y + (uint(at.y) * sizes.x + uint(at.x)) * 4) * 4; }
+float4 around_up(int x, int y, float4 p) {
+    const float4 n = facing(x, y, p);
+    return !is(kMatch) && (n.w == 0 || n.y < 0.85) && level(x, y, p) ? float4(0, 1, 0, 1) : n;
+}
 float3 wet(float3 c, float4 p, float3 n, int x, int y) {
     const float flat = step_up(0.8, 0.96, n.y);
     const float3 soaked = lerp(c, c * c * 0.35 + c * 0.55, look.w * (0.45 + 0.55 * flat));
@@ -461,10 +478,9 @@ float3 wet(float3 c, float4 p, float3 n, int x, int y) {
     const float puddle = flat * step_up(0.56, 0.68, cloud(p.x * 0.30 + 90.0, p.z * 0.30 + 17.0)) * (is(kMatch) ? 0.6 : 1.0 - grass * 0.55) * step_up(0, 0.8, look.w);
     const float3 sight = normalize(p.xyz - eye.xyz);
     const float mirror = min(0.85, (0.22 * flat * min(1.0, look.w * 2.0) + 0.5 * puddle) * (0.55 + 0.9 * (1.0 - abs(sight.y))));
-    const float2 slope = waves(p.xyz);
-    float3 seen_ = seen_along(p.xyz, float3(sight.x + slope.x * 0.02, -sight.y, sight.z + slope.y * 0.02), p.w), who;
-    const float much = stood_over(x, y, p.xyz, slope.x, who);
-    if (much > 0) seen_ = lerp(seen_, who, much);
+    const float4 kept = asfloat(work.Load4(mirror_at(min(int2(x, y) / int(size.w), int2(sizes.xy) - 1))));
+    float3 seen_ = kept.xyz;
+    if (kept.w <= 0 || abs(kept.w - p.w) >= p.w * 0.1) seen_ = mirrored(p, x, y);  // at the edge of something
     return lerp(soaked, seen_, mirror);
 }
 
@@ -662,8 +678,7 @@ float3 painted(float3 c, int x, int y, uint drawn, bool glowing, bool glass) {
     } else if (p.w <= 0) {
         o = far_away(c);
     } else {
-        float4 n = facing(x, y, p);
-        if (!is(kMatch) && (n.w == 0 || n.y < 0.85) && level(x, y, p)) n = float4(0, 1, 0, 1);
+        const float4 n = around_up(x, y, p);
         const bool bare = n.w == 0 || glowing;  // nothing lies on it
         const float3 own = is(kGlows) && !bare && glass ? shining(c, p.xyz, n.xyz) : 0;
         const float blue = c.b - c.r;
@@ -744,6 +759,16 @@ void main(uint3 at : SV_DispatchThreadID) {
         if (inside(x, y)) work.Store(fall_at(x, y), 0);
     } else if (pass_ == 5) {
         if (at.x < 64) fall(at.y * 64 + at.x);
+    } else if (pass_ == 7) {
+        if (at.x >= sizes.x || at.y >= sizes.y) return;
+        const int px = x * s + s / 2, py = y * s + s / 2;
+        const uint drawn = drawn_at(px, py);
+        float4 shown = 0;
+        if (!is_sprite(drawn) && ((drawn >> 24) & 31) != 0) {
+            const float4 p = place_of(px, py, drawn & 0xFFFFFF);
+            if (p.w > 0 && around_up(px, py, p).y > 0.8) shown = float4(mirrored(p, px, py), p.w);
+        }
+        work.Store4(mirror_at(int2(x, y)), asuint(shown));
     } else if (inside(x, y)) {
         const uint pixel = pixel_at(x, y) * kRasterWords * 4;
         const uint2 v = raster.Load2(pixel);

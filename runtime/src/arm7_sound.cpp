@@ -360,6 +360,37 @@ const int kShift[4] = {0, 1, 2, 4};  // the channel dividers
 // A channel's volume and divider together, 0 to 128.
 int32_t channel_level(const Voice& v) { return factor(v.volume) >> kShift[v.shift & 3]; }
 
+// --- the music's and the effects' own volume ([audio] music_volume, effects_volume) ---------
+//
+// What each channel plays is known when the game sets it up: a note belongs to one of the driver's music players or
+// sound effect players (dse_owner), a stream to what its file is (stream_kind). Both levels lower what is heard only:
+// the captures, which write in the game's memory, get the whole sound.
+enum class SoundKind : uint8_t { kOther, kMusic, kEffect };
+SoundKind g_voice_kind[kVoiceCount] = {};
+SoundKind g_stream_kind = SoundKind::kOther;  // of the .SAD file the game opened last
+int32_t g_kind_level[3] = {256, 256, 256};    // by SoundKind, 256: as the game plays it; a setting, not saved in savestates
+
+// IE1 and IE2 name their streams alike: TITLE, the jingles (J01) and the credits' song (bg_end) are music; so is the videos'
+// sound (op00, a2m02, am0101), music and voices in one, as in Inazuma Eleven 3; the others are the voices.
+SoundKind stream_kind(const std::string& lower) {
+    const bool music = lower == "title" || lower == "bg_end" || lower[0] == 'j' || lower[0] == 'a' || lower.starts_with("op");
+    return music ? SoundKind::kMusic : SoundKind::kEffect;
+}
+
+// One output sample in the making (20.8 fixed point).
+struct Mix {
+    int64_t l = 0, r = 0;            // all of it
+    int64_t less_l = 0, less_r = 0;  // what the levels take away from it
+    void add(SoundKind kind, int64_t dl, int64_t dr) {
+        l += dl;
+        r += dr;
+        const int32_t level = g_kind_level[size_t(kind)];
+        if (level == 256) return;
+        less_l += dl - dl * level / 256;
+        less_r += dr - dr * level / 256;
+    }
+};
+
 // --- music replaced by mods (docs/modding/MODS.md, "Music") --------------------------------
 //
 // The game's sequencer plays a track's notes on the hardware channels, with the samples of
@@ -400,6 +431,7 @@ struct MusicPlayer {
     bool heard = false;    // a channel of the bank sounds in the current sample
     bool stream = false;   // a .SAD stream (else a sequenced track)
     bool loops = true;     // false: plays once (a stream that does not loop)
+    SoundKind kind = SoundKind::kOther;
     int32_t start_volume = 0, volume = 0, level = 0;  // a stream's channels: level at the start, this sample, last heard
 };
 
@@ -871,7 +903,7 @@ void native_update(bool tick) {
 
 // Adds the native players' next sample to the mix (16.8 fixed point, as the channels; 1.0 is a
 // full-scale channel).
-void native_mix(int64_t& sum_l, int64_t& sum_r) {
+void native_mix(Mix& mix) {
     const float scale = native_parts().mute ? 0.f : 32768.f * 256.f;
     for (NativeSound& s : g_natives) {
         if (s.next * 2 >= s.rendered.size()) {
@@ -888,8 +920,8 @@ void native_mix(int64_t& sum_l, int64_t& sum_r) {
                 }
             }
         }
-        sum_l += int64_t(std::lround(s.rendered[s.next * 2] * scale));
-        sum_r += int64_t(std::lround(s.rendered[s.next * 2 + 1] * scale));
+        mix.add(s.music ? SoundKind::kMusic : SoundKind::kEffect, std::lround(s.rendered[s.next * 2] * scale),
+                std::lround(s.rendered[s.next * 2 + 1] * scale));
         s.next++;
     }
 }
@@ -992,9 +1024,13 @@ bool plays_stream(const Voice& v) {
 void music_setup(int ch, uint32_t addr) {
     g_voice_bank[ch].clear();
     bool dse_music = false;
-    const uint32_t owner = g_native ? dse_owner(ch, addr, dse_music) : 0;
-    native_taken(ch, owner);
-    if (owner != 0 && (dse_music ? native_parts().music : native_parts().sfx)) {
+    const uint32_t owner = dse_owner(ch, addr, dse_music);
+    const Voice& v = g_voices[ch];
+    g_voice_kind[ch] = owner != 0                               ? dse_music ? SoundKind::kMusic : SoundKind::kEffect
+                       : v.format == kPcm16 && v.loop == 1 ? g_stream_kind
+                                                                : SoundKind::kOther;
+    native_taken(ch, g_native ? owner : 0);
+    if (g_native && owner != 0 && (dse_music ? native_parts().music : native_parts().sfx)) {
         g_native_owner[ch] = owner;
         g_native_address[ch] = addr;
     }
@@ -1052,6 +1088,7 @@ void music_key_on(int ch) {
     pl.stream = name[0] == '\x01';
     pl.loops = !pl.stream || g_stream_loops;
     pl.start_volume = channel_level(g_voices[ch]);
+    pl.kind = g_voice_kind[ch];
     const std::string file = pl.stream ? name.substr(1) : name;
     NTR_LOG("[music] %s: the mod's track starts\n", file.c_str());
     pl.pending = load_track(file);
@@ -1071,7 +1108,7 @@ void music_poll_pending() {
 }
 
 // Adds the mod tracks' next sample to the mix (16.8 fixed point, as the channels).
-void music_mix(int64_t& sum_l, int64_t& sum_r) {
+void music_mix(Mix& mix) {
     for (size_t i = 0; i < g_players.size();) {
         MusicPlayer& pl = g_players[i];
         pl.idle = pl.heard ? 0 : pl.idle + 1;
@@ -1114,8 +1151,7 @@ void music_mix(int64_t& sum_l, int64_t& sum_r) {
             const int32_t ref = pl.start_volume > 0 ? pl.start_volume : 128;
             gain = gain * std::min(pl.level, ref) / ref;
         }
-        sum_l += (l * gain << 8) / kFadeOut;
-        sum_r += (r * gain << 8) / kFadeOut;
+        mix.add(pl.kind, (l * gain << 8) / kFadeOut, (r * gain << 8) / kFadeOut);
     }
 }
 
@@ -1137,7 +1173,7 @@ void music_heard(const std::string& name, const Voice& v) {
 // volume, clipped. The DS then keeps 10 bits for its speakers; we keep 16 (the same level, a
 // full-scale channel panned to one side fills one speaker), without its rounding noise.
 void mix_sample(int16_t out[2]) {
-    int64_t sum_l = 0, sum_r = 0;  // 20.8 fixed point
+    Mix mix;
     for (Voice& v : g_voices) {
         if (!v.active) continue;
         int32_t raw = v.format == kPsg ? psg_output(v) : wave_output(v);
@@ -1159,18 +1195,17 @@ void mix_sample(int16_t out[2]) {
         if (raw == 0) continue;
         const int64_t level = int64_t((raw * 16) >> kShift[v.shift & 3]) * factor(v.volume);  // 16.11
         const int32_t pan = factor(v.pan & 127);
-        sum_l += (level * (128 - pan)) >> 10;  // 16.18 -> 16.8
-        sum_r += (level * pan) >> 10;
+        mix.add(g_voice_kind[&v - g_voices], (level * (128 - pan)) >> 10, (level * pan) >> 10);  // 16.18 -> 16.8
     }
-    if (!g_players.empty()) music_mix(sum_l, sum_r);
-    if (!g_natives.empty()) native_mix(sum_l, sum_r);
+    if (!g_players.empty()) music_mix(mix);
+    if (!g_natives.empty()) native_mix(mix);
     // Capture 0 records the left mixer, capture 1 the right one, before the master volume.
     auto to16 = [](int64_t x) { return int16_t(std::clamp<int64_t>(x >> 8, -0x8000, 0x7FFF)); };
-    capture_put(g_captures[0], to16(sum_l));
-    capture_put(g_captures[1], to16(sum_r));
+    capture_put(g_captures[0], to16(mix.l));
+    capture_put(g_captures[1], to16(mix.r));
     const int32_t master = factor(g_master_volume);
-    out[0] = to16(sum_l * master / 128);
-    out[1] = to16(sum_r * master / 128);
+    out[0] = to16((mix.l - mix.less_l) * master / 128);
+    out[1] = to16((mix.r - mix.less_r) * master / 128);
 }
 
 // --- commands ---------------------------------------------------------------------------
@@ -1224,6 +1259,7 @@ void setup_psg(const uint32_t* arg, bool noise) {
     Voice& v = g_voices[arg[0] & 15];
     native_taken(int(arg[0] & 15), 0);
     g_voice_bank[arg[0] & 15].clear();
+    g_voice_kind[arg[0] & 15] = SoundKind::kOther;
     v.format = kPsg;
     v.noise = noise;
     v.volume = arg[1] & 127;
@@ -1330,6 +1366,11 @@ void arm7_sound_init() {
 
 void sound_set_interpolation(SoundInterpolation mode) { g_interpolation = mode; }
 
+void sound_set_levels(int music, int effects) {
+    g_kind_level[size_t(SoundKind::kMusic)] = std::clamp(music, 0, 100) * 256 / 100;
+    g_kind_level[size_t(SoundKind::kEffect)] = std::clamp(effects, 0, 100) * 256 / 100;
+}
+
 void sound_set_native_voices(bool on) {
     g_native_voices = on;
     if (!on)
@@ -1348,9 +1389,10 @@ void sound_set_native(bool on, bool reverb) {
 }
 
 void sound_stream_opened(const std::string& name, bool loops) {
-    if (!g_music_on) return;
     std::string lower;
     for (char ch : name) lower += char(std::tolower(static_cast<unsigned char>(ch)));
+    g_stream_kind = stream_kind(lower);
+    if (!g_music_on) return;
     if (g_music_log) NTR_LOG("[music] %s: stream%s\n", lower.c_str(), mods_music_exists(lower) ? ", replaced by a mod" : "");
     g_stream = lower;
     g_stream_loops = loops;
@@ -1428,6 +1470,8 @@ void sound_state(StateIo& io) {
     io.value(g_alarms);
     io.value(g_work_area);
     io.value(g_master_volume);
+    io.value(g_voice_kind);
+    io.value(g_stream_kind);
     native_state(io);  // before the clock and the frame's samples, which end the section
     io.value(g_mixed_until);
     io.vector(g_frame_samples);
@@ -1483,7 +1527,7 @@ void sound_vblank() {
     if (g_dse_wait > 0) g_dse_wait--;
     if (!g_natives.empty()) native_update(false);
     publish_status();
-    g_weather.mix(g_frame_samples.data(), g_frame_samples.size() / 2);
+    g_weather.mix(g_frame_samples.data(), g_frame_samples.size() / 2, float(g_kind_level[size_t(SoundKind::kEffect)]) / 256);
     if (!g_frame_samples.empty()) host_audio_push(g_frame_samples.data(), g_frame_samples.size() / 2);
     g_frame_samples.clear();
 }

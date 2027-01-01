@@ -53,6 +53,8 @@ Layout of the archive (a single top folder, read by the launcher as its sdk/):
                         links the game against them; on macOS with Apple's compiler from the
                         Command Line Tools)
     toolchain.txt       the llvm-mingw archive the launcher downloads (Windows)
+    engine/             the engine already compiled by that very compiler (Windows,
+                        tools/ready_engine.py): the PC only compiles the cartridge's code
     SDL3.dll (Windows), achievements/, mods/, licenses/ (engine and third-party components)
 
 The Android add-on, ie-recomp-kit-<version>-android.zip (roadmap 2.7.e, docs/development/ANDROID.md),
@@ -90,6 +92,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import ready_engine  # tools/ready_engine.py
 from gen_known_dumps import identity_of, title_of, versions_of  # tools/gen_known_dumps.py
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -511,6 +514,12 @@ def main() -> int:
         stage_game(sdk / "games" / g, g)
         shutil.copy(ROOT / "game" / f"icon_{g}.ico", sdk / "games" / g / "icon.ico")
     stage_licenses(sdk, imgui, sdl)
+    # Only the compiler toolchain.txt pins: what another one made is not what the player's would.
+    if platform == "windows" and os.environ.get("LLVM_MINGW"):
+        print("engine: left out, LLVM_MINGW is not the pinned compiler", flush=True)
+    elif platform == "windows":
+        cxx = llvm_mingw_host() / "bin" / f"x86_64-w64-mingw32-clang++{'.exe' if os.name == 'nt' else ''}"
+        print(f"engine: {ready_engine.make(sdk, games, cxx)} objects", flush=True)
 
     archive = RELEASE_DIR / f"{KIT_PACKAGE}-{version}-{platform}.zip"
     write_zip(stage, archive)

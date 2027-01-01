@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <utility>
 
+#include "map_sides.h"
 #include "native_game.h"
 #include "team_rules.h"
 
@@ -33,8 +35,11 @@ struct State {  // of the picture: nothing of the game
     int frames = 0, leaving = 0;
 } g;
 struct Ground {  // by region: the cartridge's, kept with its number so that the window keeps its texture
+    bool read = false;
+    TravelGround own;
     uint32_t id = 0;
-    TeamPicture picture;
+    bool framed = false;
+    TeamPicture picture;  // ours: larger, with its sides
 } g_grounds[kRegions];
 
 uint32_t scene() {
@@ -42,16 +47,43 @@ uint32_t scene() {
     return valid(object) && rd32(object) == kTable && rd32(kUse) != 1 && !rd32(object + kQuestion) && rd8(object + kRegion) < kRegions ? object : 0;
 }
 
-void read_picture(int region) {
+const TravelGround& read_ground(int region) {
     Ground& kept = g_grounds[region];
-    if (kept.id) return;
+    if (std::exchange(kept.read, true)) return kept.own;
     char path[64] = "/data_iz/pic2d/menu/" NTR_LANGUAGE "/MGMap.SPF_", name[16] = "MADN_BG.PAC";
     if (!kIe1) {
         std::snprintf(path, sizeof path, "/data_iz/pic2d/menu/" NTR_LANGUAGE "/MGMap_%02d.SPF_", region + 1);
         std::snprintf(name, sizeof name, "MADNG%02d.PAC", region + 1);
     }
     std::vector<uint16_t> ground = archive_picture(path, name, 32, true);
-    if (ground.size() == size_t(256 * 192)) kept.picture = enlarge_screen(std::move(ground), kept.id);
+    if (ground.size() == size_t(256 * 192)) kept.own = {uint32_t(region) + 1, !kIe1 && !region, kIe1 ? 192 : 164, std::move(ground)};
+    return kept.own;
+}
+
+void read_picture(int region) {
+    const TravelGround& own = read_ground(region);
+    Ground& kept = g_grounds[region];
+    const bool framed = theme_on() != PageTheme::None;  // a theme shows the map alone, in a frame
+    if ((kept.id && kept.framed == framed) || own.pixels.empty()) return;
+    kept.framed = framed;
+    const MapCanvas wide = map_canvas(own.pixels, own.sea, kTravelSide, 0);
+    const TeamPicture middle = enlarge_screen(own.pixels, kept.id);
+    constexpr int k = kTravelHeight / 192, kAcross = 256 * k, kLeft = kTravelSide * k;
+    const int soft_from = framed ? 0 : MapCanvas::kOver * k;
+    auto all = std::make_shared<std::vector<uint32_t>>(size_t(kTravelWidth) * size_t(kTravelHeight));
+    for (int y = 0; y < kTravelHeight; y++)
+        for (int x = 0; x < kTravelWidth; x++) {
+            const int inside = std::min(x - kLeft, kLeft + kAcross - 1 - x);  // the map enlarged, then what is out of focus
+            const uint32_t own_pixel = inside >= 0 ? (*middle)[size_t(y) * size_t(kAcross) + size_t(x - kLeft)] : 0;
+            uint32_t& out = (*all)[size_t(y) * size_t(kTravelWidth) + size_t(x)];
+            if (inside >= soft_from) {
+                out = own_pixel;
+                continue;
+            }
+            const uint32_t soft = map_between(wide, (float(x) + 0.5f) / k, (float(y) + 0.5f) / k);
+            out = inside < 0 ? soft : map_mixed(soft, own_pixel, float(inside) / float(soft_from));
+        }
+    kept.picture = std::move(all);
 }
 
 // IE1's scene does not know where the team is: the map it comes from, of the school (mr01), the town (mr02) or the other one.
@@ -93,6 +125,13 @@ void read_scene(uint32_t object) {
 }  // namespace
 
 bool native_travel_open() { return over_on() && scene(); }
+
+const TravelGround* native_travel_ground() {
+    const uint32_t object = scene_object_of(0);
+    if (!valid(object) || rd32(object) != kTable || rd8(object + kRegion) >= kRegions) return nullptr;
+    const TravelGround& ground = read_ground(rd8(object + kRegion));
+    return ground.pixels.empty() ? nullptr : &ground;
+}
 
 void native::travel_forget() { g = {}; }
 
@@ -139,6 +178,7 @@ bool native_travel_view(TravelView& v) {
 
 bool native_travel_view(TravelView&) { return false; }
 bool native_travel_open() { return false; }
+const TravelGround* native_travel_ground() { return nullptr; }
 
 #endif
 

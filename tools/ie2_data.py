@@ -68,8 +68,13 @@ PARTNER = {0x0E: "technique", 0x0F: "element", 0x51: "list"}  # command 0x0B: wh
 COND_SIZE = 12  # cmd_cond.dat: [kind][?][1 for a list of players][?] then 4 uids (u16)
 COND_COUNT = {4: 4, 5: 3, 6: 2, 7: 1}  # cmd_cond.dat byte 0: how many of the 4 uids count
 NO_PARTNER = (0x17, 1)  # command 0x0B, 0x0C of most techniques of several players: no condition
-STATS = ("kick", "body", "control", "guard", "speed", "stamina", "guts")
+STATS = ("kick", "body", "guard", "control", "speed", "guts", "stamina")  # unitstat 0x10
 MOVES = 4  # unitstat 0x2C: (technique, level) pairs
+
+
+def stat_total(stat: bytes, at: int) -> int:
+    """The seven stats of a record added up, at level 1 or 99, whichever is more."""
+    return max(sum(stat[at + 0x10 + i * 4 + level] for i in range(len(STATS))) for level in (0, 1))
 
 
 def letters() -> tuple[dict[int, str], dict[str, int]]:
@@ -580,9 +585,13 @@ def apply_players(unit: bytearray, stat: bytearray, items: list[dict]):
         for field, at in (("fp", 0x00), ("tp", 0x08)):
             if field in p:
                 struct.pack_into("<HHH", stat, s + at, *p[field])
+        before = stat_total(stat, s)
         for i, st in enumerate(STATS):
             if st in p:
                 stat[s + 0x10 + i * 4:s + 0x13 + i * 4] = bytes(p[st])
+        most = struct.unpack_from("<H", stat, s + 0x3C)[0]
+        if most and stat_total(stat, s) != before:  # the same room for training (docs/modding/IE2-DATA.md, 0x3C)
+            struct.pack_into("<H", stat, s + 0x3C, max(1, most + stat_total(stat, s) - before))
         if "techniques" in p:
             moves = p["techniques"]
             if len(moves) != MOVES:
@@ -591,14 +600,17 @@ def apply_players(unit: bytearray, stat: bytearray, items: list[dict]):
                 struct.pack_into("<HH", stat, s + 0x2C + i * 4, tech, level)
 
 
-def apply_search(usearch: bytearray, unit: bytes, uids: bytes, items: list[dict]):
+def apply_search(usearch: bytearray, unit: bytes, uids: bytes, items: list[dict], before: bytes = b""):
     """Keeps the game's player search (usearch.dat) in step with unitbase.dat: the name, element and position of
-    each player of items, and the short name (again at 0x00, 15 bytes) when items gives one."""
+    each player of items, and the short name (again at 0x00, 15 bytes) when items gives one, other than the one of
+    `before`, the game's own unitbase.dat (IE1's cartridge itself has another one here for a player)."""
     for p in items:
         k = p["id"]
         u = k * UNIT_SIZE
         name = decode(unit[u + NAME:u + NAME + 32])
         short = decode(unit[u + SHORT:u + SHORT + 32]) if "short" in p else None
+        if before and short == decode(before[u + SHORT:u + SHORT + 32]):
+            short = None
         while short and len(encode(short, 33).rstrip(b"\0")) > 15:
             short = short[:-1]
         for at in search_records(usearch, struct.unpack_from("<H", uids, k * 2)[0]):
@@ -699,7 +711,7 @@ def cmd_apply(args) -> int:
     apply_prices(scout, doc.get("search_prices", []), "search_prices")
     apply_players(unit, stat, doc.get("players", []))
     usearch = bytearray(get("usearch.dat"))
-    apply_search(usearch, unit, get("unitno.dat"), doc.get("players", []))
+    apply_search(usearch, unit, get("unitno.dat"), doc.get("players", []), get("unitbase.dat"))
     apply_techniques(cmd, doc.get("techniques", []))
     apply_teams(team, doc.get("teams", []))
     fmt = bytearray(get("fmt.pkb", COMMON))

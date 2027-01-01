@@ -164,3 +164,8 @@ int ie_cc_link(const char *const *args, int count, char *message, size_t size) {
     tell(said.str(), message, size);
     return !returned || !result.canRunAgain ? 2 : result.retCode ? 1 : 0;
 }
+
+#ifndef IE_CC_ID
+#define IE_CC_ID ""
+#endif
+const char *ie_cc_id(void) { return IE_CC_ID; }

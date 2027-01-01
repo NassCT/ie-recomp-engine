@@ -84,6 +84,20 @@ class MatchAiCppTest(unittest.TestCase):
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
                 self.assertEqual(run.stdout, "ok\n")
 
+    def test_chained_shots(self):
+        # The list of techniques and the line of a shot, without a game (docs/modding/MATCH-AI.md "Chained shots").
+        src = ROOT / "runtime" / "src"
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / ("match_chain_test.exe" if os.name == "nt" else "match_chain_test")
+            build = subprocess.run(
+                [_compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "runtime" / "include", "-I", src,
+                 "-DNTR_GAME_HEADER=\"game_ie1jp.h\"", "-DNTR_GAME_ID=\"ie1jp\"",
+                 ROOT / "tools" / "tests" / "cpp" / "match_chain_test.cpp", "-o", exe],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.stdout, "ok\n", run.stderr)
+
     def test_hooks_compile_for_every_game(self):
         # A cartridge without some of the addresses (the Japanese IE1 has no duel command yet) must still build,
         # with and without the trials of duels.
@@ -96,7 +110,7 @@ class MatchAiCppTest(unittest.TestCase):
             done = subprocess.run(
                 [_compiler(), "-std=c++20", "-fsyntax-only", "-Wall", "-Wextra", "-Werror", *extra,
                  f"-DNTR_GAME_HEADER=\"game_{game}.h\"", f"-DNTR_GAME_ID=\"{game}\"",
-                 "-I", ROOT / "runtime" / "include", "-I", src, src / "match_ai_hooks.cpp"],
+                 "-I", ROOT / "runtime" / "include", "-I", src, src / "match_ai_hooks.cpp", src / "match_chain.cpp"],
                 capture_output=True, text=True)
             return f"{game} {extra}: {done.stderr}" if done.returncode else ""
 

@@ -48,7 +48,7 @@ RAIMON = 1  # unitbase.dat 0x41 and team.pkb 0x20: the player's team
 NOT_RECRUITABLE = 255  # usearch.dat 0x2C: the line (1, 1) of the story's own players
 NO_SHUFFLE_KINDS = ("key", "story", 0)  # item.dat kinds that never leave their shop
 FOUR_A_SIDE_RULES = 80  # gamerule.dat: records 0 to 52 are the 11-a-side rules, 80 to 124 the 4 against 4 ones
-STATS = ("kick", "body", "control", "guard", "speed", "stamina", "guts")
+STATS = ("kick", "body", "guard", "control", "speed", "guts", "stamina")
 
 # name: (default, help). The command line has --<name> / --no-<name> for each.
 OPTIONS = {

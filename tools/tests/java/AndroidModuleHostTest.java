@@ -366,22 +366,26 @@ public final class AndroidModuleHostTest {
         File ie2Sav = new File(ie2SavesDir, "ie2firestorm.sav");
         File ie2Slot0 = new File(ie2StatesDir, "ie2firestorm-slot0.state");
         File ie2Slot0Png = new File(ie2StatesDir, "ie2firestorm-slot0.state.png");
+        File ie2Slot0Save = new File(ie2StatesDir, "ie2firestorm-slot0.state.save");
         File ie2Slot0Mod = new File(ie2ModStatesDir, "ie2firestorm-slot0.state");
         File ie2Slot1 = new File(ie2StatesDir, "ie2firestorm-slot1.state");
-        for (File f : new File[]{ie2Sav, ie2Slot0, ie2Slot0Png, ie2Slot0Mod, ie2Slot1}) {
+        for (File f : new File[]{ie2Sav, ie2Slot0, ie2Slot0Png, ie2Slot0Save, ie2Slot0Mod, ie2Slot1}) {
             try (FileOutputStream out = new FileOutputStream(f)) {
                 out.write("DATA-PAYLOAD-1234".getBytes(StandardCharsets.UTF_8));
             }
         }
         check(store.hasSuspendState("ie2firestorm"), "detects slot-0 quick-resume state");
         int cleared = store.clearSuspendStates("ie2firestorm");
-        check(cleared == 3, "clearSuspendStates deletes slot-0 files and sidecars (got " + cleared + ")");
+        check(cleared == 4, "clearSuspendStates deletes slot-0 files and sidecars (got " + cleared + ")");
         check(!store.hasSuspendState("ie2firestorm"), "slot-0 cleared completely");
         check(ie2Slot1.isFile() && ie2Sav.isFile(), "manual slot 1 and in-game .sav untouched after clear");
 
         // Re-create slot 0 and confirm upgrading archives stale slot 0 automatically.
         try (FileOutputStream out = new FileOutputStream(ie2Slot0)) {
             out.write("STALE-STATE".getBytes(StandardCharsets.UTF_8));
+        }
+        try (FileOutputStream out = new FileOutputStream(ie2Slot0Save)) {
+            out.write("0123456789abcdef".getBytes(StandardCharsets.UTF_8));
         }
         check(store.hasSuspendState("ie2firestorm"), "stale slot-0 present before upgrade");
         try (FileInputStream in = new FileInputStream(ie2Bundle)) {
@@ -394,7 +398,8 @@ public final class AndroidModuleHostTest {
         File[] previous = rollback.listFiles();
         if (previous != null) for (File entry : previous) {
             File oldState = new File(entry, "suspend/ie2firestorm-slot0.state");
-            if (oldState.isFile() && new File(entry, "old-module/module.json").isFile()
+            if (oldState.isFile() && new File(entry, "suspend/ie2firestorm-slot0.state.save").isFile()
+                    && !ie2Slot0Save.exists() && new File(entry, "old-module/module.json").isFile()
                     && new String(java.nio.file.Files.readAllBytes(oldState.toPath()), StandardCharsets.UTF_8).equals("STALE-STATE")) {
                 archived = true;
             }

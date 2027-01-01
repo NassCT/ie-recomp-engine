@@ -40,7 +40,8 @@ void themed_equip_line(const Big& b, const EquipItem& item, float x, float y, fl
     char text[16] = "";
     if (item.count > 1) std::snprintf(text, sizeof text, "x%d", item.count);
     const float times = *text ? b.wide(css, text, Say::Bold) + 10 : 0;
-    const float room = right - big_changes(b, item.change, right, cy, w * 0.5f, chosen) - 10 - x - 56 - times;
+    const bool many = b.orange && std::count(std::begin(item.change), std::end(item.change), 0) < kEquipStats - 3;  // smaller, or the names would be
+    const float room = right - big_changes(b, item.change, right, cy, w * (many ? 0.36f : 0.5f), chosen) - 10 - x - 56 - times;
     const float used = b.say(x + 56, cy, css, ink, item.name, room, 0, b.orange ? Say::Plain : Say::Bold);
     if (*text) b.say(x + 66 + used, cy, css, chosen || b.orange ? ink : b.look.soft, text, times, 0, Say::Bold);
 }

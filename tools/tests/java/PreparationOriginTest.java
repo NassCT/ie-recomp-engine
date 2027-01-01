@@ -103,6 +103,29 @@ public final class PreparationOriginTest {
         try { store.installFromZip(new ByteArrayInputStream(external.toByteArray()), true); throw new AssertionError("Forged origin accepted"); }
         catch (IllegalArgumentException expected) { }
         check(status(store, first).equals("current"));
+        // Prepared again with the same kit: what the module is made of goes, once, then a second try
+        // cut short keeps what it compiled, whatever the clock says.
+        File[] compiled = new File[2];
+        for (int k = 0; k < 2; k++) {
+            compiled[k] = new File(preparer(root, k == 0 ? first : second).workOf(GAME), "obj/" + ID + "/a.o");
+            check(compiled[k].getParentFile().isDirectory() || compiled[k].getParentFile().mkdirs());
+            Files.write(compiled[k].toPath(), ELF);
+        }
+        store.forgetCompiledWith("AXGP", second);
+        store.forgetCompiledWith("AXGZ", first);
+        store.forgetCompiledWith(null, first);
+        check(compiled[0].isFile() && compiled[1].isFile());
+        store.forgetCompiledWith("AXGP", first);
+        check(!compiled[0].exists() && compiled[1].isFile());
+        check(compiled[0].getParentFile().mkdirs());
+        Files.write(compiled[0].toPath(), ELF);
+        check(compiled[0].setLastModified(1000000000000L));
+        store.forgetCompiledWith("AXGP", first);
+        check(compiled[0].isFile());
+        // Installed again, asked again.
+        check(new File(installed.moduleDir, PreparationOrigin.FILE).setLastModified(1000000000000L));
+        store.forgetCompiledWith("AXGP", first);
+        check(!compiled[0].exists());
         // Marker changed or manifest changed: unknown, never incompatible.
         File marker = new File(installed.moduleDir, PreparationOrigin.FILE);
         Files.write(marker.toPath(), new byte[]{1});

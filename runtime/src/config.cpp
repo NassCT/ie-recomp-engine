@@ -168,6 +168,10 @@ ground_marks = false
 [audio]
 ; Volume from 0 to 100 (0 = no sound).
 volume = 35
+; The music and the sound effects beside each other, from 0 to 100, under the volume above (100: as
+; the game plays them). The voices go with the effects; the videos' sound with the music.
+music_volume = 100
+effects_volume = 100
 ; No sound at all (the volume stays as it is).
 mute = false
 ; No sound while the game's window is in the background (another window has the focus).
@@ -353,6 +357,7 @@ goal_replay = G
 ; puts the stylus down at the cursor (moving it meanwhile drags), touch_tap taps there.
 ; cursor_speed: 1 to 10; cursor_acceleration: slower near the middle of the stick, faster when
 ; it stays pushed all the way.
+; rumble: off, light, medium or strong: short vibrations in the matches (a trial, NTR_TRIALS=1).
 [gamepad]
 by_label = true
 A = east
@@ -392,6 +397,7 @@ goal_replay =
 cursor_stick = right
 cursor_speed = 4
 cursor_acceleration = true
+rumble = off
 
 ; Mod options (Settings -> Mods), one per line: "<mod folder> / <option> = <choice>".
 [mod_settings]
@@ -544,6 +550,10 @@ ground_marks = false
 [audio]
 ; Volume de 0 à 100 (0 = sans son).
 volume = 35
+; La musique et les effets sonores l'un par rapport à l'autre, de 0 à 100, sous le volume ci-dessus
+; (100 : comme dans le jeu). Les voix vont avec les effets ; le son des vidéos, avec la musique.
+music_volume = 100
+effects_volume = 100
 ; Couper le son (le volume reste tel qu'il est).
 mute = false
 ; Couper le son quand la fenêtre du jeu est en arrière-plan (une autre fenêtre est active).
@@ -735,6 +745,7 @@ goal_replay = G
 ; (maintenir) pose le stylet au curseur (le déplacer pendant ce temps fait glisser), touch_tap
 ; touche brièvement à cet endroit. cursor_speed : 1 à 10 ; cursor_acceleration : plus lent près
 ; du centre du stick, plus rapide quand il reste poussé à fond.
+; rumble : off, light, medium ou strong : courtes vibrations dans les matchs (un essai, NTR_TRIALS=1).
 [gamepad]
 by_label = true
 A = east
@@ -774,6 +785,7 @@ goal_replay =
 cursor_stick = right
 cursor_speed = 4
 cursor_acceleration = true
+rumble = off
 
 ; Options des mods (Réglages → Mods), une par ligne : "<dossier du mod> / <option> = <choix>".
 [mod_settings]
@@ -975,7 +987,7 @@ void hide_trials(Config& config) {
         config.entries["video.fps_cap"].value = "unlimited";
     static const char* const kHidden[][2] = {{"game.button_play", "false"}, {"ui.match_stats", "false"}, {"ui.speedrun_timer", "false"},
                                              {"video.ground_marks", "false"}, {"video.lighting", "game"}, {"touch.haptic", "false"},
-                                             {"touch.left_handed", "false"}};
+                                             {"touch.left_handed", "false"}, {"gamepad.rumble", "off"}};
     for (const auto& [key, off] : kHidden) config.entries[key].value = off;
     static const char* const kHiddenSky[][2] = {{"video.sky_time", "dawn"}, {"video.sky_weather", "blizzard"}, {"video.sky_weather", "leaves"},
                                                 {"video.sky_weather", "clouds"}};
@@ -1140,9 +1152,11 @@ bool config_save(const std::string& path, const Config& config) {
             const std::string key = strip(line.substr(0, equals));
             const std::string value = config.get(section, key);
             raw = key + " =" + (value.empty() ? std::string() : " " + value);
-            // A trial that is in no menu and not in the default text: kept as the player wrote it (match_rules.h).
+            // The trials that are in no menu and not in the default text: kept as the player wrote them (match_rules.h, match_chain.h).
             if (section == "game" && key == "match_difficulty") {
-                if (const std::string rules = config.get("game", "match_rules"); !rules.empty()) raw += "\nmatch_rules = " + rules;
+                for (const char* trial : {"match_rules", "chain_shots"}) {
+                    if (const std::string kept = config.get("game", trial); !kept.empty()) raw += "\n" + std::string(trial) + " = " + kept;
+                }
             }
         }
         text += raw + "\n";

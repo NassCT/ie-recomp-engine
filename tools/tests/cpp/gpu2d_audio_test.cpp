@@ -889,6 +889,45 @@ void test_audio_adpcm_loop_start_zero() {
     snd_send({{13, 0xFFFF, 0, 0, 0}});
 }
 
+// A stream follows the level of what its file is: a voice the effects', a jingle and a video the music's.
+void test_audio_levels() {
+    const uint32_t addr = 0x02002000u;
+    for (uint32_t i = 0; i < 64; i++) wr16(addr + i * 2, uint16_t(int16_t(i % 2 ? 9000 : 3000)));
+    sound_set_interpolation(kInterpolationOff);
+    auto play = [&](const char* name, int music, int effects) {
+        sound_stream_opened(name, false);
+        sound_set_levels(music, effects);
+        snd_send({snd_setup_pcm(0, 1, addr, 1, 0, 32, 127, 0, 0x200, 64), {12, 1, 0, 0, 0}});
+        std::vector<int16_t> out = snd_mix_samples(64);
+        snd_send({{13, 1, 0, 0, 0}});
+        sound_set_levels(100, 100);
+        return out;
+    };
+    const std::vector<int16_t> whole = play("V0101A01", 100, 100);
+    std::vector<int16_t> half = whole;
+    for (int16_t& x : half) x = int16_t(x / 2);
+    auto near = [](const std::vector<int16_t>& a, const std::vector<int16_t>& b) {
+        return std::ranges::equal(a, b, [](int x, int y) { return std::abs(x - y) <= 1; });
+    };
+    auto silent = [](const std::vector<int16_t>& a) { return std::ranges::all_of(a, [](int x) { return x == 0; }); };
+    expect(!silent(whole), "levels: the stream is heard");
+    expect(play("V0101A01", 0, 100) == whole, "levels: a voice does not follow the music's");
+    expect(silent(play("V0101A01", 100, 0)), "levels: a voice follows the effects'");
+    expect(near(play("V0101A01", 100, 50), half), "levels: 50 is half");
+    expect(silent(play("J01", 0, 100)) && play("J01", 100, 0) == whole, "levels: a jingle is music");
+    expect(silent(play("TITLE", 0, 100)), "levels: the title's song is music");
+    expect(play("op00", 100, 0) == whole && silent(play("a2m02", 0, 100)), "levels: a video's sound goes with the music");
+    // Changed while it plays: heard at once.
+    sound_stream_opened("J01", false);
+    snd_send({snd_setup_pcm(0, 1, addr, 1, 0, 32, 127, 0, 0x200, 64), {12, 1, 0, 0, 0}});
+    expect(!silent(snd_mix_samples(64)), "levels: the jingle is heard");
+    sound_set_levels(0, 100);
+    expect(silent(snd_mix_samples(64)), "levels: silent at once");
+    sound_set_levels(100, 100);
+    expect(!silent(snd_mix_samples(64)), "levels: and back");
+    snd_send({{13, 1, 0, 0, 0}});
+}
+
 void test_audio_fade_symmetry() {
     // AUD-DS-4: audio_fade is symmetric between fade-in and fade-out and handles short/extreme inputs.
     std::vector<int16_t> buf(200 * 2);
@@ -1415,6 +1454,7 @@ int main() {
     test_gpu3d_streaming_clear_widescreen_tails();
 
     test_audio_adpcm_loop_start_zero();
+    test_audio_levels();
     test_audio_fade_symmetry();
     test_mod_music_empty_and_bounds();
     test_bank_at_bounds();

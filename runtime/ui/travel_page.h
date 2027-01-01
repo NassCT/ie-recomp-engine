@@ -1,5 +1,5 @@
 // The map to travel by (native_travel.h), in the look of theme.h: the cartridge's picture on the whole height of the
-// window, a plate on each open place, those of the map of Japan and of the caravan below. Included by ui.cpp only, after
+// window and what goes on beside it, a plate on each open place, those of the map of Japan and of the caravan below. Included by ui.cpp only, after
 // page_parts.h.
 
 namespace {
@@ -83,20 +83,17 @@ int travel_page(Config& config, SDL_Renderer* renderer, const TravelView& v, con
     dl->AddRectFilled(ImVec2(0, 0), ImVec2(f.W, f.H), kTheme.ground);
     if (!v.ready) return f.end(v.dark);
 
-    // The whole picture on the window's height; behind it the same one, larger and dark, for the sides.
+    // The whole picture on the window's height, with what goes on beside it.
     const float w = std::min(f.W, f.H * 4 / 3), h = w * 3 / 4, left = std::floor((f.W - w) / 2), top = std::floor((f.H - h) / 2);
     if (SDL_Texture* const t = kit_texture(renderer, v.ground_id, v.ground, kTravelWidth, kTravelHeight)) {
-        const float scale = std::max(f.W / kTravelWidth, f.H / kTravelHeight), bw = kTravelWidth * scale, bh = kTravelHeight * scale;
-        dl->AddImage(as_texture_ref(t), ImVec2((f.W - bw) / 2, (f.H - bh) / 2), ImVec2((f.W + bw) / 2, (f.H + bh) / 2));
-        dl->AddRectFilled(ImVec2(0, 0), ImVec2(f.W, f.H), faded(kTheme.ground, 0.92f));
-        dl->AddImage(as_texture_ref(t), ImVec2(left, top), ImVec2(left + w, top + h));
-        const ImU32 none = faded(kTheme.ground, 0), more = faded(kTheme.ground, 0.75f);
-        if (f.W > w + 2) {  // no edge between the two
-            const ImU32 side = faded(kTheme.ground, 0.92f);
-            const float soft = 150 * fit;
-            dl->AddRectFilledMultiColor(ImVec2(left, 0), ImVec2(left + soft, f.H), side, none, none, side);
-            dl->AddRectFilledMultiColor(ImVec2(left + w - soft, 0), ImVec2(left + w, f.H), none, side, side, none);
+        const float side = w * kTravelSide / 256;
+        dl->AddImage(as_texture_ref(t), ImVec2(left - side, top), ImVec2(left + w + side, top + h));
+        if (left > side) {  // wider still: its last columns, out of focus enough to be carried on
+            constexpr float kLast = 0.5f / kTravelWidth;
+            dl->AddImage(as_texture_ref(t), ImVec2(0, top), ImVec2(left - side, top + h), ImVec2(kLast, 0), ImVec2(kLast, 1));
+            dl->AddImage(as_texture_ref(t), ImVec2(left + w + side, top), ImVec2(f.W, top + h), ImVec2(1 - kLast, 0), ImVec2(1 - kLast, 1));
         }
+        const ImU32 none = faded(kTheme.ground, 0), more = faded(kTheme.ground, 0.75f);
         dl->AddRectFilledMultiColor(ImVec2(0, f.H - 120 * fit), ImVec2(f.W, f.H), none, none, more, more);
     }
 

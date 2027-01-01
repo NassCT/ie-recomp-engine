@@ -45,8 +45,8 @@ class DisplayPageTest(unittest.TestCase):
 
     def test_the_choices_left(self):
         self.assertIn('"video", "text_font", {"ds", "modern"}', self.ui)
-        # Taken out: our own interface, and what only existed before 0.1.65.
-        for gone in ('"upscaler"', '"fxaa"', '"redrawn"', '"original_hd"', '"fsr1"', "Performance benchmark",
+        # Taken out: our own interface, and what only existed before 0.1.65. The speed test is back since 2027-01-01.
+        for gone in ('"upscaler"', '"fxaa"', '"redrawn"', '"original_hd"', '"fsr1"',
                      '"video", "interface"', '"pause_menu"'):
             self.assertNotIn(gone, self.ui)
         self.assertIn('check_choice("post_aa", {"off", "smaa"}', self.host)

@@ -27,3 +27,16 @@ target_link_libraries(phone-cc PRIVATE ${PHONE_CC_LIBS})
 if(ANDROID)
   target_link_options(phone-cc PRIVATE -static)
 endif()
+
+# ie_cc_id: LLVM's own version, and a hash of what is ours around it: compiler.cpp, and the options
+# LLVM is built with. LLVM's patches, were there any, must change IE_CC_PATCHES.
+set(IE_CC_PATCHES "" CACHE STRING "Identifies changes made to LLVM's published source")
+file(SHA256 ${CMAKE_CURRENT_SOURCE_DIR}/compiler.cpp CC_SOURCE)
+file(SHA256 ${ENGINE}/tools/phone_compiler.py CC_OPTIONS)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/compiler.cpp
+             ${ENGINE}/tools/phone_compiler.py)
+if(NOT PACKAGE_VERSION OR NOT LLVM_TARGETS_TO_BUILD OR NOT LLVM_DEFAULT_TARGET_TRIPLE)
+  message(FATAL_ERROR "the compiler cannot say what it is")
+endif()
+set_source_files_properties(compiler.cpp PROPERTIES COMPILE_DEFINITIONS
+  "IE_CC_ID=\"llvm ${PACKAGE_VERSION} ${LLVM_TARGETS_TO_BUILD} ${LLVM_DEFAULT_TARGET_TRIPLE} ${IE_CC_PATCHES} ${CC_SOURCE} ${CC_OPTIONS}\"")

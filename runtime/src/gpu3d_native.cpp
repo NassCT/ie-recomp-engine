@@ -39,6 +39,7 @@ struct SkyParams {
 };
 constexpr uint32_t kSkyPattern = 65536, kSkyTracks = 262144, kSkyField = 1024 * 8, kSkyMist = 128 * 128;  // words of what is given to it
 constexpr uint32_t kSkyWork = 4104;  // words of its work buffer before the light
+constexpr int kSkyWet = 47;          // of its uniforms: how wet the ground is
 struct PostParams {
     uint32_t size[4], fog[4], edge[8], table[32];
 };
@@ -463,6 +464,7 @@ private:
         }
         run(4, 0, 0, 0, 0, s.width, s.height);
         if (sky.falling) run(5, sky.flakes, sky.falling, sky.landing, 0, 64, int(sky.falling + 63) / 64);
+        if (!field && p.rest[kSkyWet] > 0) run(7, 0, 0, 0, 0, cells_x, cells_y);
         run(6, 0, 0, 0, 0, s.width, s.height);
     }
 
@@ -487,7 +489,7 @@ private:
         if (skies) {
             const bool kept = sky_given_.buffer != nullptr;
             skies = fit(sky_given_, size_t(kSkyPattern + kSkyTracks + kSkyField + kSkyMist) * 4, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) &&
-                    fit(sky_work_, (kSkyWork + size_t(sky.cells_x) * sky.cells_y * 12 + pixels) * 4, kBoth);
+                    fit(sky_work_, (kSkyWork + size_t(sky.cells_x) * sky.cells_y * 16 + pixels) * 4, kBoth);
             if (!kept) sky_pattern_there_ = false;
         }
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);

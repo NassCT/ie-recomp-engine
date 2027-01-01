@@ -21,6 +21,7 @@
 #include <ntr/ui.h>
 
 #include "game.h"
+#include "rumble.h"
 #include "runtime.h"
 #include "tournament.h"
 #include "versus.h"
@@ -51,6 +52,7 @@ struct Game {
     std::string pending_assist;  // used while no run went: counts if a run starts this frame
     // The match in progress, or the last one.
     bool in_match = false;
+    bool console_reset = false;  // asked for during a match: its last frames start no new one
     bool have_match = false;
     bool training_solo = false;
     bool tournament = false;  // not a match of the player's game (tournament.h)
@@ -60,6 +62,8 @@ struct Game {
     // a goal to the one it shows it, or the page would tell the end of the shot.
     MatchStatsTracker page;
     int held = 0;  // frames it has been held for
+    MatchRumble rumble;  // what the gamepad makes felt of it
+    RumblePulse pulse;   // this frame's
     std::string home, away;
     int goals[2] = {0, 0};
     int players[2] = {0, 0};  // the most players seen on the field per side
@@ -152,6 +156,7 @@ void match_started() {
     g.stats.reset();
     g.page.reset();
     g.held = 0;
+    g.rumble.reset();
     g.goals[0] = g.goals[1] = 0;
     g.players[0] = g.players[1] = 0;
     g.home = g.away = "";
@@ -190,7 +195,10 @@ void match_frame() {
     g.stats.sample(s);
     // Never for good: a score written another way (a shoot-out) goes through after kHoldMost frames.
     int real[2], shown[2];
-    const bool ahead = match_goals_now(real, shown) && real[0] + real[1] > shown[0] + shown[1];
+    const bool scores = match_goals_now(real, shown);
+    if (!scores) shown[0] = shown[1] = -1;
+    g.pulse = g.rumble.frame(s, match_duel_asked(), shown);
+    const bool ahead = scores && real[0] + real[1] > shown[0] + shown[1];
     g.held = ahead ? g.held + 1 : 0;
     if (!ahead || g.held > kHoldMost) g.page = g.stats;
     if (s.open_play) g.told = false;  // a state of this match was loaded after its end
@@ -236,7 +244,9 @@ void speedrun_frame(bool timer_on, bool stats_on, uint16_t ds_buttons) {
     ++g.frame;
     if (g.frame == card_frame && g.have_match) g.card_pending = true;
     // The match: from the overlay of the match to the next screen.
-    if (screen == kScreenMatch && !g.in_match) match_started();
+    if (screen != kScreenMatch) g.console_reset = false;
+    if (screen == kScreenMatch && !g.in_match && !g.console_reset) match_started();
+    g.pulse = {};
     if (g.in_match) {
         if (screen == kScreenMatch) match_frame();
         else match_ended();
@@ -272,6 +282,7 @@ void speedrun_assist(const char* reason) {
                        std::string_view(reason) == "debug")) {
         g.training_interrupted = true;
         g.stats.resync();
+        g.rumble.reset();
     }
     if (!g.timer_on) return;
     if (!g.timer.running()) {
@@ -304,12 +315,20 @@ void speedrun_shutdown() {
     save_file();
 }
 
+void speedrun_console_reset() {
+    if (!g.in_match) return;
+    match_ended();
+    g.console_reset = true;
+}
+
 void speedrun_restart() {
     if (g.timer_on) new_run("menu");
 }
 
 const SpeedrunTimer& speedrun_timer() { return g.timer; }
 const std::string& speedrun_file() { return g.file; }
+
+RumblePulse match_rumble() { return g.pulse; }
 
 bool match_stats_view(ui::MatchStatsView& view) {
     if (!g.have_match) return false;

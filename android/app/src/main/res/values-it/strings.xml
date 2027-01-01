@@ -96,6 +96,7 @@
     <string name="prepare_phase_compile_retry_units">Nuova compilazione: %1$d/%2$d unità pronte</string>
     <string name="prepare_phase_link">Collegamento del modulo</string>
     <string name="prepare_phase_finish">Verifica del modulo per l’installazione</string>
+    <string name="prepare_battery_low">Batteria scarica: collega il telefono. Se si ferma, il lavoro fatto viene conservato.</string>
     <string name="prepare_stop">Interrompi</string>
     <string name="prepare_unknown_cartridge">Questo file non è una cartuccia riconosciuta da IE Recomp, oppure è stato modificato.</string>
     <string name="prepare_local_file_required">Salva la cartuccia in Download su questo telefono, poi scegli il file locale.</string>

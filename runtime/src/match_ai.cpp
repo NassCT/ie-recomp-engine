@@ -26,6 +26,7 @@
 
 #include <ntr/guest.h>
 
+#include "match_choice.h"
 #include "game.h"
 #include "match_brain.h"
 #include "match_roster.h"
@@ -380,6 +381,11 @@ bool match_in_ram(uint32_t address) { return in_ram(address); }
 bool match_order_is_free(uint32_t order) { return order_is_free(order); }
 
 bool match_open_play() { return in_play(); }
+
+bool match_duel_asked() {
+    const uint32_t obj = play_screen();
+    return obj && rd32(obj + 8) == match_choice::kDuel;
+}
 
 int match_on_field(MatchOnField* out, int room) {
     int n = 0;

@@ -199,6 +199,17 @@ std::string code_id(const fs::path& pack, const std::string& compiler,
     return hash.hex();
 }
 
+std::string object_id(const fs::path& pack, const std::string& compiler) {
+    if (compiler.empty()) throw std::runtime_error("invalid compiler identity");
+    ntr::Sha256 hash;
+    frame(hash, "schema", "ntr-object-cache-2");
+    frame(hash, "compiler", compiler);
+    hash_input(hash, pack, "compile.txt");
+    for (const auto& file : files_in(pack / "include"))
+        hash_input(hash, pack, fs::path("include") / file);
+    return hash.hex();
+}
+
 std::string link_id(const std::string& pack_id, const std::string& code) {
     ntr::Sha256 hash;
     frame(hash, "schema", "ntr-link-cache-1");
@@ -234,11 +245,11 @@ bool Stamp::same_link(const Stamp& other) const {
     return same_code(other) && pack == other.pack && link == other.link;
 }
 
-bool object_valid(const fs::path& object, const std::string& code, const FileDigest& source) {
+bool object_valid(const fs::path& object, const std::string& id, const FileDigest& source) {
     const auto text = read_small(record_path(object));
     if (!text) return false;
     const auto parts = lines(*text);
-    if (parts.size() != 5 || parts[0] != "NTR-OBJECT-1" || parts[1] != code ||
+    if (parts.size() != 5 || parts[0] != "NTR-OBJECT-1" || parts[1] != id ||
         parts[2] != source.sha256 || !is_hex(parts[4], 64)) return false;
     uint64_t bytes = 0;
     const auto size = std::from_chars(parts[3].data(), parts[3].data() + parts[3].size(), bytes);
@@ -247,10 +258,10 @@ bool object_valid(const fs::path& object, const std::string& code, const FileDig
     return actual && actual->bytes == bytes && actual->sha256 == parts[4];
 }
 
-void record_object(const fs::path& object, const std::string& code, const FileDigest& source) {
+void record_object(const fs::path& object, const std::string& id, const FileDigest& source) {
     const auto actual = required(object);
     if (!actual.bytes) throw std::runtime_error("empty compiled object: " + object.string());
-    write_atomic(record_path(object), "NTR-OBJECT-1\n" + code + "\n" + source.sha256 + "\n" +
+    write_atomic(record_path(object), "NTR-OBJECT-1\n" + id + "\n" + source.sha256 + "\n" +
                  std::to_string(actual.bytes) + "\n" + actual.sha256 + "\n");
 }
 

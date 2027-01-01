@@ -101,6 +101,7 @@
 //   NTR_MENU_SHOT_AFTER   with NTR_MENU_SHOT: that many frames of the menu later (8)
 //   NTR_UI_SCROLL         with NTR_MENU_SHOT: the page scrolled that far down (percent)
 //   NTR_VIRTUAL_PAD       a virtual gamepad for tests (see plug_virtual_pad)
+//   NTR_RUMBLE_LOG        logs the vibrations of a match (rumble.h), with what the gamepad is given
 //   NTR_RESTART_EXIT_CODE given by the launcher: Restart (pause menu) exits with this code
 //                         and the launcher starts the game again (otherwise: a new process)
 //   NTR_STATION_GUEST     1: with the train, one player may come along (station_guest.h); behind this switch only
@@ -196,6 +197,7 @@
 #include "host_helpers.h"
 #include "gpu3d_backend.h"
 #include "host_native3d.h"
+#include "map_sides.h"
 #include "page_surround.h"
 #include "perf_warning.h"
 #include "photo_camera.h"
@@ -230,6 +232,7 @@
 #include "wm_link.h"
 #include "widescreen.h"
 #include "pad_holds.h"
+#include "rumble.h"
 #include "quick_press.h"
 #include "safe_file.h"
 #include "sound_stretch.h"
@@ -410,6 +413,7 @@ struct App {
     SkyEffort sky_effort{sky::Sky::kEases};  // the weather, lighter when the processor does not keep up
     // Built-in performance benchmark (benchmark.h, roadmap 1.8.b).
     BenchmarkRunner benchmark;
+    bool bench_from_menu = false;     // started from the pause menu, which opens again at its end
     int bench_orig_config_scale = 2;  // configured_3d_scale() at start (0 = auto)
     int bench_skip_frames = 0;        // frames skipped after the pacing restarts
     // The PC does not keep up with the 3D resolution chosen by hand (perf_warning.h): the player
@@ -528,6 +532,7 @@ struct Video {
     uint64_t smaa_edges_frame[2] = {}, smaa_weights_frame[2] = {};
     SDL_Texture* post[2] = {};
     SDL_Texture* page_edges = nullptr;    // the colours beside a 4:3 page, a column for each side (page_surround.h)
+    SDL_Texture* map_sides = nullptr;     // the map to travel by with what goes on beside it (map_sides.h)
     int page_edges_h = 0;                 // its rows; 0 without the picture's pixels: the picture's own columns then
     SDL_Texture* small_fading = nullptr;  // the small screen while it fades (draw_small_fading)
     uint64_t post_frame[2] = {};
@@ -1395,6 +1400,7 @@ void bot_exchange() {
 
 bool fast_forward() {
     if (online_rules()) return false;  // online: everyone plays at the same speed
+    if (g_app.benchmark.running()) return false;  // it measures the game at its own speed
     return g_in.ff_held || g_in.ff_latched || (g_auto.ff_to && in_span(g_clock.frame, g_auto.ff_from, g_auto.ff_to));
 }
 
@@ -1811,7 +1817,7 @@ void track_focus(const SDL_Event& ev) {
 
 // [audio] interpolation: off (the DS), linear or cubic; NTR_SOUND_INTERPOLATION overrides it
 // (tests run headless, on the default settings).
-void apply_interpolation() {
+void apply_sound_settings() {
     const char* env = std::getenv("NTR_SOUND_INTERPOLATION");
     const std::string mode = env ? env : g_app.config.get("audio", "interpolation");
     sound_set_interpolation(same_text(mode, "linear")  ? kInterpolationLinear
@@ -1824,6 +1830,7 @@ void apply_interpolation() {
     const char* native_env = std::getenv("NTR_NATIVE_SOUND");
     const bool native = native_env ? std::string(native_env) != "0" : g_app.config.get_bool("audio", "native_sound");
     sound_set_native(native, g_app.config.get_bool("audio", "native_reverb"));
+    sound_set_levels(g_app.config.get_int("audio", "music_volume", 0, 100), g_app.config.get_int("audio", "effects_volume", 0, 100));
 }
 
 // [video] interface (Display page): the DS's own screens or the port's. The online game and the phone (its on-screen
@@ -2087,9 +2094,38 @@ void restart_audio_queue() {
     g_sound.gap = true;
 }
 
+// The gamepad's vibrations (rumble.h): one short pulse at a time, on the gamepad in the player's hands.
+struct {
+    RumbleMotors motors;
+    SDL_JoystickID pad = 0;
+} g_rumble;
+
+void rumble_stop() {
+    if (!g_rumble.motors.stop(SDL_GetTicks())) return;
+    if (SDL_Gamepad* pad = SDL_GetGamepadFromID(g_rumble.pad)) SDL_RumbleGamepad(pad, 0, 0, 0);
+}
+
+void rumble_frame() {
+    const RumblePulse pulse = match_rumble();
+    static const bool logged = std::getenv("NTR_RUMBLE_LOG") != nullptr;
+    if (logged && pulse) NTR_LOG("[rumble] frame %llu: a pulse of %.1f %.1f for %d ms\n", (unsigned long long)g_clock.frame, pulse.low, pulse.high, pulse.ms);
+    if (!g_in.focus.any() || fast_forward() || g_in.rewinding) return rumble_stop();
+    if (!pulse) return;
+    const SDL_JoystickID id = ui::held_gamepad();
+    SDL_Gamepad* pad = id ? SDL_GetGamepadFromID(id) : nullptr;
+    RumbleMotors::Order order;
+    if (!pad || !g_rumble.motors.play(pulse, rumble_strength(g_app.config.get("gamepad", "rumble")), SDL_GetTicks(), order)) return;
+    g_rumble.pad = id;
+    const bool done = SDL_RumbleGamepad(pad, order.low, order.high, order.ms);
+    if (logged) NTR_LOG("[rumble] the gamepad: %d %d%s\n", order.low, order.high, done ? "" : ", it cannot");
+}
+
 // The pause and the menu: the sound fades out in 5 ms (pausing the device cut it at once, with
 // a click) and the device plays silence until the game goes on, where it fades in.
-void audio_pause() { fade_out_audio_queue(); }
+void audio_pause() {
+    fade_out_audio_queue();
+    rumble_stop();
+}
 
 void audio_resume() { restart_audio_queue(); }
 
@@ -2481,6 +2517,22 @@ bool SDLCALL pad_holds_filter(void*, SDL_Event* ev) {
     }
     return true;
 }
+void pad_opened(SDL_Gamepad* pad) {
+    const SDL_JoystickID id = SDL_GetGamepadID(pad);
+    {
+        const std::lock_guard lock(g_pad_holds_lock);
+        g_pad_holds.opened(id, SDL_GetTicks());
+    }
+    SDL_UpdateGamepads();  // what it holds already
+    // SDL sends no press for a button it already knew to be down. Its lock: no release comes in between.
+    SDL_LockJoysticks();
+    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++)
+        if (SDL_GetGamepadButton(pad, SDL_GamepadButton(b))) {
+            const std::lock_guard lock(g_pad_holds_lock);
+            g_pad_holds.button(id, b, true, SDL_GetTicks());
+        }
+    SDL_UnlockJoysticks();
+}
 bool pad_button_shown(SDL_Gamepad* pad, int button) {
     // SDL first: it takes its own lock on the gamepads, and may call the filter above with it.
     const bool down = SDL_GetGamepadButton(pad, SDL_GamepadButton(button));
@@ -2600,6 +2652,7 @@ void gamepad_hotplug(const SDL_Event& ev) {
     if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
         if (SDL_Gamepad* pad = SDL_OpenGamepad(ev.gdevice.which)) {
             g_in.gamepads.push_back(pad);
+            pad_opened(pad);
             NTR_LOG("[host] gamepad: %s (%s)\n", SDL_GetGamepadName(pad) ? SDL_GetGamepadName(pad) : "?",
                     SDL_GetGamepadStringForType(SDL_GetGamepadType(pad)));
             follow_pad_letters(pad);
@@ -3952,11 +4005,12 @@ void restore_benchmark_scale(int scale, bool was_auto) {
     }
 }
 
-void start_benchmark(const BenchmarkConfig& cfg) {
+void start_benchmark(const BenchmarkConfig& cfg, bool from_menu) {
     const bool was_auto = g_app.res_auto;
     const int orig_scale = std::max(1, gpu3d_scale());
     g_app.bench_orig_config_scale = configured_3d_scale(g_app.config);
-    g_app.bench_skip_frames = 0;
+    g_app.bench_from_menu = from_menu;
+    g_app.bench_skip_frames = from_menu ? 1 : 0;
     const int first_scale = g_app.benchmark.start(cfg, orig_scale, was_auto);
     g_app.benchmark.set_metadata(g_app.headless ? std::string("headless") : g_video.renderer_name, screen_now());
     gpu3d_set_scale(first_scale);
@@ -3986,7 +4040,8 @@ void finish_benchmark(const BenchmarkStep& step) {
             NTR_LOG("[bench] skipped report output for path '%s'\n", out_path.c_str());
         }
     }
-    quit("benchmark complete");
+    if (g_app.bench_from_menu) ui::pause_open_benchmark(), g_in.want_menu = true;
+    else quit("benchmark complete");
 }
 
 void benchmark_frame(uint64_t took_ns, uint64_t scaled_ns, bool drew_3d, bool skip_sample) {
@@ -4688,15 +4743,99 @@ bool page_in_wide_window(int margin) {
 // pitch on one side), none for a page: its 4:3 part then goes on.
 int page_side_columns(int margin) { return margin <= 0 || gpu2d_page_sides() ? 0 : margin; }
 
+// [accessibility]: colour-vision filter and flash limiter on the finished screens (accessibility.h).
+a11y::ScreenFilters g_a11y;
+
+// The map to travel by: what is beside it is not its edges carried on but a picture of its own (map_sides.h).
+struct MapBeside {
+    const TravelGround* ground = nullptr;  // the map on the touch screen
+    MapShown shown;
+    uint32_t id = 0;  // the map `canvas` is made of
+    MapCanvas canvas;
+    MapShown drawn;  // what g_video.map_sides is made of
+    bool filtered = false;  // with the colours of [accessibility]
+};
+MapBeside g_map_beside;
+
+// After the screens are in their textures: which map it is, and how the game shows it.
+void see_map_beside() {
+    MapBeside& m = g_map_beside;
+    m.ground = g_video.widescreen > 0 ? native_travel_ground() : nullptr;
+    m.shown = {};
+    if (!m.ground) return;
+    static std::vector<uint32_t> map, screen;
+    map.clear();
+    for (int y = 0; y < kScreenHeight; y++) {
+        for (int i = 0; i < kMapEdges; i++) {
+            const int x = i < MapCanvas::kOver ? i : kScreenWidth - kMapEdges + i;
+            const uint16_t c = m.ground->pixels[size_t(y * kScreenWidth + x)];
+            const auto part = [&](int shift) { return uint32_t(c >> shift & 31) * 255 / 31; };
+            map.push_back(part(0) << 16 | part(5) << 8 | part(10));
+        }
+    }
+    gpu2d_edges(screen, MapCanvas::kOver);
+    m.shown = map_shown(map, screen, m.ground->button);
+}
+
+// `r`: the 4:3 map in the window; `area`: the large screen's, which it does not fill.
+void draw_map_beside(const SDL_FRect& r, const SDL_FRect& area) {
+    MapBeside& m = g_map_beside;
+    SDL_Renderer* const ren = g_video.renderer;
+    const float right = r.x + r.w, low = r.y + r.h, far_right = area.x + area.w, far_low = area.y + area.h;
+    const float k = r.h / kScreenHeight;
+    // By steps: the map moves and shrinks when the small screen comes in, and the canvas takes long to make.
+    const auto steps = [k](float gap) { return int(std::ceil(gap / k / 32)) * 32; };
+    const int side = steps(std::max({r.x - area.x, far_right - right, 0.0f})), above = steps(std::max({r.y - area.y, far_low - low, 0.0f}));
+    if (!side && !above) return;
+    if (m.shown.there) {
+        const bool made = m.id == m.ground->id && m.canvas.side >= side && m.canvas.above >= above;
+        if (!made) m.canvas = map_canvas(m.ground->pixels, m.ground->sea, side, above), m.id = m.ground->id;
+        if (!made || !g_video.map_sides || m.filtered || g_a11y.active() || m.drawn != m.shown) {
+            m.filtered = g_a11y.active(), m.drawn = m.shown;
+            const int w = m.canvas.width(), h = m.canvas.height();
+            float had_w = 0, had_h = 0;
+            if (g_video.map_sides && SDL_GetTextureSize(g_video.map_sides, &had_w, &had_h) && (int(had_w) != w || int(had_h) != h)) {
+                SDL_DestroyTexture(g_video.map_sides);
+                g_video.map_sides = nullptr;
+            }
+            if (!g_video.map_sides) g_video.map_sides = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+            if (g_video.map_sides) {
+                SDL_SetTextureBlendMode(g_video.map_sides, SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(g_video.map_sides, SDL_SCALEMODE_LINEAR);
+                const std::vector<uint32_t> lit = map_lit(m.canvas, m.shown);
+                SDL_UpdateTexture(g_video.map_sides, nullptr, g_a11y.coloured(lit), w * 4);
+            }
+        }
+        if (g_video.map_sides) {
+            const SDL_FRect from = {(area.x - r.x) / k + float(m.canvas.side), (area.y - r.y) / k + float(m.canvas.above), area.w / k, area.h / k};
+            SDL_RenderTexture(ren, g_video.map_sides, &from, &area);
+            return;
+        }
+    }
+    SDL_BlendMode blend = SDL_BLENDMODE_NONE;
+    SDL_GetRenderDrawBlendMode(ren, &blend);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    for (const SDL_FRect& part : {SDL_FRect{area.x, area.y, area.w, r.y - area.y}, SDL_FRect{area.x, low, area.w, far_low - low},
+                                  SDL_FRect{area.x, r.y, r.x - area.x, r.h}, SDL_FRect{right, r.y, far_right - right, r.h}})
+        if (part.w > 0 && part.h > 0) SDL_RenderFillRect(ren, &part);
+    SDL_SetRenderDrawBlendMode(ren, blend);
+}
+
 // What a 4:3 page leaves of the large screen's area, beside it and around it (it moves and shrinks for the small screen,
 // overlay_main_rect): the page's edges carried on (page_surround.h). `r` is the whole picture, side columns included.
 void draw_page_bands(int which, const SDL_FRect& r, float ox, float oy, float k) {
     const int margin = std::max(0, g_video.margin[1]);
-    if (which != 1 || !page_in_wide_window(margin)) return;
+    if (which != 1 || (!g_map_beside.ground && !page_in_wide_window(margin))) return;
     int w, h;
     logical_size(w, h);
     const SDL_FRect area = overlay_main_area(float(w), float(h));
     const float x0 = ox + area.x * k, y0 = oy + area.y * k;
+    if (g_map_beside.ground) {
+        const float side = r.w * float(margin) / float(kScreenWidth + 2 * margin);
+        draw_map_beside({r.x + side, r.y, r.w - 2 * side, r.h}, {x0, y0, area.w * k, area.h * k});
+        return;
+    }
     const int own = page_side_columns(margin), skip = margin - own;
     const float columns = float(kScreenWidth + 2 * margin), side = r.w * float(skip) / columns;
     SurroundRect part = {0, 0, 2, float(g_video.page_edges_h)};
@@ -4836,8 +4975,6 @@ bool upload_screen_texture(SDL_Renderer* r, SDL_Texture*& tex, int& cur_w, int& 
 }
 
 // Uploads the frame's pictures into the screen textures, recreating one whose size changed.
-// [accessibility]: colour-vision filter and flash limiter on the finished screens (accessibility.h).
-a11y::ScreenFilters g_a11y;
 
 // The colours the bands beside the touch screen's page take (draw_page_bands).
 void upload_page_edges(const uint32_t* pixels, int scale, int margin) {
@@ -4910,6 +5047,7 @@ void upload_screens(const uint32_t* top, int top_scale, int top_margin, const ui
         }
     }
     if (bottom_scale > 0 && pixels[1]) upload_page_edges(pixels[1], bottom_scale, bottom_margin);
+    see_map_beside();
     if (g_sub.renderer) {
         const int sub = second_win::secondary_screen(g_video.swap);
         upload_second_screen(sub, pixels[sub], scales[sub], margins[sub]);
@@ -5339,6 +5477,7 @@ void shutdown_sdl() {
         g_sound.tail_played = true;
         g_sound.silenced = true;
     }
+    rumble_stop();
     for (SDL_Gamepad* pad : g_in.gamepads) SDL_CloseGamepad(pad);
     g_in.gamepads.clear();
     close_second_window();
@@ -5379,6 +5518,7 @@ void shutdown_sdl() {
     for (SDL_Texture*& t : g_video.smaa_weights) drop_tex(t);
     drop_tex(g_video.small_fading);
     drop_tex(g_video.page_edges);
+    drop_tex(g_video.map_sides);
     g_video.page_edges_h = 0;
     for (SDL_Texture*& t : g_video.post) drop_tex(t);
     if (g_video.renderer) {
@@ -5410,34 +5550,12 @@ void draw_toast() {
     if (const float shown = toast_shown(); shown > 0) ui::short_message(g_video.toast.c_str(), shown, g_video.phone);
 }
 
-// Lightweight corner overlay while the built-in performance benchmark is measuring (SDL debug
-// text only, so it adds negligible overhead to measured frame times).
-void draw_benchmark_hud() {
-    if (!g_app.benchmark.running()) return;
-    char text[96];
-    const int scale = g_app.benchmark.current_scale();
-    const size_t idx = g_app.benchmark.current_phase_index() + 1;
-    const size_t total = g_app.benchmark.total_phases();
-    if (g_app.benchmark.in_warmup()) {
-        std::snprintf(text, sizeof text, "Benchmark: x%d (%zu/%zu) warmup", scale, idx, total);
-    } else {
-        const int pct = int(std::lround(g_app.benchmark.progress() * 100.0));
-        std::snprintf(text, sizeof text, "Benchmark: x%d (%zu/%zu) %d%%", scale, idx, total, pct);
-    }
-    SDL_Renderer* r = g_video.renderer;
-    int lw, lh;
-    logical_size(lw, lh);
-    const float zoom = std::max(1.0f, std::floor(lh / 320.0f));
-    SDL_SetRenderScale(r, zoom, zoom);
-    const float y = g_video.toast.empty() ? 4.0f : 22.0f;
-    SDL_FRect box = {4, y, 8.0f * float(std::strlen(text)) + 8, 16};
-    if (g_video.wide && g_video.column_right) box.x = std::max(4.0f, lw / zoom - box.w - 4);
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(r, 10, 24, 62, 210);
-    SDL_RenderFillRect(r, &box);
-    SDL_SetRenderDrawColor(r, 255, 210, 31, 255);
-    SDL_RenderDebugText(r, box.x + 4, y + 4, text);
-    SDL_SetRenderScale(r, 1, 1);
+// The corner says how far the test of the 3D resolutions is, in place of the FPS.
+std::string benchmark_progress() {
+    if (!g_app.benchmark.running()) return {};
+    char text[32];
+    std::snprintf(text, sizeof text, "  \xC3\x97%d  %d%%", g_app.benchmark.current_scale(), int(std::lround(g_app.benchmark.progress() * 100.0)));
+    return L("Performance benchmark") + std::string(text);
 }
 
 // IE1 Online Mode lifecycle helpers and corner HUD badge + chat/server notice toast.
@@ -8870,7 +8988,7 @@ void draw_imgui_overlays() {
     const bool draw_saved = saved_shown > 0 || (g_autosave.on && (g_autosave.save_screen || now < g_autosave.told_until_ns));
     // The speedrun timer (Solo) and the card of the last match's statistics (12 s, sliding).
     const bool draw_timer = !online_rules() && g_app.config.get_bool("ui", "speedrun_timer");
-    const bool draw_fps = g_app.config.get_bool("video", "show_fps") && !card_over_game();
+    const bool draw_fps = (g_app.config.get_bool("video", "show_fps") || g_app.benchmark.running()) && !card_over_game();
     constexpr double kCardS = 12;
     if (match_stats_take_card()) g_video.stats_card_since = now;
     float card_shown = 0;
@@ -9032,7 +9150,7 @@ void draw_imgui_overlays() {
         }
     }
     if (draw_timer) ui::speedrun_overlay(speedrun_timer(), speedrun_corner(), g_page.shown);
-    if (draw_fps) ui::fps_counter(g_clock.shown_fps, g_page.shown);  // under what the corner already has
+    if (draw_fps) ui::fps_counter(g_clock.shown_fps, g_page.shown, benchmark_progress());  // under what the corner already has
     if (draw_card) {
         ui::MatchStatsView view;
         if (match_stats_view(view) && !g_onl.card) ui::match_stats_card(view, card_shown);
@@ -9556,7 +9674,7 @@ void display_changed() {
 void settings_changed() {
     const Config& cfg = g_app.config;
     if (g_sound.stream) SDL_SetAudioStreamGain(g_sound.stream, volume_gain());
-    apply_interpolation();
+    apply_sound_settings();
     g_in.ff_speed = cfg.get_int("game", "fast_forward_speed", 2, 10);
     setup_rewind();
     mods_apply_settings(cfg);
@@ -10065,6 +10183,32 @@ ui::SettingsOptions menu_options() {
                                                                 : "off");
     };
     opts.auto_3d_scale = [] { return g_app.res_auto ? g_app.res.scale() : 0; };
+    opts.benchmark_status = [] {
+        ui::SettingsOptions::BenchmarkUi b;
+        b.available = !g_app.headless && !online_rules() && !g_app.env_scale_3d;
+        b.running = g_app.benchmark.running();
+        b.in_warmup = g_app.benchmark.in_warmup();
+        b.completed = g_app.benchmark.completed();
+        b.current_scale = g_app.benchmark.current_scale();
+        b.phase_index = int(g_app.benchmark.current_phase_index()) + 1;
+        b.total_phases = int(g_app.benchmark.total_phases());
+        b.progress = float(g_app.benchmark.progress());
+        if (b.completed) {
+            const BenchmarkReport& rep = g_app.benchmark.report();
+            b.recommended_scale = rep.recommended_scale;
+            b.limited_3d = rep.observed_3d_frames == 0;
+            if (const BenchmarkScaleStats* s = rep.find_scale(rep.recommended_scale)) {
+                b.recommended_mean_ms = s->mean_ms;
+                b.recommended_p95_ms = s->p95_ms;
+            }
+        }
+        return b;
+    };
+    opts.benchmark_start = [] { start_benchmark(BenchmarkConfig::from_env(), true); };
+    opts.benchmark_stop = [] { stop_benchmark(); };
+    opts.benchmark_applied = [](int scale) {
+        NTR_LOG("[bench] applied recommended 3D resolution: x%d\n", scale);
+    };
     opts.mods = mods_settings();
     for (const std::string& name : mods_changing_files()) opts.state_mods += (opts.state_mods.empty() ? "" : ", ") + name;
     opts.game_settings = game_settings();
@@ -11507,7 +11651,6 @@ void read_test_environment() {
         g_sound.wav = open_file(fs_path(p), "wb");
         if (g_sound.wav) wav_header(g_sound.wav, 0);
     }
-    apply_interpolation();  // headless too (start_audio is only for a window)
 }
 
 // ===========================================================================================
@@ -11920,6 +12063,7 @@ void host_request_reset(uint32_t parameter) {
         fresh_state_request_load();
         return;
     }
+    speedrun_console_reset();
     NTR_LOG("[host] the game resets the system (parameter %08X)\n", parameter);
     // Stored in host state and forwarded to the relaunched child via SDL_Environment (no
     // parent-process environment mutation while worker threads are active).
@@ -12056,6 +12200,7 @@ bool host_init() {
     apply_native_screens();
     const Config& cfg = g_app.config;
     set_language(cfg);  // language of the menu and on-screen messages
+    apply_sound_settings();  // here for a run without a window; done again below once the audio device exists
     if (!headless) take_card_loss();
     // NTR_DISCORD_TEST enables presence in scripted runs too (against a fake Discord).
     if (player || std::getenv("NTR_DISCORD_TEST")) discord_init();
@@ -12078,7 +12223,7 @@ bool host_init() {
         gpu3d_set_redraw_scenery(filter_setting() == Filter::Redrawn);
         native3d::configure(nullptr, "software", cfg.get("video", "supersampling"));
         if (benchmark_flag_enabled(std::getenv("NTR_BENCHMARK"), g_app.command_line)) {
-            start_benchmark(BenchmarkConfig::from_env());
+            start_benchmark(BenchmarkConfig::from_env(), false);
         }
         start_online_if_enabled();
         return true;
@@ -12170,12 +12315,12 @@ bool host_init() {
     g_app.headless = false;
     setup_rewind();
     start_audio();
-    apply_interpolation();
+    apply_sound_settings();
     apply_vsync();
     g_clock.fps_since = SDL_GetTicksNS();
     restart_pacing();
     if (benchmark_flag_enabled(std::getenv("NTR_BENCHMARK"), g_app.command_line)) {
-        start_benchmark(BenchmarkConfig::from_env());
+        start_benchmark(BenchmarkConfig::from_env(), false);
     }
     start_online_if_enabled();
     return true;
@@ -12418,6 +12563,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         if (fast_forward()) speedrun_assist("fast_forward");
         speedrun_frame(!online_rules() && g_app.config.get_bool("ui", "speedrun_timer"),
                        g_app.config.get_bool("ui", "match_stats"), held_buttons());
+        rumble_frame();
         achievements_frame();
     }
     // Match difficulty: never online nor with a second player (fair play, and both games must play the
@@ -12599,7 +12745,6 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     }
     as_on_ds_draw();
     draw_imgui_overlays();
-    draw_benchmark_hud();
     draw_online_hud();
     if (g_auto.window_bmp_frame && g_clock.frame >= g_auto.window_bmp_frame) {
         save_window_bmp();

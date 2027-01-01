@@ -105,6 +105,25 @@ struct SettingsOptions {
     std::function<std::string()> widescreen_shape;
     // The 3D resolution video.resolution_3d = auto has chosen (its scale), or 0 when not auto.
     std::function<int()> auto_3d_scale;
+    // Built-in performance benchmark (Display page, roadmap 1.8.b).
+    struct BenchmarkUi {
+        bool available = false;
+        bool running = false;
+        bool in_warmup = false;
+        bool completed = false;
+        bool limited_3d = false;
+        int current_scale = 0;
+        int phase_index = 0;
+        int total_phases = 0;
+        float progress = 0.0f;
+        int recommended_scale = 0;
+        double recommended_mean_ms = 0.0;
+        double recommended_p95_ms = 0.0;
+    };
+    std::function<BenchmarkUi()> benchmark_status;
+    std::function<void()> benchmark_start;
+    std::function<void()> benchmark_stop;
+    std::function<void(int)> benchmark_applied;
     // The 3D test (docs/graphics/NATIVE-3D.md): runs once the menu is closed.
     std::function<void()> test_3d;
     // The PC did not keep up with the 3D resolution chosen by hand (the host's slowdown notice):
@@ -190,6 +209,8 @@ bool gamepad_gone();
 void forget_gamepad_gone();
 // Whether the last input came from a gamepad.
 bool last_input_is_gamepad();
+// The gamepad in the player's hands, 0 when he last used something else.
+uint32_t held_gamepad();
 // A saved input in words: the key as printed ("Esc" in the player's language), or the button as
 // that gamepad names it ("LT", "L2", "ZL").
 std::string input_name(const std::string& input, bool gamepad);
@@ -204,6 +225,7 @@ struct StateSlot {
 
 enum class PauseAction { None, Resume, Restart, Quit, SaveState, LoadState, DeleteState, PhotoMode, GoalReplay };
 void pause_open_game();  // the menu opens on the Game page
+void pause_open_benchmark();  // on the speed test's row of the Display page
 // Closes the list of choices or the question open in the menu; false when there is none (the key of the menu then closes the menu).
 bool close_list();
 // One frame of the in-game pause menu, settings included, filling the window over the
@@ -374,7 +396,8 @@ void online_loading(const char* title, const char* detail, double t);
 // it is shown). `hurry`: in red.
 void match_clock(const char* text, bool hurry, bool left);
 // The pictures per second ([video] show_fps), in the top left corner, under what this frame put there.
-void fps_counter(double fps, bool page);
+// `running`: a test under way, said in its place.
+void fps_counter(double fps, bool page, const std::string& running = {});
 // « Your session is still open »: 1 yes, 0 no when the mouse presses a button, else -1.
 int online_question(const char* title, const char* detail, const char* yes, const char* no, bool on_yes);
 // The same card with a list, a few lines of it around the chosen one: the line the mouse presses, else -1.

@@ -113,6 +113,7 @@ Footprints are a grid of 1024 x 1024 squares that starts over (`Tracks`). A char
 ## Cost
 
 **With the graphics card**, preparing a frame takes the processor 0.8 ms without the effect and 0.8 to 1.2 ms with it (town, ×4, 4-thread server). The card itself: a software one takes 1.5 to 1.7 times as long for the whole frame. No real card was measured yet. With the soft shadows and the rest (town, ×4, software card, whole frame): soft shadows 1.3 times as long, with the sun 1.7, a storm at night 2.5.
+What the wet ground shows is looked up once for a pixel of the DS (pass 7 of `sky.comp.hlsl`; the processor's puddles are twice as fine, which here gains nothing at ×2 and takes 134 ms at ×4), and again for the pixels at the edge of something: for each pixel of the picture, in a duel, it cost more than all the rest together. Duel in the rain, 16:9, whole frame, software card: 73 → 47 ms at ×2, 231 → 97 ms at ×4; in a town, where the view from above leaves the picture at once, no difference.
 
 **With the processor**:
 

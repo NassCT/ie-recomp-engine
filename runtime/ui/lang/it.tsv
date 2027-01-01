@@ -155,7 +155,6 @@ Page Down	Pag giù
 Caps Lock	Bloc maiusc
 Num 	Tast. num. 
 click	clic
-Full screen	Schermo intero
 Screen layout	Disposizione degli schermi
 PICTURE	IMMAGINE
 SOUND	AUDIO
@@ -1433,3 +1432,19 @@ The graphics card stopped answering: the game had to start again.	La scheda graf
 Destination	Destinazione
 You are here	Sei qui
 %s and %s pressed together open this menu too.	Anche %s e %s premuti insieme aprono questo menu.
+Vibrations (trial)	Vibrazioni (prova)
+Short vibrations of the controller in the matches: shots, techniques, saves, duels and goals.	Brevi vibrazioni del controller nelle partite: tiri, tecniche, parate, duelli e gol.
+Light	Leggere
+Medium	Medie
+Walks with you	Con te
+The music alone, under the main volume. 100 is as the game plays it.	Solo la musica, sotto il volume generale. 100: come nel gioco.
+The effects and the voices, under the main volume. 100 is as the game plays them.	Gli effetti e le voci, sotto il volume generale. 100: come nel gioco.
+Measuring ×%d (%d/%d): warming up (%d%%). Resume the game to continue.	Misurazione di ×%d (%d/%d): preparazione (%d%%). Riprendi il gioco per continuare.
+Measuring ×%d (%d/%d): %d%%. Resume the game to continue.	Misurazione di ×%d (%d/%d): %d%%. Riprendi il gioco per continuare.
+Performance benchmark	Benchmark delle prestazioni
+Recommended 3D resolution: ×%d (no 3D frames observed: run during a 3D scene for full accuracy).	Risoluzione 3D consigliata: ×%d (nessun fotogramma 3D rilevato: esegui durante una scena 3D per un risultato preciso).
+Recommended 3D resolution: ×%d (average %.1f ms, p95 %.1f ms).	Risoluzione 3D consigliata: ×%d (media %.1f ms, p95 %.1f ms).
+Apply ×%d	Applica ×%d
+Run again	Riprova
+Run benchmark	Avvia benchmark
+Measures 3D resolutions from ×1 to ×4 over about a minute during gameplay and recommends the highest smooth setting for your PC.	Misura le risoluzioni 3D da ×1 a ×4 per circa un minuto durante il gioco e consiglia l'impostazione più alta fluida sul tuo PC.

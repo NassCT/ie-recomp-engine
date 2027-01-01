@@ -307,7 +307,7 @@ The names are the same in every cartridge that has the track: IE2 Fire and IE2 I
 byte for byte (French and European cartridges alike), so a music mod made with one plays the same in the other;
 their title voices and opening themes are the same files too (the opening videos differ, but carry no sound).
 IE1 has fewer tracks (`M01`...`M05`, `P02`, `P07`, `E08`, `E09`, `PB01`, `SR_001` sequences, and streams of its
-own: the voices `01_1`..., `am0101`...) and no music player, so no titles. `python3 tools/ie2_music.py list` works
+own: the voices `01_1`..., the videos' sound `am0101`...) and no music player, so no titles. `python3 tools/ie2_music.py list` works
 on an IE1 cartridge too, and `python3 tools/ie2_music.py compare a.nds b.nds` lists the tracks only one of two
 cartridges has and those whose data differ (`J01`, `TITLE`, `op00`... are other recordings in IE1 and IE2).
 

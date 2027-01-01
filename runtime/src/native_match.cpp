@@ -221,6 +221,8 @@ bool faced(const match_choice::Kind& kind, Faced& f) {
         const uint32_t e = player_at(shooter);
         if (!e) return false;
         f.defending = !ours(e);
+        // One of ours before a shot of ours: a chained shot (match_chain.h). He chooses, not the shooter.
+        if (const uint32_t stops = kind.type == 2 ? player_at(other) : 0; stops && ours(stops)) f.defending = true;
         mine = f.defending ? other : shooter, theirs = f.defending ? shooter : other;
         f.last = rd8(shot + 0xFu) & 0x20u;
     }

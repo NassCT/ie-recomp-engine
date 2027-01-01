@@ -70,9 +70,10 @@ inline Mat3 multiply(const Mat3& a, const Mat3& b) {
 }
 
 // Where the lost difference goes: for red-green losses, into green and blue; for blue-yellow
-// (tritanopia), into red and green.
+// (tritanopia), into the brightness: what loses blue turns darker and what loses yellow lighter,
+// so that a blue shirt and a yellow one stay as far apart as they were.
 inline Mat3 error_shift(ColorFilter f) {
-    if (f == ColorFilter::Tritanopia) return {1, 0, 0.7f, 0, 1, 0.7f, 0, 0, 0};
+    if (f == ColorFilter::Tritanopia) return {0, 0, 0.3f, 0, 0, -0.7f, 0, 0, 0};
     return {0, 0, 0, 0.7f, 1, 0, 0.7f, 0, 1};
 }
 
@@ -213,6 +214,15 @@ public:
         return out.data();
     }
 
+    // A picture of ours beside the touch screen's: its colours as there, flashes included.
+    const uint32_t* coloured(const std::vector<uint32_t>& px) {
+        if (!active()) return px.data();
+        const uint32_t factor = factor_[1];
+        beside_.resize(px.size());
+        for (size_t i = 0; i < px.size(); i++) beside_[i] = color_.apply(factor < 256 ? scale_argb(px[i], factor) : px[i]);
+        return beside_.data();
+    }
+
 private:
     ColorFilter filter_ = ColorFilter::Off;
     ColorMatrixFilter color_;
@@ -220,6 +230,7 @@ private:
     std::array<FlashLimiter, 2> limiter_{};
     std::array<uint32_t, 2> factor_{256, 256};
     std::array<std::vector<uint32_t>, 2> buffer_{};
+    std::vector<uint32_t> beside_;
 };
 
 }  // namespace ntr::a11y

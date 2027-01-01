@@ -1,5 +1,5 @@
-// The field's menu in the two looks of themes.h: the lists and the cursor are the game's (field_menu.h), beside them the
-// four who walk with the hero. It covers the game's picture.
+// The field's menu in the looks of themes.h: the lists and the cursor are the game's (field_menu.h), beside them the chosen
+// line, large, and a note of who walks with the hero. It covers the game's picture.
 
 namespace {
 
@@ -33,6 +33,56 @@ float big_list(const Big& b, const std::vector<FieldMenuLine>& all, std::vector<
     return y + step * float(n);
 }
 
+// The chosen line, large: its sign and its name.
+void big_menu_sign(const Big& b, const FieldMenuLine& line, float x, float y, float w, float h) {
+    if (b.orange) b.box(x - 12, y - 14, w + 24, h + 28, rgba(24, 24, 24), 8), b.box(x - 8, y - 10, w + 16, h + 20, rgba(231, 231, 231), 6), b.box(x - 4, y - 6, w + 8, h + 12, b.look.row, 3);
+    else if (b.glass) b.card(x, y, w, h, 10);
+    else b.box(x, y + 4, w, h, b.look.edge, 10), b.shade(x, y, w, h, kBar[0], kBar[1]);
+    const float side = std::min(w, h) * 0.52f;
+    b.mark(menu_icon(line.item), x + w / 2, y + h * 0.43f, side, line.available ? IM_COL32_WHITE : faded(IM_COL32_WHITE, 0.5f), b.orange ? b.look.row : b.glass ? rgba(10, 24, 62) : kBar[1]);
+    b.say(x + 10, y + h - 40, b.orange ? 36 : 32, line.available ? IM_COL32_WHITE : faded(IM_COL32_WHITE, 0.5f), line.label, w - 20, 0.5f, b.orange ? Say::Plain : Say::Bold);
+}
+
+// The team of the wireless games, while its line is chosen.
+void big_menu_team(const Big& b, SDL_Renderer* renderer, const FieldMenuView& v, float x, float y, float w, float h) {
+    const bool orange = b.orange;
+    if (orange) b.box(x - 4, y - 4, w + 8, h + 8, kEmberList), b.box(x, y, w, h, kEmberLine), b.box(x + 4, y + 4, w - 8, h - 8, kEmber);
+    else b.card(x, y, w, h, 10);
+    const float side = 150, cx = x + w / 2;
+    if (SDL_Texture* const t = kit_picture(renderer, v.team.crest)) b.dl->AddImage(as_texture_ref(t), b.at(cx - side / 2, y + 28), b.at(cx + side / 2, y + 28 + side));
+    else b.mark("player", cx, y + 28 + side / 2, 96, faded(orange ? kEmberSoft : b.look.accent, 0.5f), orange ? kEmber : b.look.border);
+    const ImU32 ink = orange ? IM_COL32_WHITE : b.look.title;
+    b.say(x + 20, y + 216, 36, ink, v.team.name, w - 40, 0.5f, orange ? Say::Plain : Say::Bold);
+    b.say(x + 20, y + 256, 24, b.look.soft, v.team.title, w - 40, 0.5f);
+    char text[64];
+    std::snprintf(text, sizeof text, "%s %d", L("Level"), v.team.level);
+    b.say(x + 20, y + 314, 26, ink, v.team.level >= 60 ? L("Expert") : text, w - 40, 0.5f, Say::Bold);  // as the DS screen says it
+    std::snprintf(text, sizeof text, "%s %d", L("Wins"), v.team.wins);
+    b.say(x + 20, y + 354, 26, ink, text, w - 40, 0.5f, Say::Bold);
+}
+
+// The four who walk with the hero, as a note: no card, no frame, nothing that looks like a button.
+void big_menu_walkers(const Big& b, SDL_Renderer* renderer, const FieldMenuView& v, float x, float y, float w) {
+    const ImU32 ink = b.orange ? IM_COL32_WHITE : b.look.ink, quiet = b.orange ? kEmberSoft : b.look.soft;
+    b.zone(x, y, w, 46 + 62 * 4, -1);  // a click on them does nothing: not back
+    b.say(x, y + 12, 22, quiet, L("Walks with you"), w);
+    b.box(x, y + 32, w, 2, b.orange ? kEmberLine : b.look.line);
+    char text[48];
+    for (int i = 0; i < 4; i++) {
+        const TeamPlayer& p = v.walkers[i];
+        if (!p.uid) continue;
+        const float ry = y + 46 + 62 * float(i), cy = ry + 28;
+        b.picture(renderer, p, x, ry, 56, 56);
+        b.say(x + 72, cy, 24, ink, p.name, 116, 0, Say::Bold);
+        for (int k = 0; k < 2; k++) {
+            const float end = x + w - 112 * float(1 - k);
+            b.say(end - 74, cy, 20, quiet, k ? L("TP") : L("FP"), 36);
+            std::snprintf(text, sizeof text, "%d", k ? v.tp[i][0] : v.fp[i][0]);
+            b.say(end - 46, cy, 22, ink, text, 46, 1);
+        }
+    }
+}
+
 }  // namespace
 
 int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuView& v, const PageMouse& mouse) {
@@ -44,90 +94,37 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
     // The lists: the main one, then those of the chosen lines, a click on any of them is played on the game's.
     const int n = int(v.lines.size()), chosen = v.cursor.empty() ? -1 : v.cursor[0];
     const float top = orange ? 104 : 112, step = std::min(68.0f, 408.0f / float(std::max(n, 1)));
-    big_list(b, v.lines, {}, chosen, v.cursor.size() == 1, 44, top, 280, step);
+    constexpr float main_w = 368, second = 444, second_w = 376, third = 856, third_w = 388, tall = 400;
+    big_list(b, v.lines, {}, chosen, v.cursor.size() == 1, 44, top, main_w, step);
     const std::vector<FieldMenuLine>* lines = &v.lines;
     std::vector<int> path;
-    const FieldMenuLine* last = nullptr;
-    std::function<void()> deeper;  // the third list
-    float x_list = 354, y = top;
+    const FieldMenuLine *last = nullptr, *first = chosen >= 0 && chosen < n ? &v.lines[size_t(chosen)] : nullptr;
+    bool over = false;  // a third list
+    float y = top;
     for (size_t level = 0; level < v.cursor.size(); level++) {
         const int at = v.cursor[level], next = level + 1 < v.cursor.size() ? v.cursor[level + 1] : -1;
         if (at < 0 || at >= int(lines->size())) break;
         last = &(*lines)[size_t(at)];
         if (last->lines.empty()) break;
         path.push_back(at);
-        const float high = std::min(58.0f, 408.0f / float(last->lines.size()));
-        deeper = [=, &b, &v, of = last] { big_list(b, of->lines, path, next, level + 2 == v.cursor.size(), x_list, y, 250, high); };
-        if (!level) deeper(), deeper = nullptr;
-        // The next one, over the four players, beside its line.
-        if (next >= 0) x_list += 274, y = std::min(y + high * float(next), top + 200);
+        const float high = std::min(68.0f, 408.0f / float(last->lines.size()));
+        big_list(b, last->lines, path, next, level + 2 == v.cursor.size(), level ? third : second, y, level ? third_w : second_w, high);
+        over = over || level;
+        if (next >= 0) y = std::min(y + high * float(next), top + 200);  // the next one beside its line
         lines = &last->lines;
     }
 
-    if (v.cursor.size() == 1 && last && last->lines.empty()) {  // nothing opens beside it: what it is, large
-        const float px = 354, pw = 250, ph = 250;
-        if (orange) b.box(px - 12, top - 14, pw + 24, ph + 28, rgba(24, 24, 24), 8), b.box(px - 8, top - 10, pw + 16, ph + 20, rgba(231, 231, 231), 6), b.box(px - 4, top - 6, pw + 8, ph + 12, b.look.row, 3);
-        else if (b.glass) b.card(px, top, pw, ph, 10);
-        else b.box(px, top + 4, pw, ph, b.look.edge, 10), b.shade(px, top, pw, ph, kBar[0], kBar[1]);
-        b.mark(menu_icon(last->item), px + pw / 2, top + 106, 132, IM_COL32_WHITE, orange ? b.look.row : b.glass ? rgba(10, 24, 62) : kBar[1]);
-        b.say(px + 10, top + ph - 34, orange ? 36 : 30, IM_COL32_WHITE, last->label, pw - 20, 0.5f, orange ? Say::Plain : Say::Bold);
-    }
-
-    // The four, or the team of the wireless games while its line is chosen.
-    const float x = 640, w = 604, high = 424, box_top = orange ? 92 : 104;
-    char text[64];
+    // Beside them: the team of the wireless games while its line is chosen, else the chosen line, large, where no list opens, and the four.
     if (v.team.shown) {
-        if (orange) b.box(x - 4, box_top - 4, w + 8, 188, kEmberList), b.box(x, box_top, w, 180, kEmberLine), b.box(x + 4, box_top + 4, w - 8, 172, kEmber);
-        else b.card(x, box_top, w, 180, 10);
-        if (SDL_Texture* const t = kit_picture(renderer, v.team.crest)) b.dl->AddImage(as_texture_ref(t), b.at(x + 24, box_top + 24), b.at(x + 156, box_top + 156));
-        else b.mark("player", x + 90, box_top + 90, 96, faded(orange ? kEmberSoft : b.look.accent, 0.5f), orange ? kEmber : b.look.border);
-        const ImU32 ink = orange ? IM_COL32_WHITE : b.look.title;
-        b.say(x + 184, box_top + 40, 36, ink, v.team.name, w - 200, 0, orange ? Say::Plain : Say::Bold);
-        b.say(x + 184, box_top + 80, 24, b.look.soft, v.team.title, w - 200);
-        const bool expert = v.team.level >= 60;  // as the DS screen says it
-        std::snprintf(text, sizeof text, "%s %d", L("Level"), v.team.level);
-        b.say(x + 184, box_top + 132, 24, ink, expert ? L("Expert") : text, 190, 0, Say::Bold);
-        std::snprintf(text, sizeof text, "%s %d", L("Wins"), v.team.wins);
-        b.say(x + 390, box_top + 132, 24, ink, text, 200, 0, Say::Bold);
-    } else {
-        const float gap = 12, cw = (w - 3 * gap) / 4;
-        for (int i = 0; i < 4; i++) {
-            const TeamPlayer& p = v.walkers[i];
-            const float cx = x + float(i) * (cw + gap), split = box_top + 236;
-            if (orange) {
-                b.box(cx - 4, box_top - 4, cw + 8, high + 8, kEmberList), b.box(cx, box_top, cw, high, kEmberLine);
-                b.box(cx + 4, box_top + 4, cw - 8, split - box_top - 4, kEmberFace), b.box(cx + 4, split + 4, cw - 8, box_top + high - split - 8, kEmber);
-            } else {
-                b.card(cx, box_top, cw, high, 10);
-                card_ground(b, cx, box_top, cw, split - box_top, p.element, 10, ImDrawFlags_RoundCornersTop);
-            }
-            if (!p.uid) continue;
-            const float in = orange ? 4 : 0;
-            b.picture(renderer, p, cx + in, box_top + 40, cw - 2 * in, split - box_top - 40, 1, 1.36f);
-            if (p.element >= 1 && p.element <= 4) {
-                if (orange) b.box(cx + 10, box_top + 10, 34, 34, IM_COL32_WHITE), b.box(cx + 12, box_top + 12, 30, 30, kCard[p.element][1]);
-                b.mark(std::array{"", "wind", "wood", "fire", "earth"}[size_t(p.element)], cx + 27, box_top + 27, orange ? 22 : 30, IM_COL32_WHITE, kCard[p.element][1]);
-            }
-            const ImU32 ink = orange ? IM_COL32_WHITE : b.look.title;
-            b.say(cx + 12, split + 26, orange ? 36 : 28, ink, p.name, cw - 24, 0, orange ? Say::Plain : Say::Bold);
-            if (orange) orange_position(b, cx + 12, split + 62, p.position, rgba(255, 206, 90), rgba(107, 49, 8));
-            else b.say(cx + 12, split + 60, 21, b.look.soft, kit_position(p.position, false), 60, 0, Say::Bold);
-            std::snprintf(text, sizeof text, "%s %d", L("Lv."), p.level);
-            b.say(cx + 60, split + 62, 24, ink, text, cw - 72, 1, orange ? Say::Plain : Say::Bold);
-            for (int k = 0; k < 2; k++) {
-                const int now = k ? v.tp[i][0] : v.fp[i][0], most = std::max(1, k ? v.tp[i][1] : v.fp[i][1]);
-                const float gy = split + 98 + 44 * float(k);
-                const ImU32 colour = k ? b.look.tp : b.look.fp;
-                b.say(cx + 12, gy, 24, colour, k ? L("TP") : L("FP"), 40, 0, Say::Bold);
-                std::snprintf(text, sizeof text, "%d", now);
-                b.say(cx + 52, gy, 24, ink, text, cw - 64, 1, orange ? Say::Plain : Say::Bold);
-                b.box(cx + 12, gy + 15, cw - 24, 9, orange ? kEmberDeep : b.look.track, orange ? 0 : 4);
-                b.box(cx + 14, gy + 17, (cw - 28) * std::clamp(float(now) / float(most), 0.0f, 1.0f), 5, colour, orange ? 0 : 2);
-            }
+        big_menu_team(b, renderer, v, third, top, third_w, tall);
+        b.zone(third, top, third_w, tall, v.team.opens ? field_menu_area(v.cursor) : -1);
+    } else if (!over) {
+        if (first && first->lines.empty()) {
+            big_menu_sign(b, *first, second, top, second_w, tall);
+            b.zone(second, top, second_w, tall, first->available ? field_menu_area(v.cursor) : -1);  // taken for a button: it is one
         }
+        big_menu_walkers(b, renderer, v, third + 8, top, third_w - 8);
     }
-
-    if (deeper) deeper();
 
     // Below: the objective, the two points, the keys.
     const float line_y = orange ? 552 : 560;
@@ -137,6 +134,7 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
         b.card(44, line_y, 1200, 60, 9);
     }
     const float cy = line_y + (orange ? 26 : 30);
+    char text[64];
     float at = 1220;
     const uint32_t points[2] = {v.motivation, v.friendship};
     for (int i = 1; i >= 0; i--) {

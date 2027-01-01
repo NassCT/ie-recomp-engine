@@ -1555,6 +1555,7 @@ public final class LauncherActivity extends Activity {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         store.removeModule(mod.manifest.moduleId, false);
+                        if (!new PrepareStatus(getFilesDir()).read().active) store.forgetCompiled(mod.manifest.moduleId);
                         Toast.makeText(
                                 LauncherActivity.this,
                                 getString(R.string.module_removed, originalTitle),

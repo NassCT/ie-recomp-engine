@@ -317,6 +317,8 @@ The built-in benchmark (`runtime/include/ntr/benchmark.h`, `runtime/src/benchmar
 setting for the host PC.
 
 - **How to run**:
+  - **Pause menu**: Display › Advanced, « Performance benchmark », as in Inazuma Eleven 3. The corner shows the progress; the menu opens
+    again at the end with the scale it recommends, and a button that sets it. Not online.
   - **Command line / environment**: launch with `--benchmark` or `NTR_BENCHMARK=1` (works both windowed and
     headless). When launched via `--benchmark` or `NTR_BENCHMARK=1`, the process restores the original scale,
     writes the `[bench]` summary (and optional JSON), and exits cleanly on completion.

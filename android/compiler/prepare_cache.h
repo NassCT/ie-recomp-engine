@@ -1,7 +1,7 @@
 // Copyright (c) 2026 NassCT
 // SPDX-License-Identifier: MIT
 // Trusted, local preparation work: a full pack identifies the link, while
-// only the exact inputs to code generation identify reusable C objects.
+// only the compiler's own inputs identify reusable C objects.
 #pragma once
 
 #include <cstdint>
@@ -27,7 +27,7 @@ std::string check_pack(const std::filesystem::path& pack);
 // Hash only code generation inputs, including the compiler/translator, ABI
 // fields of the selected descriptor, source lists, flags, every include,
 // and the entire verified cartridge. The runtime object and link metadata
-// do not identify a compiled C object.
+// do not identify generated C.
 std::string code_id(const std::filesystem::path& pack, const std::string& compiler,
                     const std::string& cartridge_sha256, const std::string& module,
                     const std::string& game_code);
@@ -41,12 +41,17 @@ struct Stamp {
     bool same_link(const Stamp& other) const;
 };
 
+// What an object is made from besides its own C: the compiler, its options and the headers. Neither
+// the cartridge nor the translator: whatever wrote it, the same C gives the same object. So the
+// objects of a game survive a new kit, where most of its C comes out the same.
+std::string object_id(const std::filesystem::path& pack, const std::string& compiler);
+
 // An object is trusted only if both its current bytes and its current
 // generated C inputs match its atomically published record. Missing or
 // corrupted records (including older preparations) require compilation.
-bool object_valid(const std::filesystem::path& object, const std::string& code_id,
+bool object_valid(const std::filesystem::path& object, const std::string& object_id,
                   const FileDigest& source);
-void record_object(const std::filesystem::path& object, const std::string& code_id,
+void record_object(const std::filesystem::path& object, const std::string& object_id,
                    const FileDigest& source);
 
 // For generated metadata only, not for user content. A record is visible

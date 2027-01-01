@@ -91,7 +91,8 @@ public final class PhonePreparer {
         this.kit = kit;
         // Each authenticated archive has an independent workspace. In
         // particular orphan output from an earlier app/kit must not silently
-        // replace a working module after an update. Leave old work untouched.
+        // replace a working module after an update. Only what was compiled is
+        // taken from an older one (takeCompiledBefore).
         String fingerprint = kit.fingerprint();
         prepareRoot = new File(new File(filesRoot, "prepare"),
                 ModuleManifest.isValidSha256Hex(fingerprint) ? fingerprint : "none");
@@ -125,6 +126,53 @@ public final class PhonePreparer {
             // An inaccessible workspace cannot contain a safe ready output.
         }
         return out;
+    }
+
+    /** The workspaces of this game left by the kits of other versions of the app. */
+    private List<File> olderWorks(String game) throws IOException {
+        List<File> out = new ArrayList<File>();
+        File root = prepareRoot.getParentFile().getCanonicalFile();
+        File[] kits = root.listFiles();
+        if (kits == null) return out;
+        for (File older : kits) {
+            if (older.getName().equals(prepareRoot.getName()) || !ModuleManifest.isValidSha256Hex(older.getName())) continue;
+            File work = new File(older, safe(game));
+            if (work.isDirectory() && work.getCanonicalFile().equals(work)) out.add(work);
+        }
+        return out;
+    }
+
+    /**
+     * Most of a game's code comes out the same with the next kit. Each object says what it was made
+     * from, and the compiler takes only those it would make again. They are moved: the kit that made
+     * them is gone. Nothing to take, or no way to: everything is compiled.
+     */
+    private void takeCompiledBefore(String game) {
+        try {
+            File mine = new File(workOf(game), "obj");
+            if (mine.exists()) return;
+            File newest = null;
+            for (File work : olderWorks(game)) {
+                File made = new File(work, "obj");
+                if (made.isDirectory() && made.getCanonicalFile().equals(made)
+                        && (newest == null || made.lastModified() > newest.lastModified())) newest = made;
+            }
+            if (newest != null && (workOf(game).isDirectory() || workOf(game).mkdirs())) newest.renameTo(mine);
+        } catch (IOException ignored) {
+            // Only time is lost.
+        }
+    }
+
+    /** What the other kits left of this game. */
+    private void removeOlderWorks(String game) {
+        try {
+            for (File work : olderWorks(game)) {
+                ModuleStore.deleteTreeForceWritable(work);
+                work.getParentFile().delete();  // when it was its last game
+            }
+        } catch (IOException ignored) {
+            // Only room is lost.
+        }
     }
 
     /** Null when the pack is for this app, else what is wrong. */
@@ -189,6 +237,9 @@ public final class PhonePreparer {
         // Android 14+: only a read-only file may be loaded.
         ModuleStore.enforceReadOnly(library);
         if (is3ds) ModuleStore.enforceReadOnly(kit.preparer3dsLibrary());
+        takeCompiledBefore(game);
+        // This kit can use nothing else of the others' work, and may need its room.
+        removeOlderWorks(game);
         final Result[] result = new Result[1];
         final Throwable[] wrong = new Throwable[1];
         // The translator goes deeper than Java's usual stack allows.

@@ -95,7 +95,7 @@ class GameTest(unittest.TestCase):
             self.run_tool("apply", PAK, t / "edit.json", t / "mod")
             self.assertIn("game = YEEF", (t / "mod" / "mod.ini").read_text(encoding="utf-8"))
             self.assertEqual(sorted(f.name for f in (t / "mod" / "files" / ie2_data.LOGIC).iterdir()),
-                             ["games.dat.bps", "item.dat.bps", "unitbase.dat.bps", "unitstat.dat.bps"])
+                             ["games.dat.bps", "item.dat.bps", "unitbase.dat.bps", "unitstat.dat.bps", "usearch.dat.bps"])
             self.run_tool("export", PAK, t / "e.json", "--mod", t / "mod")
             doc = json.loads((t / "e.json").read_text(encoding="utf-8"))
             self.assertEqual((doc["players"][1]["short"], doc["players"][1]["kick"]), ("Marco", [50, 72, 5]))

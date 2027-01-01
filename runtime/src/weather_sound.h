@@ -35,8 +35,8 @@ public:
 
     bool silent() const { return !thundering_ && now_ == Mix{} && wanted_ == Mix{}; }
 
-    // Added to `count` stereo samples.
-    void mix(int16_t* frames, size_t count) {
+    // Added to `count` stereo samples; `volume`: 1 as loud as it is.
+    void mix(int16_t* frames, size_t count, float volume = 1) {
         if (silent()) return;
         const float most = 1 / (kFade * rate_);
         for (size_t i = 0; i < count; i++) {
@@ -49,7 +49,7 @@ public:
             if (thundering_) thunder(out);  // it goes with its storm, one still to come too
             for (int k = 0; k < 2; k++) {
                 // Round at the top, so that a close thunder does not crackle.
-                const float loud = 0.6f * std::tanh(out[k] / 0.6f) * 32767;
+                const float loud = 0.6f * std::tanh(out[k] / 0.6f) * 32767 * volume;
                 frames[i * 2 + size_t(k)] = int16_t(std::clamp(int(std::lround(loud)) + frames[i * 2 + size_t(k)], -32768, 32767));
             }
         }

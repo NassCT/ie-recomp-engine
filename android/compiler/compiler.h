@@ -28,6 +28,12 @@ int ie_cc_compile(const char *const *args, int count, char *message, size_t size
 __attribute__((visibility("default")))
 int ie_cc_link(const char *const *args, int count, char *message, size_t size);
 
+// What makes the objects: LLVM's version and target, and the file that calls it. Two libraries that
+// say the same compile the same C to the same object, whatever else changed in them. Empty when it
+// was not told at build time: then only the same library is known to do the same.
+__attribute__((visibility("default")))
+const char *ie_cc_id(void);
+
 #ifdef __cplusplus
 }
 #endif

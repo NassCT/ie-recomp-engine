@@ -189,7 +189,6 @@ games; an old settings file (or launcher) that still has one gets the nearest le
 | `swap_screens` (menu row) | the owner does not want it (2026-12-24) | the key and F4 stay |
 | `resolution_3d = 9` and `10` | the same largest size in the three games | `8` |
 | `upscaler = fsr1` | made for natural images: on pixel art, a slight sharpening nobody noticed | nothing |
-| Performance benchmark (menu) | the Auto 3D resolution does it while playing | `--benchmark` stays |
 
 ## Phase 2 — 3D rasterizer on the GPU
 
@@ -320,9 +319,17 @@ button that touches one edge ("Quitter") is left out (`PageEdges::clean`): a sho
 beside which that edge has the other one's colour. Only the window draws it: the game's picture, the screenshots of the
 screens and widescreen off are as before. `gpu2d_page_sides` says which pictures: a menu, and a card with nothing in 3D
 ("VS", the formation before a match) or with a picture behind it, if its two edges are plain (at most 16 changes of
-colour from top to bottom, `PageEdges::plain`; `PageVerdict` keeps the answer while a face slides in). The town map is
-not plain and keeps its black; a match beside a touchline keeps its own sides. Movies keep their black bands (`gpu2d_movie`: colours put in memory pixel by
+colour from top to bottom, `PageEdges::plain`; `PageVerdict` keeps the answer while a face slides in). A match beside a touchline keeps its own sides. Movies keep their black bands (`gpu2d_movie`: colours put in memory pixel by
 pixel), and so do a phone and the second window.
+
+**Beside the map to travel by** (`map_sides.h`, `draw_map_beside` in `host.cpp`; IE1's town, IE2's Japan and its nine
+regions): its picture is 256 x 192, without anything beside it. Carried on column by column, Japan's sea was streaks, and
+the towns were between black bands. The picture is read from the player's cartridge (`native_travel_ground`) and put in the
+middle of a larger one, made once a map, out of focus beside it: a town seen back from its edge, the sea of Japan carried
+on. It goes out of focus little by little over the last 12 columns of the map (`MapCanvas::kOver`), so that no line shows
+where the map ends. `map_shown` compares these columns with the game's picture: how lit it is (a fade to black or to white),
+and where a name or a button is over the map, which stays as it is. The sides are black when another picture is there. The
+touch does not change. The Japanese IE1 keeps black sides.
 
 **The small screen keeps out of the way** (`small_screen.h`, `small_screen_tick` in `host.cpp`; no setting, only in
 the widescreen layout and while the bottom screen is the large one):

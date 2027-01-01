@@ -96,6 +96,7 @@
     <string name="prepare_phase_compile_retry_units">Erneute Kompilierung: %1$d/%2$d Einheiten bereit</string>
     <string name="prepare_phase_link">Modul verknüpfen</string>
     <string name="prepare_phase_finish">Modul zur Installation prüfen</string>
+    <string name="prepare_battery_low">Akku schwach: Schließ dein Telefon an. Falls es anhält, bleibt der Fortschritt erhalten.</string>
     <string name="prepare_stop">Stoppen</string>
     <string name="prepare_unknown_cartridge">Diese Datei ist keine Cartridge, die IE Recomp kennt, oder sie wurde verändert.</string>
     <string name="prepare_local_file_required">Speichere das Modul auf diesem Telefon im Download-Ordner und wähle dann die lokale Datei.</string>

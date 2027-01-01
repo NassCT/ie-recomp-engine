@@ -42,6 +42,7 @@ static int run(const char *const *args, int count, char *message, size_t size) {
     if (code) std::snprintf(message, size, "the stub failed");
     return code ? 1 : 0;
 }
+const char *ie_cc_id(void) { const char *id = std::getenv("STUB_ID"); return id ? id : "stub 1"; }
 int ie_cc_compile(const char *const *a, int n, char *m, size_t s) { return run(a, n, m, s); }
 int ie_cc_link(const char *const *a, int n, char *m, size_t s) {
     if (const char *flag = std::getenv("STUB_FAIL_LINK_ONCE")) {
@@ -201,7 +202,7 @@ class PhonePrepare(unittest.TestCase):
         data = (rom or self.rom).read_bytes()
         write_pak(Rom(data), hashlib.sha1(data).hexdigest(), self.tmp / "expected.pak")
         self.assertEqual(pak.read_bytes(), (self.tmp / "expected.pak").read_bytes())
-        self.assertFalse([p.name for p in self.work.iterdir() if not re.match("(module|stamp)-game", p.name)])
+        self.assertFalse([p.name for p in self.work.iterdir() if not re.match("(module|stamp)-game|obj$", p.name)])
 
     def test_the_whole_game(self):
         code, said, seen = self.prepare()
@@ -256,14 +257,14 @@ class PhonePrepare(unittest.TestCase):
 
     def test_an_empty_object_is_made_again(self):
         self.prepare(stop=lambda s, d: s == LINK)
-        next((self.work / "obj").glob("*.o")).write_bytes(b"")  # a phone that went out
+        next((self.work / "obj/game0").glob("*.o")).write_bytes(b"")  # a phone that went out
         self.calls()
         self.assertEqual(self.prepare()[0], DONE)
         self.assertEqual(self.calls(), 2)
 
     def test_a_damaged_object_is_recompiled_before_link(self):
         self.assertEqual(self.prepare(stop=lambda s, d: s == LINK)[0], STOPPED)
-        obj = next((self.work / "obj").glob("*.o"))
+        obj = next((self.work / "obj/game0").glob("*.o"))
         data = bytearray(obj.read_bytes())
         data[-1] ^= 1  # still an ELF of the same size, not merely an empty file
         obj.write_bytes(data)
@@ -274,7 +275,7 @@ class PhonePrepare(unittest.TestCase):
 
     def test_missing_or_torn_record_is_not_trusted(self):
         self.prepare(stop=lambda s, d: s == LINK)
-        record = next((self.work / "obj").glob("*.o.cache"))
+        record = next((self.work / "obj/game0").glob("*.o.cache"))
         record.write_text("NTR-OBJECT-1\ntorn")
         (record.parent / (record.name + ".part")).write_text("crash")
         self.calls()
@@ -284,7 +285,7 @@ class PhonePrepare(unittest.TestCase):
 
     def test_cached_object_symlink_does_not_touch_other_file(self):
         self.prepare(stop=lambda s, d: s == LINK)
-        obj = next((self.work / "obj").glob("*.o"))
+        obj = next((self.work / "obj/game0").glob("*.o"))
         sentinel = self.tmp / "outside"
         sentinel.write_bytes(b"keep")
         obj.unlink()
@@ -297,7 +298,7 @@ class PhonePrepare(unittest.TestCase):
 
     def test_extra_object_is_never_linked(self):
         self.prepare(stop=lambda s, d: s == LINK)
-        (self.work / "obj" / "unrelated.o").write_bytes(b"not an object")
+        (self.work / "obj/game0/unrelated.o").write_bytes(b"not an object")
         self.calls()
         self.assertEqual(self.prepare()[0], DONE)
         self.assertEqual(self.calls(), 1)
@@ -322,6 +323,81 @@ class PhonePrepare(unittest.TestCase):
         self.assertRegex(linked.stdout, r"\bT runtime_marker_2\b")
         self.assertNotIn("runtime_marker_1", linked.stdout)
 
+    def installed(self, number=0):
+        """The app took the module; a new kit then comes with a new version of the app."""
+        self.check_module(number)
+        shutil.rmtree(self.work / f"module-game{number}")
+
+    def test_a_new_kit_links_the_prepared_game_again(self):
+        self.assertEqual(self.prepare()[0], DONE)
+        self.calls()
+        self.installed()
+        made = {p.name: p.read_bytes() for p in (self.work / "obj/game0").iterdir()}
+        self.make_pack([self.rom], "two")
+        measured = []
+        self.assertEqual(self.prepare(measured=measured)[0], DONE)
+        self.assertEqual(self.calls(), 1)
+        self.assertEqual(measured[-1][3], measured[-1][2])
+        self.check_module()
+        self.assertEqual({p.name: p.read_bytes() for p in (self.work / "obj/game0").iterdir()}, made)
+        # The same library as with nothing kept.
+        library = (self.work / "module-game0/lib/arm64-v8a/libgame.so").read_bytes()
+        shutil.rmtree(self.work)
+        self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual((self.work / "module-game0/lib/arm64-v8a/libgame.so").read_bytes(), library)
+
+    def test_a_new_kit_compiles_only_the_c_that_changed(self):
+        self.assertEqual(self.prepare()[0], DONE)
+        whole = self.calls()
+        self.assertGreater(whole, 4)
+        self.installed()
+        kept = {p.name for p in (self.work / "obj/game0").iterdir()}
+        (self.work / "obj/game0/main_99.o").write_bytes(b"of a file this kit no longer makes")
+        manifest = self.pack / "manifest.tsv"
+        last = ROUTINES - 1
+        manifest.write_text(manifest.read_text().replace(f"\tarm\tf{last}\n", "\tarm\tfound_its_name\n"))
+        self.seal_pack()
+        self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual(self.calls(), 3)  # its own C, the list of functions, the link
+        self.check_module()
+        self.assertEqual({p.name for p in (self.work / "obj/game0").iterdir()}, kept)
+
+    def test_another_compiler_compiles_everything(self):
+        self.addCleanup(os.environ.pop, "STUB_ID", None)
+        self.assertEqual(self.prepare()[0], DONE)
+        whole = self.calls()
+        for name, calls in (("stub 2", whole), ("stub 2", 1), ("", whole), ("", 1)):  # untold: this very library
+            self.installed()
+            os.environ["STUB_ID"] = name
+            self.assertEqual(self.prepare()[0], DONE)
+            self.assertEqual(self.calls(), calls)
+
+    def test_a_damaged_kept_object_is_made_again(self):
+        self.assertEqual(self.prepare()[0], DONE)
+        self.installed()
+        kept = self.work / "obj/game0/main_0.o"
+        data = bytearray(kept.read_bytes())
+        data[len(data) // 2] ^= 1
+        kept.write_bytes(data)
+        self.calls()
+        self.assertEqual(self.prepare()[0], DONE)
+        self.assertEqual(self.calls(), 2)
+        self.check_module()
+
+    def test_each_version_keeps_its_objects(self):
+        other = self.tmp / "other.nds"
+        other.write_bytes(cartridge(b"YEEJ"))
+        self.make_pack([self.rom, other])
+        for rom in (self.rom, other):
+            self.assertEqual(self.prepare(rom)[0], DONE)
+        self.calls()
+        self.make_pack([self.rom, other], "two")
+        for number, rom in enumerate((self.rom, other)):
+            shutil.rmtree(self.work / f"module-game{number}")
+            self.assertEqual(self.prepare(rom)[0], DONE)
+            self.assertEqual(self.calls(), 1)
+            self.check_module(number, rom)
+
     def test_codegen_flag_change_starts_again(self):
         self.prepare(stop=lambda s, d: s == LINK)
         first = self.calls()
@@ -340,16 +416,16 @@ class PhonePrepare(unittest.TestCase):
         self.assertEqual(self.prepare()[0], DONE)
         self.assertEqual(self.calls(), first + 1)
 
-    def test_abi_change_starts_again(self):
+    def test_a_new_description_links_again(self):
         self.prepare(stop=lambda s, d: s == LINK)
-        first = self.calls()
+        self.calls()
         manifest = self.pack / "module-game0.json"
         desc = json.loads(manifest.read_text())
         desc["abi_version"] += 1
         manifest.write_text(json.dumps(desc, indent=2, ensure_ascii=False))
         self.seal_pack()
         self.assertEqual(self.prepare()[0], DONE)
-        self.assertEqual(self.calls(), first + 1)
+        self.assertEqual(self.calls(), 1)
 
     def test_kit_tamper_fails_without_losing_valid_cache(self):
         self.prepare(stop=lambda s, d: s == LINK)
@@ -462,14 +538,14 @@ class PhonePrepare(unittest.TestCase):
     def test_another_translator_starts_again(self):
         """The kit's library may change without the packs."""
         self.prepare(stop=lambda s, d: s == LINK)
-        first = self.calls()
+        self.calls()
         stamp = self.work / "stamp"
         lines = stamp.read_text().split("\n")
         self.assertEqual(lines[3], hashlib.sha256((self.built / "prepare.so").read_bytes()).hexdigest())
         lines[3] = "0" * 64
         stamp.write_text("\n".join(lines))
         self.assertEqual(self.prepare()[0], DONE)
-        self.assertEqual(self.calls(), first + 1)
+        self.assertEqual(self.calls(), 1)  # it wrote the same C
 
     def test_cartridges_it_does_not_know(self):
         wrong = self.tmp / "wrong.nds"

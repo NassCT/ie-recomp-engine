@@ -2580,7 +2580,7 @@ int top_engine() { return load32(memory().io.data() + kPowCnt1) & 0x8000 ? 0 : 1
 
 // Whether the 4:3 part of this picture is a page the host may carry on (page_surround.h). A menu is. So is a card with
 // nothing in 3D (the two teams, the formation before a match), or with a picture behind (black_sides), if its edges are
-// plain; those of the town map are not, and the black stays beside it.
+// plain. (The map to travel by has sides of its own: map_sides.h.)
 bool page_sides(Engine& e, bool black_sides) {
     static PageVerdict verdict;
     const bool nothing = gpu3d_sides_empty() && !gpu3d_page_shown() && !gpu3d_menu_shown();
@@ -2731,6 +2731,16 @@ void window_letters_3d(const Engine& e, std::vector<WindowGlyph>& out) {
 }  // namespace
 
 bool gpu2d_page_sides() { return g_pictures[1 - top_engine()].page_sides; }
+void gpu2d_edges(std::vector<uint32_t>& out, int columns) {
+    Engine& e = g_engines[1 - top_engine()];
+    draw_left_out(e);
+    out.clear();
+    for (size_t y = 0; y < size_t(kHeight); y++) {
+        const uint32_t* row = e.screen + y * kWidth;
+        out.insert(out.end(), row, row + columns);
+        out.insert(out.end(), row + kWidth - columns, row + kWidth);
+    }
+}
 bool gpu2d_movie(int screen) { return g_pixels_shown[screen == 0 ? top_engine() : 1 - top_engine()].load(std::memory_order_relaxed); }
 
 bool gpu2d_captures() {

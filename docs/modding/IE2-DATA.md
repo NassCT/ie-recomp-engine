@@ -49,11 +49,14 @@ the dialogues (the speaker's tag). The JSON comes from your game: share the mod,
 |---|---|---|
 | 0x00 | 2 × 3 | FP: at level 1, at level 99, growth curve (1 to 5) |
 | 0x08 | 2 × 3 | TP: the same |
-| 0x10 | 4 × 7 | Kick, body, control, guard, speed, stamina, guts: each 1 byte at level 1, 1 byte at level 99, 1 byte growth curve, 1 byte 0 |
+| 0x10 | 4 × 7 | Kick, body, guard, control, speed, guts, stamina (the order of `item.dat` and IE3; read in the code that adds them up, 0x0207F754 on BEEF, 0x0207DF7C on YEEF, and seen on the player's sheet; an earlier version of this page had control and guard, stamina and guts the other way round): each 1 byte at level 1, 1 byte at level 99, 1 byte growth curve, 1 byte 0 |
 | 0x2C | 4 × 4 | The 4 special techniques: technique id (2 bytes, `command.dat`), level it is learnt at (2 bytes; 100: not by level, probably a manual or an event) |
-| 0x3C | 2 | ? |
+| 0x3C | 2 | The most the seven stats of a player of our team can add up to, training included (0: no end). Past it the game lowers them one after the other until they fit |
 | 0x3E | 2 | ? |
 | 0x40 | 2 × 3 | ? |
+
+A stat is one byte once training is added (up to 50): past 255 it starts again from 0 (220 set in a mod shows 14), so
+a mod should stop at 205.
 
 The stat that leads each player matches the game: Axel Blaze's kick (18 → 79), Nathan Swift's speed (18 → 76).
 
@@ -77,20 +80,21 @@ The stat that leads each player matches the game: Axel Blaze's kick (18 → 79),
 | 0x0A | 1 | Partners: 0 alone, 1 with one ("Tir puissance 2", "Attaque en duo"), 2 with two ("Triangle de la mort", "Eclair pulvérisant", "Triple main céleste") |
 | 0x0B | 1 | What a partner must have: 0x0E a technique, 0x0F an element (the value in 0x0C); 0x17 (with 1) nothing; 0x51 to be one of the players of a list of `cmd_cond.dat` (below); 0x0A a value of the partner's byte 0x54 (probably `unitbase.dat` 0x54; meaning not known) |
 | 0x0C | 2 | The partner's technique ("Tornade du dragon": 0x8F "Tornade de feu"; "Blizzard de la vouivre": 0x105 "Blizzard éternel"), element ("Feu glacé": fire for the wind player's, wind for the fire player's) or list ("Eclair pulvérisant": 20, "La terre": 27) |
-| 0x0F | 1 | Capability flags: 1 a long shot, 2 a block that can stop a shot, 4 a shot that follows another (chain). Read with the technique kind; not an order to offer the command unconditionally |
+| 0x0F | 1 | Capability flags: 1 a long shot, 2 a block that can stop a shot, 4 a shot that sends a rival's shot back (the game writes a B beside it, as for 2: Fire Tornado, Meteor). Read with the technique kind; not an order to offer the command unconditionally |
 | 0x10 | 2 | ? (0x65 to 0x67 for most) |
 | 0x14 | 2 | Name: index in `command.STR` (× 32 bytes) |
 | 0x16 | 2 | Description: index in `command.STR` (× 32 bytes) |
 | 0x18 | 4 | ? (a different number for each technique: the animation?) |
 
 The French IE1 and IE2 cartridges give these flags to the same kinds: 10 long shots, 32 blocking techniques
-and 44 (IE1) or 42 (IE2) chain-marked shots among named techniques. The game's own ARM9 tests the three
+and 44 (IE1) or 42 (IE2) shots marked 4 among named techniques. The game's own ARM9 tests the three
 bits in each version (IE1 routines 0x0206FBD0, 0x0206FFE0 and 0x020733D4, IE2 0x02070BE4,
 0x02070FF4 and 0x0207426C); overlay 15 also checks bits 1 and 4. The native interface reads the
 same table and distinguishes the markers, instead of mistaking flag 4 on a shot for a block.
-The flags do not prove that every move is offered in every match: the story rules and live command check
-still apply. No new behavior or balance change has been made, and the new marks have not yet been seen
-in a played match.
+The flags do not prove that every move is offered in every match. Long shots and answers to a shot wait for a
+switch in the match's work area: IE2 sets it at the start of each match (0x02062EC0, `+0x119E4`), IE1 only ever
+clears it (0x020621B4, `+0x11918`), so in IE1 flags 1, 2 and 4 do nothing. No flag of these two games lets a
+team-mate follow a shot: that is IE3's own (bit 8 of byte 0x13). See "Chained shots" in `MATCH-AI.md`.
 
 How the game uses 0x0B (code at 0x02074CD4 of the French build): each player keeps two partners for each of his
 techniques of several players (uids, kept in the save). In a match, a technique is offered when its partners are
@@ -209,7 +213,7 @@ does not open).
 | 0x12 | 2 | The music: sequence P*n* of the sound archive (`tools/ie2_music.py list`). 11 in most 11-a-side matches (P11 "Vifs comme l'éclair"), 10 in the 4 against 4 ones (P10 "La force de Raimon"), 5 against Zeus (P05 "L'affrontement divin"), 17 to 19 against the aliens. Checked in the game (`NTR_LOG_MUSIC=1`): the friendly match of record 63 plays `p11`; set to 18, it plays `p18` ("Epsilon - Déchaînement de flammes") |
 | 0x14 | 4 | The script of the match: an id (0x016E5D11...) of `data_iz/script/fr/mch.pkb`, with its texts in `mcht.pkb` (both indexed by their `.pkh`: id, offset, size, 12 bytes from 0x30; LZ77-compressed), what is said before the kick-off. 0x016E5D75 is shared by most 4 against 4 matches. Checked in the game: the friendly match of record 63 (0x016E5D4F: Mark, "Je m'attends à un match exceptionnel!") with record 65's script (0x016E5D51) has Mark say "S'il vous plaît, entraînez-vous avec nous!", then is played as before |
 | 0x1C | 2 | ? (0 to 15, 2 to 13 for the 4 against 4 matches; 15 instead of 2 in the first match changes nothing in its first 5 600 frames, the route of `test_ie2_match1.py`; 21 instead of 12 in the friendly match of record 63 does not change the rule the game copies from `gamerule.dat`, so it is not the rule's number; the rule is 0x0A). It seems to follow the progress of the story (2 in the first matches, 15 after the end; 5 in all the friendly matches of records 51 to 86); 15 instead of 5 in the friendly match of record 63 changes nothing in the first 1 200 frames of play |
-| 0x1E | 2 | ? (2, 8, 0x18: flags). 0x18 instead of 8 in the friendly match of record 63 changes nothing in the first 1 200 frames of play (every image the same) |
+| 0x1E | 2 | Flags (2, 8, 0x18). Bit 3 (0x08): long shots, the button T (0x0206E910); only 4 of IE1's 512 records have it. 0x18 instead of 8 in the friendly match of record 63 changes nothing in the first 1 200 frames of play (every image the same) |
 | 0x2E | 2 | The match's number |
 
 The game copies the record of the match being played to 0x020E891C (RAM), just before its rule (0x020E894C).
@@ -278,7 +282,7 @@ mod that gives a rule another objective changes its text with `tools/ie2_text.py
 
 | Offset | Size | Field |
 |---|---|---|
-| 0x21 | 1 | Kind: 1 drink, 2 food, 3 meal, 11 a thing of the story, 12 a key, 14 a formation, 15 a manual of a technique, 17 a tactic, 21 shirt, 22 boots, 23 gloves, 24 bracelet, 25 pendant |
+| 0x21 | 1 | Kind: 1 drink, 2 food, 3 meal, 11 a thing of the story, 12 a key, 14 a formation, 15 a manual of a technique, 17 a tactic (the placement of the four players in the street challenges: Menu › Formation › Challenge), 21 shirt, 22 boots, 23 gloves, 24 bracelet, 25 pendant |
 | 0x22 | 2 | What it does: the technique a manual teaches (`command.dat`; 262 of the 273 manuals carry the technique's name), how much a drink or food gives back (999: all), the equipment's own number (0x4001...) |
 | 0x24 | 2 | The price: 25 for the mineral water, 1 300 for the manual of "Tornade noire"; the shops hold no price of their own. Checked in the game: with 5 for the mineral water, the Goal-Marché of Inazuma sells it at 5 |
 | 0x2A | 2 | Its number among those of its kind: for a formation, the line of `fmtsm.dat` (IE1) |
