@@ -174,7 +174,7 @@ int main() {
             float after = 123;
         } given;
         s.describe(given.sky);
-        check(given.sky.params[Gpu3dScene::Sky::kParams - ground::kMost * 12 - sky::kMostLamps * 4 - 4 - 4 + 2] > 0.5f, "what falls is before the lamps and the marks");
+        check(given.sky.params[Gpu3dScene::Sky::kParams - ground::kMost * 12 - sky::kMostLamps * 4 - 4 - 4 - 4 + 2] > 0.5f, "what falls is before the lamps and the marks");
         const float* last = given.sky.params + Gpu3dScene::Sky::kParams - 4;
         check(given.after == 123 && last[2] > 0.5f && last[3] == 0 && given.sky.falling > 0 && !given.sky.tracks.empty(), "what the graphics card is given fits");
     }

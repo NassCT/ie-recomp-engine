@@ -28,7 +28,6 @@ Paused	Pausado
  — Online	
 Could not save the screenshot	Não foi possível salvar a captura de tela
 Screenshot: 	Captura de tela: 
- (empty)	 (vazio)
  [<< rewinding]	 [<< retrocedendo]
  [>> fast forward]	 [>> avanço rápido]
  [A turbo]	 [A automático]
@@ -1028,6 +1027,7 @@ Which one goes, for %s?
 Teach %s to %s?	
 Forget %s and learn %s?	
 Slot %d saved	Slot %d salvo
+Slot %d	Slot %d
 Slot %d is empty	O slot %d está vazio
 Slot %d: damaged file	Slot %d: arquivo danificado
 Slot %d: from another build of the game	Slot %d: de outra compilação do jogo
@@ -1272,6 +1272,8 @@ Friendly matches won
 Not met yet	
 Nobody has asked you for a friendly match yet.	
 Beaten: %d of %d	
+Completed!	Concluído!
+Good!	Bom!
 Solo	
 Copy the solo team	
 Quality	

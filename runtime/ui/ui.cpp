@@ -4827,6 +4827,7 @@ constexpr ImU32 kAwayInk = rgba(255, 96, 86);   // the rival: red, as on the gam
 // The foot of what this frame's overlay has put in the top left corner: fps_counter goes under it.
 float g_corner_foot = 0;
 int g_corner_frame = -1;
+int g_page_timer_frame = -1;  // the last with the speedrun's time over a page
 void corner_taken(bool left, float foot) {
     if (!left) return;
     const int frame = ImGui::GetFrameCount();
@@ -4836,10 +4837,21 @@ void corner_taken(bool left, float foot) {
 
 }  // namespace
 
-void speedrun_overlay(const SpeedrunTimer& timer, int corner) {
+void speedrun_overlay(const SpeedrunTimer& timer, int corner, bool page) {
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float saved_u = g_u;
+    if (page) {  // its corners have its title and its keys: the time alone at the top, fps_counter beside it
+        g_u = overlay_unit(io);
+        const std::string time = speedrun_format(timer.frames());
+        const ImVec2 t = text_size(g_fonts.heavy, 12, time.c_str());
+        const ImVec2 hi(io.DisplaySize.x / 2 - U(2), t.y + U(2)), lo(hi.x - t.x - U(12), 0);
+        dl->AddRectFilled(lo, hi, rgba(6, 14, 40, 0.72f), U(3));
+        text_at(dl, g_fonts.heavy, 12, ImVec2(lo.x + U(6), U(1)), live_ink(timer), time.c_str());
+        g_page_timer_frame = ImGui::GetFrameCount();
+        g_u = saved_u;
+        return;
+    }
     g_u = std::clamp(io.DisplaySize.y / 620, 0.55f, 2.4f);  // a little smaller than the notices
     const float pad = U(8);
     const std::string time = speedrun_format(timer.frames());
@@ -6060,7 +6072,8 @@ void fps_counter(double fps, bool page) {
     const float margin = U(10), pad = U(6);
     const ImVec2 t = text_size(g_fonts.heavy, 12, text);
     ImVec2 lo(margin, g_corner_frame == ImGui::GetFrameCount() ? g_corner_foot + U(4) : margin);
-    if (page) lo = ImVec2((ImGui::GetIO().DisplaySize.x - t.x) / 2 - pad, 0);  // a page has its title in the corner, and Formation a sentence just below
+    const float middle = ImGui::GetIO().DisplaySize.x / 2;
+    if (page) lo = ImVec2(g_page_timer_frame == ImGui::GetFrameCount() ? middle + U(2) : middle - t.x / 2 - pad, 0);  // a page has its title in the corner, and Formation a sentence just below
     const float inner = page ? U(1) : pad / 2;
     dl->AddRectFilled(lo, ImVec2(lo.x + t.x + pad * 2, lo.y + t.y + inner * 2), rgba(6, 14, 40, 0.72f), U(3));
     text_at(dl, g_fonts.heavy, 12, ImVec2(lo.x + pad, lo.y + inner), IM_COL32_WHITE, text);
@@ -7172,6 +7185,34 @@ void touch_text(ImDrawList* dl, ImFont* font, float px, ImVec2 c, ImU32 col, con
     dl->AddText(font, px, at, col, text);
 }
 
+// What a button does on this screen (touch_words.h): as large as `w` x `h` around c can have it, on three lines at most.
+void touch_word(ImDrawList* dl, const TouchInk& k, ImVec2 c, float w, float h, ImU32 col, const char* english) {
+    constexpr float kLine = 0.78f;  // of the font's line, which has room above and below the letters
+    ImFont* const font = g_fonts.label;
+    const char* const word = L(english);
+    for (float px = std::floor(h / kLine);; px -= 1) {
+        const auto width = [&](const char* a, const char* b) { return font->CalcTextSizeA(px, FLT_MAX, 0, a, b).x; };
+        const std::string lines = text_lines::wrapped(word, w, width);
+        float widest = 0;
+        int count = 0;
+        // A word is not cut, except in a language that has no spaces.
+        for (const char *a = word, *b = a; static_cast<unsigned char>(*word) < 0xE0 && *a; a = *b ? b + 1 : b) {
+            b = a + std::strcspn(a, " ");
+            widest = std::max(widest, width(a, b));
+        }
+        each_line(lines, [&](const char* a, const char* b) { widest = std::max(widest, width(a, b)), count++; });
+        if (px > 7 && (widest > w || count > 3 || float(count) * kLine * px > h)) continue;
+        float y = c.y - float(count) * kLine * px / 2 - (1 - kLine) * px / 2;
+        each_line(lines, [&](const char* a, const char* b) {
+            const ImVec2 at(std::floor(c.x - width(a, b) / 2 + 0.5f), std::floor(y + 0.5f));
+            if (!k.contrast) dl->AddText(font, px, ImVec2(at.x, at.y + std::max(1.0f, px * 0.06f)), faded(rgba(0, 0, 0), 0.6f * ImGui::ColorConvertU32ToFloat4(col).w), a, b);
+            dl->AddText(font, px, at, col, a, b);
+            y += kLine * px;
+        });
+        return;
+    }
+}
+
 // The D-pad: a rounded cross of glass on a faint round plate, an arrow on each arm; an arm
 // held looks pushed in and its arrow lights up (two arms for a diagonal).
 void touch_dpad(ImDrawList* dl, const TouchInk& k, const TouchButton& b) {
@@ -7381,6 +7422,7 @@ void touch_controls(const std::vector<TouchButton>& buttons, float unit, float o
     }
     for (const TouchButton& b : buttons) {
         const ImVec2 c(b.cx, b.cy);
+        const float word = b.word ? std::clamp(b.word_shown, 0.0f, 1.0f) : 0;
         switch (b.kind) {
             case TouchKind::Dpad: touch_dpad(dl, k, b); break;
             case TouchKind::Face: {
@@ -7388,16 +7430,21 @@ void touch_controls(const std::vector<TouchButton>& buttons, float unit, float o
                 const float r = b.held ? b.rx * 0.95f : b.rx;
                 touch_disc(dl, k, c, r, b.held ? mix(colour, IM_COL32_WHITE, 0.4f) : mix(colour, kGlassEdge, 0.35f), b.held,
                            mix(colour, IM_COL32_WHITE, 0.15f), mix(colour, rgba(0, 0, 0), 0.35f), colour);
-                touch_text(dl, g_fonts.heavy, r * 1.25f, c, k.col(k.contrast ? kContrastInk : b.held ? IM_COL32_WHITE : colour), b.label);
+                // With a word, the letter is smaller and goes up to leave it the room.
+                touch_text(dl, g_fonts.heavy, r * (1.25f - 0.5f * word), ImVec2(c.x, c.y - r * 0.5f * word), k.col(k.contrast ? kContrastInk : b.held ? IM_COL32_WHITE : colour), b.label);
+                if (word > 0) touch_word(dl, k, ImVec2(c.x, c.y + r * 0.24f), r * 1.5f, r * 0.95f, k.col(k.contrast ? kContrastInk : IM_COL32_WHITE, word), b.word);
                 break;
             }
             case TouchKind::Shoulder:
                 touch_slab(dl, k, c, b.rx, b.ry, b.held);
-                touch_text(dl, g_fonts.heavy, b.ry * 1.35f, c, k.col(k.contrast ? kContrastInk : b.held ? IM_COL32_WHITE : kInk), b.label);
+                touch_text(dl, g_fonts.heavy, b.ry * (1.35f - 0.25f * word), ImVec2(c.x - b.rx * 0.66f * word, c.y), k.col(k.contrast ? kContrastInk : b.held ? IM_COL32_WHITE : kInk), b.label);
+                if (word > 0) touch_word(dl, k, ImVec2(c.x + b.rx * 0.2f, c.y), b.rx * 1.3f, b.ry * 1.5f, k.col(k.contrast ? kContrastInk : IM_COL32_WHITE, word), b.word);
                 break;
             case TouchKind::Small:
                 touch_slab(dl, k, c, b.rx, b.ry, b.held);
-                touch_text(dl, g_fonts.label, b.ry * 1.2f, c, k.col(k.contrast ? kContrastInk : b.held ? IM_COL32_WHITE : kSkInk), b.label);
+                // Start and Select: the word takes the place of a name that says less.
+                if (word < 1) touch_text(dl, g_fonts.label, b.ry * 1.2f, c, k.col(k.contrast ? kContrastInk : b.held ? IM_COL32_WHITE : kSkInk, 1 - word), b.label);
+                if (word > 0) touch_word(dl, k, c, b.rx * 1.7f, b.ry * 1.5f, k.col(k.contrast ? kContrastInk : IM_COL32_WHITE, word), b.word);
                 break;
             case TouchKind::Show: {
                 // Discreet: smaller and fainter than the buttons, alone where the eye was.
@@ -7506,6 +7553,8 @@ SDL_Joystick* attach_virtual_gamepad(const std::string& type_name) {
 #include "themed_infos.h"
 #include "themed_help.h"
 #include "themed_index.h"
+#include "themed_shirts.h"
+#include "themed_tally.h"
 
 void short_message(const char* text, float shown, bool phone) {
     if (shown <= 0 || !text || !*text) return;

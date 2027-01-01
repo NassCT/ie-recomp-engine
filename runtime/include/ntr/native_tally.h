@@ -29,6 +29,7 @@ struct TallyTeam {
 };
 
 struct TallyView {
+    PageTheme theme = PageTheme::None;
     bool ready = false;
     float dark = 0;
     int chosen = 0;

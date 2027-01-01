@@ -216,6 +216,7 @@ bool g_settings = false;  // that line was chosen
 
 // The window shows what a screen of the game would: that screen stays closed.
 bool ours_instead() { return g_whole && native::pages_on(); }
+bool pause_instead() { return g_whole && (native::pages_on() || native::theme_on() != PageTheme::None); }  // its settings have the game's
 
 // The title of a record, teamtitle.dat: 20 lines of 32 bytes, a name and three conditions (a number, how to compare with
 // it). The first line whose conditions are all met: the matches won as a percentage, how many were played, then the third number for each win.
@@ -241,6 +242,24 @@ std::string team_title(uint32_t played, uint32_t won, uint32_t third) {
     return {};
 }
 
+}  // namespace
+
+void native::ask_results(const Game& game) {
+    const uint32_t side = game(code::kSide, {});
+    g_team = game(code::kGetTeam, {tables(), side});
+    g_team_level = int(game(kTeamLevel, {tables(), side}));
+}
+bool native::read_results(FieldMenuTeam& out) {
+    if (!in_ram(g_team)) return false;
+    const uint32_t record = save_data() + kTeamRecord, won = rd32(record + 4);
+    const int number = rd8(g_team + kCrest);
+    out = {true, letters_at(g_team, 32), team_title(rd32(record), won, rd32(record + 8)), g_team_level, int(std::min(won, 999u)), {}, number != 0, !ours_instead()};
+    if (number) crest(uint32_t(number), out.crest);
+    return true;
+}
+
+namespace {
+
 // The menu's frame, with the buttons just pressed: a click becomes the line chosen and A, or B to go back. Right opens
 // the list of a line and Left leaves it: on a DS they do nothing here. Whoever draws the menu: a replay, which shows the
 // DS's, has to play the same.
@@ -265,15 +284,12 @@ int menu_before(IeHookCall* call, void*) {
     }
     const Line* const line = line_now();
     if (line && line->item == Item::Results && given(*line)) {
-        const native::Game game{c};
-        const uint32_t side = game(native::code::kSide, {});
-        g_team = game(native::code::kGetTeam, {native::tables(), side});
-        g_team_level = int(game(kTeamLevel, {native::tables(), side}));
+        native::ask_results({c});
         if (ours_instead()) c.r[0] &= ~uint32_t(kA);  // the menu shows it all
     } else {
         g_team = 0;
     }
-    if (line && line->item == Item::Settings && given(*line) && c.r[0] & kA && ours_instead()) {
+    if (line && line->item == Item::Settings && given(*line) && c.r[0] & kA && pause_instead()) {
         c.r[0] &= ~uint32_t(kA);
         g_settings = true;
     }
@@ -371,6 +387,7 @@ void field_menu_install_hooks() {
 
 bool field_menu_settings_asked() { return std::exchange(g_settings, false); }
 
+std::string native::results_word() { return word(0x44); }  // as in kInfos
 std::string points_word(int which) { return word(kPointWords[which]); }
 std::string challenge_word() { return word(kFormation[1].word); }
 std::string multiplayer_word(int which) { return word(kFormation[std::clamp(which + 2, 2, int(std::size(kFormation)) - 1)].word); }
@@ -399,11 +416,7 @@ bool field_menu_view(FieldMenuView& out) {
     out.lines = read_lines(kMainList);
     for (uint32_t level = 0; level < depth(); level++) out.cursor.push_back(chosen_at(level));
     for (int i = 0; i < 2; i++) out.points[i] = points_word(i);
-    if (in_ram(g_team) && line_now() && line_now()->item == Item::Results) {
-        const uint32_t record = native::save_data() + kTeamRecord, won = rd32(record + 4);
-        out.team = {true, native::letters_at(g_team, 32), team_title(rd32(record), won, rd32(record + 8)), g_team_level, int(std::min(won, 999u)), {}, !ours_instead()};
-        native::crest(rd8(g_team + kCrest), out.team.crest);
-    }
+    if (line_now() && line_now()->item == Item::Results) native::read_results(out.team);
     if (state) out.motivation = state->money(), out.friendship = state->friendship(), out.objective = state->objective();
     return true;
 }

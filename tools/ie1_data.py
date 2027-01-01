@@ -153,7 +153,7 @@ def cmd_apply(args) -> int:
     shop = bytearray(get("shop.dat"))
     d.apply_shops(shop, doc.get("shops", []), len(item) // d.ITEM_SIZE)
     gamerule = bytearray(get("gamerule.dat"))
-    d.apply_rules(gamerule, doc.get("rules", []))
+    d.apply_rules(gamerule, doc.get("rules", []), hold_ends=False)
     apply_matches(games, doc.get("matches", []), gamerule)
     headhunt, scout = bytearray(get("HeadhuntData.dat", COMMON)), bytearray(get("ScoutData.dat", COMMON))
     d.apply_prices(headhunt, doc.get("transfer_prices", []), "transfer_prices")

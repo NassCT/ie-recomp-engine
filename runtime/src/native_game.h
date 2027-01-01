@@ -26,6 +26,10 @@
 #ifdef NTR_EUROPEAN
 #define NTR_NATIVE_SCREENS 1
 
+namespace ntr {
+struct FieldMenuTeam;
+}
+
 namespace ntr::native {
 
 // --- The cartridge's code ----------------------------------------------------------------------------------------
@@ -291,7 +295,13 @@ struct Page {
     bool alone = false;             // the cartridge's scene is on the first screen only: the other one keeps its own
     uint32_t second = ~0u;          // what the game asks for on the second screen when it opens this one, ~0: the same scene
 };
-extern const Page kTeamPage, kSoloTeamPage, kMultiTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kTrainPage, kTrainedPage, kPassPage, kScoutPage, kTransferPage, kSearchPage, kTeamsPage, kIndexPage, kBlogPage, kRecordsPage, kTallyPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage, kEmblemPage, kEmblemQuestionPage;  // native_<page>.cpp; native_game.cpp has the list
+extern const Page kTeamPage, kSoloTeamPage, kMultiTeamPage, kItemsPage, kEquipmentPage, kFormationPage, kTechniquesPage, kShopPage, kTrainPage, kTrainedPage, kPassPage, kScoutPage, kTransferPage, kSearchPage, kTeamsPage, kIndexPage, kBlogPage, kRecordsPage, kTallyPage, kResultsPage, kBinderPage, kBracketPage, kSavePage, kHelpPage, kRelationsPage, kEmblemPage, kEmblemQuestionPage;  // native_<page>.cpp; native_game.cpp has the list
+
+// The team of the wireless games, "Perf. Multi." (field_menu.cpp): asked of the game in each frame that shows it, then what is
+// said of it, and what the cartridge calls its line of the menu.
+void ask_results(const Game& game);
+bool read_results(FieldMenuTeam& out);
+std::string results_word();
 
 bool scene_on(uint32_t scene);  // a page for that scene: pages_on(), or the theme has it
 PageTheme theme_on();                // of the pages, None with the dark ones
@@ -300,6 +310,7 @@ int take_page_area();    // the area clicked, for a page over a screen of the ga
 void drop_page_areas();  // what was clicked and not taken
 // The shirts' page is over the cartridge's scene (native_shirts.cpp): the buttons the scene gets, once a frame.
 uint16_t shirts_frame(const Game& game, uint16_t pressed, int area);
+bool shirts_here();  // drawn or not: a replay, which shows the DS screen, takes the clicks too
 void shirts_forget();
 // The same for the page of the friendly matches (native_friendly.cpp).
 uint16_t friendly_frame(const Game& game, uint16_t pressed, int area);

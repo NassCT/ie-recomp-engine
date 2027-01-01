@@ -254,6 +254,14 @@ set to 60 ("Temps 01:00"), Raimon not touching the ball: "Défi perdu!" at 00:00
 | 7 | `hold` | count 0: still standing when time runs out; the other side of "Marquez 1 but avant la fin!", "Interceptez le ballon!", and the player's side of "Défendez le but jusqu'au bout!" and "Conservez le ballon!" |
 | 8 | `steal` | take the ball *count* times: "Interceptez le ballon!" (the player's side), the opponent of "Conservez le ballon!" |
 
+`hold` and `steal` in an 11-a-side match of the story (seen in IE2, chapter 5, New Royal Academy): `hold` is won only
+when the time is up, and with extra time and the shoot-out in the flags (0x04, 0x08, 0x10) the match went on to them, so
+`apply` clears the three when one side holds (the game's own rules with a hold have none). At 0-0 the side that held won
+and the story went on; the opponent's `steal` 1 gave the usual defeat scene. Not seen: `hold` while behind. **Not in
+IE1**: its story reads the score after the match (chapter 5, Otaku). At 0-0 both objectives left a black screen for
+good, at 0-2 "Victoire !" was followed by the end of the game. `ie1_data.py` keeps the flags, and the launcher does not
+offer the two objectives in the 11-a-side matches of IE1.
+
 How the readers were found: `NTR_WATCH=020E891C:336` (DEVELOPMENT.md) logs every read and write of the match's record
 and rule. During the match against the false Empereurs noirs (record of the story with rule 4), from its loading to
 9 minutes of play, the game read 0x00-0x03 (through 0x0206FFCC), 0x04, 0x05, 0x06 (in more than forty places), 0x08

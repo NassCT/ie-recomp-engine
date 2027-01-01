@@ -8,7 +8,6 @@ Team level %d · %d players	チームレベル %d · %d人
 Paused	一時停止中
 Could not save the screenshot	スクリーンショットを保存できませんでした
 Screenshot: 	スクリーンショット: 
- (empty)	 (空き)
  [<< rewinding]	 [<< 巻き戻し中]
  [>> fast forward]	 [>> 早送り]
  [A turbo]	 [A連打]
@@ -965,6 +964,7 @@ Which one goes, for %s?	%sのかわりに、どれをわすれる？
 Teach %s to %s?	%sを%sにおしえる？
 Forget %s and learn %s?	%sをわすれて%sをおぼえる？
 Slot %d saved	スロット%dに保存しました
+Slot %d	スロット%d
 Slot %d is empty	スロット%dは空です
 Slot %d: damaged file	スロット%d: 壊れたファイル
 Slot %d: from another build of the game	スロット%d: 別のビルドのゲームのものです
@@ -1412,3 +1412,12 @@ Restart the game for this change. Quick saves made with the train and without it
 In your save of %s, the station is still closed: go on with the story there.	%sのセーブデータでは、駅がまだ閉まっています。ストーリーを進めてください。
 You came by train: it runs until you close both games.	電車で来ました。両方のゲームを閉じるまで電車は動いています。
 The train cannot run with the mods in use.	使用中のMODでは電車を利用できません。
+Completed!	コンプリート！
+Good!	いいぞ！
+Talk	話す
+Switch	交代
+Ball	ボール
+Near	近く
+Far	はなれる
+Info	チーム
+Tech.	ワザ

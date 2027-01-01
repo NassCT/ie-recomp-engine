@@ -39,7 +39,7 @@ namespace native {
 
 namespace {
 
-const Page* const kPages[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kTrainPage, &kTrainedPage, &kPassPage, &kScoutPage, &kTransferPage, &kSearchPage, &kTeamsPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kTallyPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage, &kEmblemPage, &kEmblemQuestionPage};
+const Page* const kPages[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kFormationPage, &kTechniquesPage, &kShopPage, &kTrainPage, &kTrainedPage, &kPassPage, &kScoutPage, &kTransferPage, &kSearchPage, &kTeamsPage, &kIndexPage, &kBlogPage, &kRecordsPage, &kTallyPage, &kResultsPage, &kBinderPage, &kBracketPage, &kSavePage, &kHelpPage, &kRelationsPage, &kEmblemPage, &kEmblemQuestionPage};
 
 // The scene manager: two stacks, one per screen (an entry per level: the scene before, now, next), the scenes' objects.
 constexpr uint32_t kSet = per_game(0x0203E04Cu, 0x0203E150u), kPush = per_game(0x0203E090u, 0x0203E194u), kPop = per_game(0x0203E0CCu, 0x0203E1D0u);
@@ -193,7 +193,7 @@ int keys_before(IeHookCall* call, void*) {
         take_settings({*reinterpret_cast<Cpu*>(call->cpu)}, take_page_area() - kSettingsArea);
         return IE_HOOK_CONTINUE;
     }
-    if (native_shirts_open()) {
+    if (shirts_here()) {
         Cpu& c = *reinterpret_cast<Cpu*>(call->cpu);
         c.r[1] = shirts_frame({c}, uint16_t(call->args[1]), std::exchange(g_area, -1));
         return IE_HOOK_CONTINUE;
@@ -316,7 +316,7 @@ bool pages_on() { return g_on && hooked(); }
 PageTheme theme_on() { return !g_on && g_theme != PageTheme::None && hooked() ? g_theme : PageTheme::None; }
 bool scene_on(uint32_t scene) {
     if (pages_on()) return true;
-    constexpr const Page* kThemed[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kTechniquesPage, &kFormationPage, &kSavePage, &kBlogPage, &kRecordsPage, &kHelpPage, &kShopPage, &kIndexPage, &kBinderPage};
+    constexpr const Page* kThemed[] = {&kTeamPage, &kSoloTeamPage, &kMultiTeamPage, &kItemsPage, &kEquipmentPage, &kTechniquesPage, &kFormationPage, &kSavePage, &kBlogPage, &kRecordsPage, &kHelpPage, &kShopPage, &kIndexPage, &kBinderPage, &kTallyPage, &kResultsPage};
     return theme_on() != PageTheme::None && std::any_of(std::begin(kThemed), std::end(kThemed), [&](const Page* page) { return page->scene == scene; });
 }
 int take_page_area() { return std::exchange(g_area, -1); }

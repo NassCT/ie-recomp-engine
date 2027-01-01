@@ -157,16 +157,31 @@ const int16_t kStepSize[89] = {
     2272,  2499,  2749,  3024,  3327,  3660,  4026,  4428,  4871,  5358,  5894,  6484,  7132,  7845,  8630,
     9493,  10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
 
+// What a 4-bit code does at each step: worked out once, every voice decodes up to 32 768 of them a second.
+struct AdpcmStep {
+    int32_t delta;
+    int32_t next_index;
+};
+const auto g_adpcm_steps = [] {
+    std::array<std::array<AdpcmStep, 16>, 89> steps{};
+    for (int32_t index = 0; index < 89; index++) {
+        for (uint32_t code = 0; code < 16; code++) {
+            const int32_t step = kStepSize[index];
+            int32_t delta = step / 8;
+            if (code & 1) delta += step / 4;
+            if (code & 2) delta += step / 2;
+            if (code & 4) delta += step;
+            steps[size_t(index)][code] = {(code & 8) ? -delta : delta, std::clamp(index + kIndexDelta[code & 7], 0, 88)};
+        }
+    }
+    return steps;
+}();
+
 // Applies one 4-bit code to an ADPCM decoder state.
 void adpcm_step(int32_t& sample, int32_t& index, uint32_t code) {
-    int32_t step = kStepSize[index];
-    int32_t delta = step / 8;
-    if (code & 1) delta += step / 4;
-    if (code & 2) delta += step / 2;
-    if (code & 4) delta += step;
-    int32_t next = sample + ((code & 8) ? -delta : delta);
-    sample = std::clamp(next, -0x7FFF, 0x7FFF);
-    index = std::clamp(index + kIndexDelta[code & 7], 0, 88);
+    const AdpcmStep step = g_adpcm_steps[size_t(index)][code];
+    sample = std::clamp(sample + step.delta, -0x7FFF, 0x7FFF);
+    index = step.next_index;
 }
 
 uint32_t adpcm_code(const Voice& v, int32_t k) {

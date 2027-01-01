@@ -173,6 +173,24 @@ class FakeIO:
     def shot(self, path): pass
 
 
+class TwoGamesTest(unittest.TestCase):
+    """The whole suite plays IE1 and IE2 in one process: the bot of one never reads the other's memory."""
+
+    def test_ie2_after_ie1(self):
+        import ie1_match
+        self.addCleanup(ie2_match.use_ie2)
+        names = ("snap", "STYLUS", "PLAY", "MANAGER_PTR", "DEFEND", "KEEPER_PLAYS", "PLAYERS", "BALL")
+        ie2_match.use_ie2()
+        own = [getattr(ie2_match, n) for n in names]
+        ie1_match.install()
+        self.assertNotEqual([getattr(ie2_match, n) for n in names], own)
+        ie2_match.use_ie2()
+        self.assertEqual([getattr(ie2_match, n) for n in names], own)
+        ie2_match.use_ie2en()
+        ie2_match.use_ie2()
+        self.assertEqual([getattr(ie2_match, n) for n in names], own)
+
+
 class ManualTest(unittest.TestCase):
     def run_bot(self, manual):
         with tempfile.TemporaryDirectory() as d:

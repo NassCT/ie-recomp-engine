@@ -36,9 +36,11 @@ It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when
 
 - **The mist lies on the ground** (`ground_mist.h`): a square of 64 by 64 steps of the place seen from above, where a fluid pushed by the wind goes around the walls, the cars and the trees; who walks pushes it aside. What stands there is read from the polygons of the frame. The picture then sums it along the view, so roofs and heads come out of it.
 - **The drops splash**: 900 of them come straight down to the first thing the picture shows, a roof or the street: a ring, larger in a puddle, and three small drops.
-- **The street lamps** (`sky_lamps.h`): their light on the ground, the walls, the people, the mist and the drops, and the air that shines around the glass. Their places were read in the models of the 162 outdoor places of both games: `mr02b02` and `mr02b07`, and in IE2 `mr10b01`, `mr13b03` and `mr18b02`. The last two are taken from the models alone, not seen in the game yet.
+- **The street lamps** (`sky_lamps.h`): their light on the ground, the walls, the people, the mist and the drops, and the air that shines around the glass. Their places were read in the models of the 162 outdoor places of both games: `mr02b02` and `mr02b07`, and in IE2 `mr10b01`, `mr13b03` and `mr18b02`. All five were looked at in the game.
 
-In a puddle, a character has a reflection taken from the picture above the feet (`stood_over`), with or without the trial: the panels of the characters lean back as the view does, and a mirrored ray met them all at the height of the hair, a dark square.
+On wet ground, a character has a reflection taken from the picture above the feet (`stood_over`), with or without the trial: the panels of the characters lean back as the view does, and a mirrored ray met them all at the height of the hair, a dark square. It is clearest in the puddles and fades away from the feet.
+
+The other reflections (`seen_along`, rain with or without the trial) follow the mirrored ray in the picture. A point well behind what the picture shows is not a hit: without that, pieces of a sign or of an awning hung loose under the real one. A far reflection goes over to the colour of the clouds, and the ripples (`waves`) are a few slow sines: a fine noise cut the picture into bands. The edge of a puddle is soft.
 
 ## What the games already have
 
@@ -85,7 +87,7 @@ A mod's own technique is not known unless its scene is in the lists (« Tornade 
 
 The place of a pixel comes from its depth through the inverse of the projection, as for the soft shadows (SMOOTH-3D.md): the games put the camera in it. The way its surface faces comes from its neighbors. On the graphics card, `sky.comp.hlsl` does the same in passes over the finished scene (`Sky::describe` gives it what it needs, `draw_sky` in `gpu3d_native.cpp` runs them): what falls is drawn flake by flake, the rest pixel by pixel. The two pictures are the same to the eye, not to the bit, so `NTR_GPU_COMPARE` and the 3D test leave the effect out. **A change to one goes in the other.**
 
-A light of the game seen through, bright and blue (the ball on the ground that marks a spot, its beam), has no snow nor puddle on it and keeps most of its brightness at night (`glows` in `gpu3d.cpp`).
+A light of the game seen through, bright and blue (the ball on the ground that marks a spot, its beam), has no snow nor puddle on it and keeps most of its brightness at night (`glows` in `gpu3d.cpp`). A picture that is hardly there, seen through by more than three quarters, is not one: it is the foam of the tower lake of IE2, which would stay bright at night.
 
 The units are those of the characters: some 14 high in a duel, a tenth of that in a town.
 
@@ -129,3 +131,5 @@ At 60 frames a second there are 16.7 ms: ×2 fits there, ×4 needs a faster PC (
 Measured before the reflections and the light were shared between neighboring pixels. Since then, in town at ×4, painting the picture went from some 55 ms to 29 ms in the rain, and from 47 ms to 35 ms on a snowy night (time of that pass alone, on the same busy server).
 
 The trial that knows the scenery, by the processor at x3 at night, in the street of the lamps (`mr02b07`, IE1): 91 ms of processor for a frame instead of 70 in the rain, 83 instead of 65 in the mist, all threads together, on a slow machine of 4 cores. Not measured on a real graphics card.
+
+Later, in the same street in the rain with the trial: of the processor time that painting takes, about half is for the wet ground, and half of that for following what is mirrored. Working out the way of a mirrored ray once took a tenth off the painting. Where the scenery trial is on or off now changes the whole frame by less than a tenth.

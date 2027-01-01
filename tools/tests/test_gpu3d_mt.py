@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,6 +52,8 @@ def _compiler() -> str | None:
 class Gpu3dMultiThreadTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Each picture is to be drawn here, also one that did not change (test_picture_kept asks otherwise).
+        cls.enterClassContext(mock.patch.dict(os.environ, NTR_KEEP_3D="0"))
         cls.tmp = tempfile.TemporaryDirectory()
         tmp = Path(cls.tmp.name)
         mock_inc = tmp / "mock"
@@ -115,6 +118,20 @@ class Gpu3dMultiThreadTest(unittest.TestCase):
         hashes = {re.search(r"hash=([0-9a-f]{16})", subprocess.run([exe, "--hash"], capture_output=True, text=True, timeout=60).stdout)[1]
                   for exe in (self.exe, plain)}
         self.assertEqual(len(hashes), 1)
+
+    def test_picture_kept(self):
+        """What is not drawn again because nothing changed is what would have been drawn."""
+        checked = subprocess.run([self.exe, "--still"], capture_output=True, text=True, timeout=120, env=dict(os.environ, NTR_KEEP_3D="2"))
+        kept = subprocess.run([self.exe, "--still"], capture_output=True, text=True, timeout=120, env=dict(os.environ, NTR_KEEP_3D="1"))
+        drawn = subprocess.run([self.exe, "--still"], capture_output=True, text=True, timeout=120)
+        for run in (checked, kept, drawn):
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertNotIn("not what is drawn", run.stdout + run.stderr)
+        self.assertEqual(kept.stdout, drawn.stdout)
+        self.assertEqual(checked.stdout, drawn.stdout)
+        self.assertIn("kept 0", drawn.stderr)
+        self.assertEqual(kept.stderr, checked.stderr)
+        self.assertIn("kept 12", kept.stderr)  # each "again"
 
 
 if __name__ == "__main__":

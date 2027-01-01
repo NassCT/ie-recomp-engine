@@ -87,6 +87,7 @@
 //   NTR_STATE_VERIFY      after a slot load, compare a new capture with the file (savestate.cpp)
 //   NTR_REWIND            "first-last": rewind held over those frames (rewind is enabled
 //                         even without a window)
+//   NTR_AS_ON_DS          "frame,frame,...": the picture goes to the DS's and back at those frames, as with F10 (as_on_ds)
 //   NTR_FAST_FORWARD      "first-last": fast forward held over those frames
 //   NTR_LIGHT_FRAMES      "first-last": those frames are light, as when the window catches up
 //   NTR_WINDOW_SHOT       "frame:path": the whole window (overlays included) as a BMP
@@ -216,6 +217,7 @@
 #include "smooth_clock.h"
 #include "tournament.h"
 #include "touch_pad.h"
+#include "touch_words.h"
 #include <ntr/match_marker_geometry.h>
 #include "android_speed.h"
 #include "android_haptic.h"
@@ -734,6 +736,8 @@ struct TouchControls {
     bool haptic = false;         // experimental, opt-in virtual button feedback
     bool left_handed = false;    // experimental placement, never changes stylus/directions
     touch::AutoHide autohide;   // touch.autohide (seconds, 0 = never)
+    touch::ShownWords words;    // what the buttons do on this screen (a trial)
+    bool page = false;  // one of our pages is over the game: it names its own buttons
 };
 
 App g_app;
@@ -1566,6 +1570,27 @@ void stylus_tick() {
     }
 }
 
+// The game as on the DS and back, while it goes on (a trial: NTR_TRIALS=1, F10): the 3D at the DS's size, which also leaves
+// out all that is only drawn above it (weather, soft shadows, rounder models, cleaner textures), the DS's letters and no
+// filter. Only the picture changes, no setting. The last picture fades over the new ones.
+struct AsOnDs {
+    bool on = false;
+    bool asked = false;            // a press, for the next picture
+    std::set<uint64_t> at;         // NTR_AS_ON_DS
+    SDL_Texture* before = nullptr; // the window before the change
+    uint64_t hold_until = 0;       // the frame until which it hides everything: the 3D comes a frame or two after
+    uint64_t since = 0;            // when it began to fade
+};
+AsOnDs g_as_on_ds;
+
+bool as_on_ds_offered() {
+    static const bool on = [] {
+        const char* env = std::getenv("NTR_TRIALS");
+        return env && *env == '1';
+    }();
+    return on;
+}
+
 // Photo mode and the goal replays are off in every game (the owner's choice, 2026-12-24): no page, no shortcut, nothing kept
 // for them. Their code stays (docs/features/PHOTO-REPLAY.md); NTR_PHOTO_REPLAY=1 turns them on, for their tests.
 bool photo_and_replays_on() {
@@ -1744,6 +1769,7 @@ PageTheme theme_setting() {
 enum class TextFont { Ds, GameHd, Sharp };
 
 TextFont text_font_setting() {
+    if (g_as_on_ds.on) return TextFont::Ds;
     const std::string v = g_app.config.get("video", "text_font");
     if (interface_setting() == Interface::New) return TextFont::Ds;
     return same_text(v, "modern") ? TextFont::Sharp : same_text(v, "traced") ? TextFont::GameHd : TextFont::Ds;
@@ -1795,7 +1821,7 @@ void apply_dialogue_box(bool jumped) {
     text_hd_window_font(text_font_setting() == TextFont::Sharp);
     dialogue_view_frame(ours ? DialogueStyle::Ours : sharp ? DialogueStyle::Sharp : DialogueStyle::None, jumped, g_video.filter == Filter::Redrawn);
     const bool themed = whole && theme_setting() != PageTheme::None && !g_app.headless && g_video.renderer && !g_replay.active;
-    field_menu_frame(ours || themed, whole && !themed, jumped, !themed);
+    field_menu_frame(ours || themed, whole, jumped, !themed);
     field_map_frame(ours && g_video.overlay && overlay_main() == 1);
 }
 
@@ -2275,10 +2301,11 @@ void take_screenshot() {
 // F6/F7: moves to another slot and tells which one, with its date when it holds a state.
 void step_slot(int delta) {
     g_in.slot = (g_in.slot - 1 + delta + kStateSlots) % kStateSlots + 1;
-    std::string text = "Slot " + std::to_string(g_in.slot);
     const std::string what = savestate_describe(g_in.slot);
-    if (what.empty()) text += L(" (empty)");
-    else if (std::isdigit(uint8_t(what[0]))) text += ": " + what;
+    char slot[200];
+    std::snprintf(slot, sizeof slot, what.empty() ? L("Slot %d is empty") : L("Slot %d"), g_in.slot);
+    std::string text = slot;
+    if (!what.empty() && std::isdigit(uint8_t(what[0]))) text += ": " + what;
     toast(text);
 }
 
@@ -2428,14 +2455,10 @@ bool inside(const SDL_FRect& r, float x, float y) { return x >= r.x && x < r.x +
 // Width over height of a screen texture: 4:3, or about 16:10 / 16:9 / 21:9 with the widescreen columns.
 float screen_aspect(int which) { return float(kScreenWidth + 2 * g_video.margin[which]) / kScreenHeight; }
 
-// The largest rectangle of that aspect in `box`, centered.
+// The largest rectangle of that aspect in `box`, centered (the whole box when it is that shape within half a percent).
 SDL_FRect fit_rect(const SDL_FRect& box, float aspect) {
-    float w = box.w, h = box.w / aspect;
-    if (h > box.h) {
-        h = box.h;
-        w = h * aspect;
-    }
-    return {box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h};
+    const second_win::Rect r = second_win::fit_aspect({box.x, box.y, box.w, box.h}, aspect);
+    return {r.x, r.y, r.w, r.h};
 }
 
 // Wide (16:10, 16:9), ultrawide and single layouts: which screen is large (0 top, 1 bottom). The bottom one
@@ -3057,6 +3080,30 @@ void lose_page_mouse();  // below, with the pages
 bool page_event(const SDL_Event& ev);  // the same: a page in the place of one of the game's screens
 bool match_event(const SDL_Event& ev);  // the same: the commands of the match's display
 
+// What the buttons do on the screen shown now, under their letters (a trial: NTR_TRIALS=1).
+void update_touch_words() {
+    static const bool offered = [] {
+        const char* env = std::getenv("NTR_TRIALS");
+        return env && *env == '1';
+    }();
+    if (!offered || g_in.touching) return;  // under the stylus the buttons do nothing: the words wait
+    touch::Words wanted{};
+    if (const game::State* state = g_touch.page ? nullptr : game_state()) {
+        const game::State::Dialogue talk = state->dialogue();
+        touch::TouchScene scene;
+        scene.talking = talk.open, scene.choosing = talk.choosing;
+        scene.menu = field_menu_open();  // its lists: the pages they open name their own buttons
+        scene.field = state->on_field() && !state->event_running();
+        scene.b_walks = game_settings().b_walks;
+        touch::Words match{};
+        ButtonHint list[8];
+        for (int i = 0, n = button_play_on() ? button_play_hints(list, 8) : 0; i < n; i++)
+            if (const int c = touch::control_named(list[i].button); c >= 0) match[size_t(c)] = list[i].text;
+        wanted = touch::words_of(scene, match);
+    }
+    g_touch.words.update(touch_now(), wanted, g_touch.pad);
+}
+
 // Collects the touch controls to draw into `out`; returns false when hidden/faded out.
 bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity_out, bool& to_stacked_out) {
     if (g_video.phone && g_replay.active) {
@@ -3085,6 +3132,7 @@ bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity
     const float alpha = hidden ? 1.0f : g_touch.autohide.alpha(now);
     if (alpha <= 0) return false;
     const uint32_t ds = g_touch.pad.ds_bits();
+    update_touch_words();
     buttons.clear();
     for (const touch::Button& b : g_touch.pad.buttons()) {
         if (hidden && b.control != touch::kHide) continue;
@@ -3096,6 +3144,8 @@ bool gather_touch_controls(std::vector<ui::TouchButton>& buttons, float& opacity
         t.ry = b.ry;
         t.label = b.label;
         t.held = g_touch.pad.held(b.control);
+        t.word = g_touch.words[b.control].text;
+        t.word_shown = g_touch.words[b.control].alpha;
         switch (b.control) {
             case touch::kDpad:
                 t.kind = ui::TouchKind::Dpad;
@@ -3377,6 +3427,8 @@ void handle_events() {
                 break;
             case SDL_EVENT_KEY_DOWN:
                 if (is_back_button(ev)) g_in.want_menu = true;
+                if (ev.key.scancode == SDL_SCANCODE_F10 && !ev.key.repeat && as_on_ds_offered() && !photo_and_replays_on())
+                    g_as_on_ds.asked = true;
                 g_in.down.insert(ev.key.scancode);
                 refresh_input();
                 break;
@@ -3492,6 +3544,7 @@ int configured_3d_scale(const Config& cfg) { return config_3d_scale(cfg, kMax3dS
 // Applies video.resolution_3d (unless NTR_3D_SCALE is set). Auto starts from the scale in use
 // when it is chosen (×2 at startup), on the menu's steps.
 void apply_3d_scale(const Config& cfg, int startup_scale = 0) {
+    if (g_as_on_ds.on) return gpu3d_set_scale(1);
     const int configured = configured_3d_scale(cfg);
     const bool was_auto = g_app.res_auto;
     g_app.res_auto = configured == 0;
@@ -3512,7 +3565,7 @@ void apply_3d_scale(const Config& cfg, int startup_scale = 0) {
 // on the pictures it leaves them time, from x3 up.
 void auto_resolution_frame(uint64_t now, uint64_t took, uint64_t scaled, bool drew_3d, bool ff) {
     if (g_clock.cap_present && g_clock.work_since) g_clock.last_cap_work = took;
-    if (!g_app.res_auto || !g_app.throttle || ff || g_in.rewinding || g_clock.skip_present || g_clock.cap_present ||
+    if (!g_app.res_auto || g_as_on_ds.on || !g_app.throttle || ff || g_in.rewinding || g_clock.skip_present || g_clock.cap_present ||
         g_app.background || !g_clock.work_since)
         return;
     const int div = g_clock.pacer.present_div();
@@ -3580,7 +3633,7 @@ void perf_warning_second(uint64_t now, double fps) {
             end_slow_offer();
         }
     }
-    const bool judged = !g_app.slow_skip && !g_app.res_auto && !g_app.env_scale_3d && !g_app.benchmark.running() &&
+    const bool judged = !g_app.slow_skip && !g_as_on_ds.on && !g_app.res_auto && !g_app.env_scale_3d && !g_app.benchmark.running() &&
                         !g_app.background && g_app.throttle;
     g_app.slow_skip = false;
     int from = 0, to = 0;
@@ -7887,7 +7940,7 @@ bool page_event(const SDL_Event& ev) {
 }
 
 // What each page shows: one line per page here, in read_page and in show_page.
-using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, TrainView, PassView, ScoutView, SearchView, FormationView, PrematchView, AnnounceView, StatsView, OrderView, GainsView, IndexView, BlogView, RecordsView, TallyView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, JoinView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
+using PageView = std::variant<std::monostate, TeamView, ItemsView, EquipView, TechView, ShopView, TrainView, PassView, ScoutView, SearchView, FormationView, PrematchView, AnnounceView, StatsView, OrderView, GainsView, IndexView, BlogView, RecordsView, TallyView, ResultsView, BinderView, BracketView, SaveView, RelationsView, EmblemView, ShirtsView, FriendlyView, JoinView, NameView, TitleView, GalleryView, TravelView, HelpView, FieldMenuView, ExtrasView, OsakaView>;
 
 bool read_page(PageView& view) {
     if (native_team_view(view.emplace<TeamView>())) return true;
@@ -7909,6 +7962,7 @@ bool read_page(PageView& view) {
     if (native_blog_view(view.emplace<BlogView>())) return true;
     if (native_records_view(view.emplace<RecordsView>())) return true;
     if (native_tally_view(view.emplace<TallyView>())) return true;
+    if (native_results_view(view.emplace<ResultsView>())) return true;
     if (native_help_view(view.emplace<HelpView>())) return true;
     if (native_emblem_view(view.emplace<EmblemView>())) return true;
     if (native_binder_view(view.emplace<BinderView>())) return true;
@@ -7972,6 +8026,7 @@ int show_page(const PageView& view) {
     if (const EmblemView* emblem = std::get_if<EmblemView>(&view)) return ui::emblem_page(g_app.config, g_video.renderer, *emblem, g_page.mouse);
     if (const RecordsView* records = std::get_if<RecordsView>(&view)) return ui::records_page(g_app.config, g_video.renderer, *records, g_page.mouse);
     if (const TallyView* tally = std::get_if<TallyView>(&view)) return ui::tally_page(g_app.config, g_video.renderer, *tally, g_page.mouse);
+    if (const ResultsView* results = std::get_if<ResultsView>(&view)) return ui::results_page(g_app.config, g_video.renderer, *results, g_page.mouse);
     if (const BinderView* binder = std::get_if<BinderView>(&view)) return ui::binder_page(g_app.config, g_video.renderer, *binder, g_page.mouse);
     if (const BracketView* bracket = std::get_if<BracketView>(&view)) return ui::bracket_page(g_app.config, g_video.renderer, *bracket, g_page.mouse);
     if (const SaveView* save = std::get_if<SaveView>(&view)) return ui::save_page(g_app.config, g_video.renderer, *save, g_page.mouse);
@@ -8408,7 +8463,7 @@ bool draw_kept_page() {
 
 void draw_imgui_overlays() {
     PageView view;
-    const bool page = page_view(view);
+    const bool page = g_touch.page = page_view(view);
     if (page) draw_page(view);  // the notices go over it, the pictures and hints of the DS screens do not show
     else if (g_match.shown) draw_match_hud();  // the same
     const bool choosing = g_match.shown && (g_match.view.choosing || g_match.view.confirm);
@@ -8639,7 +8694,7 @@ void draw_imgui_overlays() {
             ui::online_saved(text, 1, left);
         }
     }
-    if (draw_timer) ui::speedrun_overlay(speedrun_timer(), speedrun_corner());
+    if (draw_timer) ui::speedrun_overlay(speedrun_timer(), speedrun_corner(), g_page.shown);
     if (draw_fps) ui::fps_counter(g_clock.shown_fps, g_page.shown);  // under what the corner already has
     if (draw_card) {
         ui::MatchStatsView view;
@@ -8720,11 +8775,12 @@ void initial_window_size(int scale, int& w, int& h) {
 
 // The filter in use: redrawn pictures ([video] hd_textures) take the place of the other two.
 Filter filter_setting() {
+    if (g_as_on_ds.on) return Filter::Nearest;
     if (g_app.config.get_bool("video", "hd_textures")) return Filter::Redrawn;
     return same_text(g_app.config.get("video", "filter"), "lcd") ? Filter::Lcd : Filter::Nearest;
 }
 
-PostAa post_aa_setting(const std::string& v) { return same_text(v, "smaa") ? PostAa::Smaa : PostAa::Off; }
+PostAa post_aa_setting(const std::string& v) { return !g_as_on_ds.on && same_text(v, "smaa") ? PostAa::Smaa : PostAa::Off; }
 
 // A percentage setting as a fraction, within [lo, hi] percent.
 float percent_setting(const char* key, float lo, float hi) {
@@ -8928,7 +8984,7 @@ void apply_video_settings() {
     read_layout_settings();
     read_accessibility_settings();
     gpu3d_set_soft_corners(soft_shadows_asked());
-    native3d::configure(g_video.renderer, renderer_asked(), cfg.get("video", "supersampling"));
+    native3d::configure(g_video.renderer, renderer_asked(), g_as_on_ds.on ? "off" : cfg.get("video", "supersampling"));
     if (sky_asked().on() && gpu3d_backend()) gpu3d_backend()->draws_sky();  // its shader made now, not on the way out of a house
     if (g_video.second_window && !g_sub.window) {
         if (!open_second_window()) {
@@ -9676,6 +9732,55 @@ ui::SettingsOptions menu_options() {
     return opts;
 }
 
+void as_on_ds_forget_picture() {
+    if (g_as_on_ds.before) SDL_DestroyTexture(std::exchange(g_as_on_ds.before, nullptr));
+}
+
+void as_on_ds_set(bool on) {
+    if (g_as_on_ds.on == on) return;
+    g_as_on_ds.on = on;
+    NTR_LOG("[host] the picture %s (frame %llu)\n", on ? "as on the DS" : "as in the settings", (unsigned long long)g_clock.frame);
+    apply_native_screens();
+    apply_video_settings();
+    if (g_app.env_scale_3d) gpu3d_set_scale(on ? 1 : int(env_number("NTR_3D_SCALE")));
+    else apply_3d_scale(g_app.config);
+}
+
+// Before a frame's pictures reach the window: the one it still shows is kept, then the look changes.
+void as_on_ds_tick() {
+    const bool due = g_as_on_ds.at.erase(g_clock.frame) > 0;
+    if (!std::exchange(g_as_on_ds.asked, false) && !due) return;
+    if (g_app.benchmark.running() || g_replay.active || g_video.phone) return;
+    as_on_ds_forget_picture();
+    // window_surface has the DS's screens only, and both of them with a second window: there, no fade.
+    const bool plain = !g_sub.window && !g_page.shown && !g_match.shown;
+    if (SDL_Surface* shown = plain ? window_surface() : nullptr) {
+        g_as_on_ds.before = SDL_CreateTextureFromSurface(g_video.renderer, shown);
+        SDL_DestroySurface(shown);
+    }
+    if (g_as_on_ds.before) SDL_SetTextureBlendMode(g_as_on_ds.before, SDL_BLENDMODE_BLEND);
+    g_as_on_ds.hold_until = g_clock.frame + 3;
+    as_on_ds_set(!g_as_on_ds.on);
+}
+
+// The picture from before the change, over the whole window: whole at first, then gone in a third of a second.
+void as_on_ds_draw() {
+    constexpr uint64_t kFade = kSecondNs / 3;
+    AsOnDs& a = g_as_on_ds;
+    if (!a.before) return;
+    const uint64_t now = SDL_GetTicksNS();
+    if (g_clock.frame < a.hold_until) a.since = now;
+    if (now - a.since >= kFade) return as_on_ds_forget_picture();
+    SDL_Renderer* r = g_video.renderer;
+    int w = 0, h = 0;
+    SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
+    SDL_GetRenderLogicalPresentation(r, &w, &h, &mode);
+    SDL_SetRenderLogicalPresentation(r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    SDL_SetTextureAlphaModFloat(a.before, 1 - float(now - a.since) / float(kFade));
+    SDL_RenderTexture(r, a.before, nullptr, nullptr);
+    SDL_SetRenderLogicalPresentation(r, w, h, mode);
+}
+
 // The pause menu. The game stays stopped inside host_present, so nothing advances (the
 // emulated clock included) and the sound is paused. When opened over the pause
 // (`over_pause`), closing it returns to the pause with the sound still off. Returns true
@@ -9689,6 +9794,8 @@ bool open_menu(bool over_pause = false) {
     flush_overlay_save();
     g_in.want_menu = false;
     g_in.in_menu = true;
+    as_on_ds_forget_picture();
+    as_on_ds_set(false);  // the menu shows what its settings do
     if (g_sub.window && g_in.focus.secondary && !g_in.focus.primary) SDL_RaiseWindow(g_video.window);
     ensure_ui();
     if (!over_pause) keep_page();
@@ -10912,6 +11019,8 @@ void read_test_environment() {
         g_photo.auto_frame = uint64_t(env_number("NTR_PHOTO_FRAME"));
     }
     g_auto.exit_frame = env_number("NTR_EXIT_FRAME");
+    if (const char* spec = as_on_ds_offered() ? SDL_getenv("NTR_AS_ON_DS") : nullptr)
+        for (const std::string& frame : setting_list(spec)) g_as_on_ds.at.insert(std::strtoull(frame.c_str(), nullptr, 10));
     if (const char* spec = SDL_getenv("NTR_WINDOW_SHOT")) {
         if (const char* colon = std::strchr(spec, ':')) {
             g_auto.window_bmp_frame = std::strtoull(spec, nullptr, 10);
@@ -11837,6 +11946,7 @@ void present_pictures(int top_scale, int top_margin, int bottom_scale, int botto
         else SDL_SetRenderDrawColor(g_video.renderer, 0, 0, 0, 255);
         SDL_RenderClear(g_video.renderer);
         draw_layout(0, 0, 1, true);
+        as_on_ds_draw();
         draw_imgui_overlays();
         draw_online_hud();
         if (g_auto.present_dump) dump_present(next.offset);
@@ -12030,6 +12140,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
         return;
     }
     g_clock.picture++;
+    as_on_ds_tick();
     upload_screens(top, top_scale, top_margin, bottom, bottom_scale, bottom_margin);
     match_tick();
     small_screen_tick(native3d::on_card(top) ? nullptr : top,
@@ -12046,6 +12157,7 @@ void host_present(const uint32_t* top, int top_scale, int top_margin, const uint
     } else {
         draw_layout(0, 0, 1, true);
     }
+    as_on_ds_draw();
     draw_imgui_overlays();
     draw_benchmark_hud();
     draw_online_hud();

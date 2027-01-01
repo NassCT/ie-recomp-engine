@@ -278,6 +278,7 @@ const uint32_t* gpu3d_depth_row(uint32_t row);
 // Thread override for scanline-band 3D rasterization (0 = auto / NTR_3D_THREADS, 1 = single-thread).
 void gpu3d_set_threads(int threads);
 int gpu3d_active_threads();
+uint64_t gpu3d_pictures_kept();  // how many 3D pictures were the same as the one before, and not drawn again
 // Decoded 3D texture cache invalidation, bounds, and diagnostics (R-31, R-32).
 struct Gpu3dTexCacheStats {
     uint64_t hits = 0;

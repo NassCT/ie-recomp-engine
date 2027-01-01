@@ -46,6 +46,12 @@ void test_fit_screen_letterbox() {
     // Widescreen 16:9 (margin 42 -> 340x192) and 21:9 (margin 96 -> 448x192).
     r = fit_screen(680, 384, 42, false);
     CHECK(near(r.x, 0) && near(r.y, 0) && near(r.w, 680) && near(r.h, 384));
+    r = fit_screen(1920, 1080, 42, false);  // 340 x 192 is a hair under 16:9: no black line left and right
+    CHECK(r.x == 0 && r.y == 0 && r.w == 1920 && r.h == 1080);
+    r = fit_screen(2560, 1600, 26, false);  // 308 x 192, a hair over 16:10
+    CHECK(r.x == 0 && r.y == 0 && r.w == 2560 && r.h == 1600);
+    r = fit_screen(2560, 1080, 96, false);  // a real difference keeps its bars
+    CHECK(r.x > 15 && r.h == 1080);
     r = fit_screen(896, 384, 96, false);
     CHECK(near(r.x, 0) && near(r.y, 0) && near(r.w, 896) && near(r.h, 384));
 

@@ -18,7 +18,7 @@ screens are put aside, not removed: `NTR_INTERFACE=native` shows them.
 - **Theme**, `[video] theme`: the look of the pause menu and of our menus. The launcher writes its own choice there before it starts
   the game and reads it back afterwards, so that there is only one.
 - **Game menus**, `[video] game_menus`: `original` (the start: the DS's own screens) or `modern`: the game's menu and the **Players**,
-  **Items**, **Equipment**, **Techniques**, **Formation**, **Shop**, **Save**, **Blog**, **Records** (IE2), **Help**, **Index** and **Index Tech.** (IE2) pages in the
+  **Items**, **Equipment**, **Techniques**, **Formation**, **Shop**, **Save**, **Blog**, **Records** (IE2), **Help**, **Index**, **Index Tech.** (IE2), **Perf. Multi.**, **Performances** (IE2) and **Shirts** pages in the
   theme (`kThemed` in `scene_on`, `runtime/src/native_game.cpp`), over the DS's other screens. The pause menu has the theme either way.
 
 A file from before, with `original`, `orange` or `white`, is read as `inazuma`, `arcade` or `victory_light`, with modern menus
@@ -39,7 +39,7 @@ keeps the DS's menu and all its screens (`theme_setting`).
 They share the rules of the pages below (`team_rules.h`; only `TeamLayout`, the shape of the lists the arrows walk through,
 differs) and are drawn on a sheet of 1280 × 720 put to the window's size (`runtime/ui/themes.h`, `themed_team.h`,
 `themed_menu.h`, `themed_items.h`, `themed_equipment.h`, `themed_techniques.h`, `themed_formation.h`, `themed_shop.h`,
-`themed_save.h`, `themed_infos.h` for the blog and the records, `themed_help.h`, `themed_index.h`; what they share is in `themed_parts.h`). Each is called at the top
+`themed_save.h`, `themed_infos.h` for the blog and the records, `themed_help.h`, `themed_index.h`, `themed_tally.h` for Performances and Perf. Multi., `themed_shirts.h`; what they share is in `themed_parts.h`). Each is called at the top
 of the page it stands for (`if (v.theme != PageTheme::None)`), takes the same view and gives the same areas, so that the keys, the mouse
 and the bots know one page. They offer what the DS's screen offers and nothing more: no « Best equipment », and « Put on » in the shops of IE2
 only, whose screen asks it after a purchase. The index keeps its search and « New ones only », as Players keeps its search: they only show what is there.
@@ -665,9 +665,24 @@ beaten, and the teams of the chosen one, that the DS only has in the tree. IE1 h
   the file is its number.
 - **The names and faces** are those of `unitbase.dat` (1118, 1312, 1385, 1315, 1125): the DS has pictures.
 
+Mr Veteran opens it in the caravan (« Résultats » in his list, seen there), on the first screen only: the map keeps the other one,
+so the page is `alone`. With the themes each organiser also has the DS's two praises, « Bien ! » from half of their teams beaten
+(the half rounded down) and « Terminé ! » for all.
+
 Counted as the DS screen with the same progress written in memory on both (1, 4, 7, 10 and 12 wins); the known teams are those of the DS's tree.
 
-Its parts: `native_tally.cpp`, `native_tally.h` and `tally_page.h`.
+Its parts: `native_tally.cpp`, `native_tally.h`, `tally_page.h` and, in the themes, `themed_tally.h`.
+
+## The record of the wireless games
+
+`native_results.cpp`, scene 0x68 (overlay 55 of IE1, 60 of IE2), « Perf. Multi. » of the menu: the team's crest, name, title, level
+(« Expert » from 60) and wins. A page with the themes only: with `NTR_INTERFACE=native` the menu says it all itself. A and B both close
+it, as on the DS. Opened by anything but the menu, the scene stays the DS's. It is read as the menu reads it (`ask_results`,
+`read_results` of `field_menu.cpp`) and writes nothing. A team without a crest shows a shirt there, where the DS leaves a hole.
+
+Both were seen in French IE2, and Perf. Multi. in French IE1, in the four themes: keys, mouse and gamepad, a quick save made on
+one of them and loaded in the DS's screens. The roster, the team's tables, the flags and the save's data are the same after them as
+after the DS's. Not seen: the other languages of the cartridges, a record with wins, Windows.
 
 ## The new member
 

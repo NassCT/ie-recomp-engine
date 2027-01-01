@@ -74,6 +74,12 @@ def manager(io, known):
     return p if 0x02000000 <= p < 0x02400000 - SCENE_SCAN else known
 
 
+def use_ie2():
+    """Back to the French cartridges of IE2: ie1_match.install() and use_ie2en() change this module for good, and a second
+    game of the same process (the test suite) would be played on the other game's memory."""
+    globals().update(_IE2)
+
+
 def use_ie2en():
     """Read the European cartridges' memory (drive.py "bot N ie2en")."""
     global PLAYERS, BALL, CAMERA, PLAYERS_PTR, STYLUS, PLAY, MANAGER_PTR
@@ -491,6 +497,9 @@ class Bot:
         self.plan += [('s', *clamp(*scr(cam, x, y - 6)))] * 3 + \
             [('w', x + (ball[0] - x) * k / 8, y - 6 + (ball[1] - y) * k / 8) for k in range(1, 9)] + [None] * 10
         self.say(f"{f} defend {me} to the ball")
+
+_IE2 = {name: globals()[name] for name in ("snap", "GOAL", "FIELD", "SHOT_RANGE", "DEFEND", "KEEPER_PLAYS", "CAMERA_YX", "PLAYERS",
+                                          "BALL", "CAMERA", "PLAYERS_PTR", "STYLUS", "PLAY", "MANAGER_PTR")}
 
 
 if __name__ == "__main__":

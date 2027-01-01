@@ -37,9 +37,9 @@ screen.
 **Perf. Multi.** needs no screen: while its line has the cursor, the frame of the objective shows the crest, the name,
 the level, the wins and the title of the team for the wireless games (`FieldMenuTeam`; the title is the first line of
 `teamtitle.dat` whose conditions are met). With the new screens on, A does nothing there; else it opens the DS screen,
-which says the same.
+which says the same, or its page with the themes (`native_results.cpp`).
 
-**Paramètres**: with the new screens on, the line opens the settings of the pause menu, which have the game's own;
+**Paramètres**: with the new screens or a theme's menus on, the line opens the settings of the pause menu, which have the game's own;
 else its DS screen. Neither line changes where the DS's menu stays (`whole` in `field_menu_frame`).
 
 | | IE1 | IE2 |

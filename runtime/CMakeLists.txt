@@ -121,6 +121,7 @@ add_library(ntr-runtime STATIC
     src/native_blog.cpp
     src/native_records.cpp
     src/native_tally.cpp
+    src/native_results.cpp
     src/native_help.cpp
     src/native_emblem.cpp
     src/native_binder.cpp

@@ -66,6 +66,12 @@ With the first two, both renderers give the same picture, to the pixel (`gpu3d_c
 
 A new texture takes about 2 ms (32 x 32), 8 ms (64 x 64), 38 ms (128 x 128) or 150 ms (256 x 256) of one of the two threads: the scenery of a new place becomes clean over a few tenths of a second. With the graphics card (`renderer = gpu`), what is left to the processor at ×4, on two town frames of IE1 and IE2: 1 to 2 ms as it is, 1 to 4 with the shadows, instead of 100 to 260. The rounder models are the only part that costs the processor something there: on a duel of IE2, 2 ms without them, 10 with (22 before the pieces followed the size on the screen). On a software graphics card, where only the ratio means something, the shadows make the drawing 1.6 to 1.9 times longer. Not measured on a real card.
 
+## The DS's picture and back, while playing
+
+With `NTR_TRIALS=1`, F10 shows the game as on the DS, and F10 again as in the settings (`as_on_ds` in `host.cpp`). The 3D goes to the DS's size, which leaves out all that only acts above it (the three options here, the weather, mods' large textures), the letters are the DS's, with no filter and no anti-aliasing. The widescreen stays, so that the two pictures have the same things at the same place: the one before fades over the new one in a third of a second (with a second window or one of our own pages, the change is at once). No setting changes, nothing is written, the game does not stop. Opening the pause menu goes back to the settings' picture. Off on phones and during a goal replay or the benchmark. `NTR_AS_ON_DS=900,1200` does it at those frames, for tests.
+
+At the DS's size in widescreen, the last column on the right can show what is behind the picture, dark: so it was before, with `resolution_3d = 1`.
+
 ## Seeing it
 
 ```

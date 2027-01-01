@@ -249,6 +249,10 @@ second run, the image elsewhere, and shows the same pictures 300 and 600 frames 
     width, explicit arrangements are kept. Tap the eye again to bring the pad back. Old touch
     gestures are cancelled, physical controller buttons are not. Touch opacity and auto-hide
     do not hide the return handle. On PC the old eye position and screen layout remain.
+  - A trial (`NTR_TRIALS=1`, `touch_words.h`): each button says under its letter what it does on the screen shown now.
+    The town: Talk, Run (or Walk), Menu. The lists of the field's menu: Choose, Back. A dialogue: Next, or Choose
+    with answers. A match: the hints of playing with the buttons, in short words. Elsewhere, the letters alone: a
+    page names its own buttons. No button moves, and a word never changes under a finger.
 - The pause menu's Display page shows these settings on Android instead of the PC's window rows
   (touch controls, opacity, size and "Hide after", each with its help sentence).
 

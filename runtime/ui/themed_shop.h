@@ -28,7 +28,7 @@ void themed_shop_line(const Big& b, const ShopView& v, int i, float x, float y, 
     const ImU32 ink = b.row_ink(chosen, true), soft = chosen || b.orange ? faded(ink, 0.9f) : b.look.soft;
     float left = x + 56;
     if (teaches) left = big_technique(b, item.teaches, x + 18, cy - h / 2, h, chosen);
-    else b.mark(page_item_icon(item.kind), x + 32, cy, h * 0.58f, b.orange || chosen ? ink : b.look.accent, b.orange ? b.look.row : b.look.border);
+    else b.mark(page_item_icon(item.kind), x + 32, cy, h * 0.58f, b.orange || chosen ? ink : b.look.accent, b.row_ground(chosen));
     char text[96];
     std::snprintf(text, sizeof text, "%d", chosen ? v.total : item.price);
     b.say(x + w - 96, cy, 24, chosen && !v.most ? faded(ink, 0.55f) : ink, text, 78, 1, Say::Bold);

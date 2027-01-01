@@ -1,6 +1,7 @@
 """The Android host app and dynamic game modules (roadmap 2.7.e, decision 0010, docs/development/ANDROID.md).
 
 - tools/tests/cpp/touch_pad_test.cpp: phone layout and touch controls (runtime/src/touch_pad.h).
+- tools/tests/cpp/touch_words_test.cpp: what the touch buttons say on each screen (runtime/src/touch_words.h).
 - tools/tests/cpp/module_loader_test.cpp: C/C++ dynamic module ABI (ntr/module_abi.h),
   module.json manifest validation, .iemod/.zip installer, read-only .so enforcement, dlopen/dlsym
   loading of compiled libie1.so / libie2.so test modules, and libie_recomp_host.so end-to-end
@@ -63,12 +64,18 @@ def _fake_pak(path: Path, game_code: bytes, extra: bytes = b"dummy-pak-data") ->
 @unittest.skipUnless(_compiler(), "no C++ compiler")
 class TouchPadTest(unittest.TestCase):
     def test_layout_and_fingers(self):
+        self.build_and_run("touch_pad_test")
+
+    def test_words(self):
+        self.build_and_run("touch_words_test")
+
+    def build_and_run(self, name):
         with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / ("touch_pad_test.exe" if os.name == "nt" else "touch_pad_test")
+            exe = Path(tmp) / (f"{name}.exe" if os.name == "nt" else name)
             build = subprocess.run(
                 [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", *_sanitizer_flags(),
                  "-I", ROOT / "runtime" / "src",
-                 ROOT / "tools" / "tests" / "cpp" / "touch_pad_test.cpp", "-o", exe],
+                 ROOT / "tools" / "tests" / "cpp" / f"{name}.cpp", "-o", exe],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([exe], capture_output=True, text=True, timeout=60)

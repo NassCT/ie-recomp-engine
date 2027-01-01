@@ -8,7 +8,6 @@ Team level %d · %d players	Nivel de equipo %d · %d jugadores
 Paused	En pausa
 Could not save the screenshot	No se pudo guardar la captura de pantalla
 Screenshot: 	Captura de pantalla: 
- (empty)	 (vacío)
  [<< rewinding]	 [<< rebobinando]
  [>> fast forward]	 [>> avance rápido]
  [A turbo]	 [A automático]
@@ -965,6 +964,7 @@ Which one goes, for %s?	¿Cuál deja su sitio a %s?
 Teach %s to %s?	¿Enseñar %s a %s?
 Forget %s and learn %s?	¿Olvidar %s y aprender %s?
 Slot %d saved	Ranura %d guardada
+Slot %d	Ranura %d
 Slot %d is empty	La ranura %d está vacía
 Slot %d: damaged file	Ranura %d: archivo dañado
 Slot %d: from another build of the game	Ranura %d: de otra compilación del juego
@@ -1412,3 +1412,12 @@ Restart the game for this change. Quick saves made with the train and without it
 In your save of %s, the station is still closed: go on with the story there.	En tu partida de %s, la estación aún está cerrada: avanza en su historia.
 You came by train: it runs until you close both games.	Has venido en tren: funciona hasta que cierres los dos juegos.
 The train cannot run with the mods in use.	El tren no puede funcionar con los mods en uso.
+Completed!	¡Completado!
+Good!	¡Bien!
+Talk	Hablar
+Switch	Cambiar
+Ball	Balón
+Near	Cerca
+Far	Lejos
+Info	Info
+Tech.	Téc.

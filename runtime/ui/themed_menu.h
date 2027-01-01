@@ -22,7 +22,7 @@ float big_list(const Big& b, const std::vector<FieldMenuLine>& all, std::vector<
         const char* const sign = menu_icon(line.item);
         const ImU32 ink = b.row_ink(on, line.available);
         const float side = h * 0.56f, tx = x + 16 + (*sign ? side + 12 : 0);
-        if (*sign) b.mark(sign, x + 18 + side / 2, cy, side, b.orange || on ? ink : line.available ? b.look.accent : b.look.off, b.orange ? b.look.row : b.look.border);
+        if (*sign) b.mark(sign, x + 18 + side / 2, cy, side, b.orange || on ? ink : line.available ? b.look.accent : b.look.off, b.row_ground(on));
         b.say(tx, cy, b.orange ? 36 : 28, ink, line.label, x + w - 12 - tx, 0, b.orange ? Say::Plain : Say::Bold);
         if (!line.lines.empty()) {  // it opens a list
             const ImVec2 at = b.at(x + w - 18, cy);
@@ -80,6 +80,7 @@ int themed_field_menu(Config& config, SDL_Renderer* renderer, const FieldMenuVie
         if (orange) b.box(x - 4, box_top - 4, w + 8, 188, kEmberList), b.box(x, box_top, w, 180, kEmberLine), b.box(x + 4, box_top + 4, w - 8, 172, kEmber);
         else b.card(x, box_top, w, 180, 10);
         if (SDL_Texture* const t = kit_picture(renderer, v.team.crest)) b.dl->AddImage(as_texture_ref(t), b.at(x + 24, box_top + 24), b.at(x + 156, box_top + 156));
+        else b.mark("player", x + 90, box_top + 90, 96, faded(orange ? kEmberSoft : b.look.accent, 0.5f), orange ? kEmber : b.look.border);
         const ImU32 ink = orange ? IM_COL32_WHITE : b.look.title;
         b.say(x + 184, box_top + 40, 36, ink, v.team.name, w - 200, 0, orange ? Say::Plain : Say::Bold);
         b.say(x + 184, box_top + 80, 24, b.look.soft, v.team.title, w - 200);

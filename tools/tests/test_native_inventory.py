@@ -27,6 +27,7 @@ from test_native_team import ROOT, SRC, compiler
 
 PAGES = ("items", "equipment", "formation", "techniques", "shop", "train", "pass", "scout", "search", "index", "blog", "records", "tally", "binder", "bracket", "save", "relations", "emblem", "shirts", "friendly", "join")
 NO_RULES = ("records", "tally", "bracket", "emblem", "shirts", "friendly", "join")  # nothing to choose there
+THEMED_ONLY = ("results",)  # drawn by runtime/ui/themed_tally.h
 FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "runtime" / "include"), "-I", str(SRC)]
 
 
@@ -37,10 +38,12 @@ class NativeInventoryTest(unittest.TestCase):
         for page in PAGES:
             self.assertIn(f"src/native_{page}.cpp", cmake)
             self.assertIn(f'#include "{page}_page.h"', ui)
+        for page in THEMED_ONLY:
+            self.assertIn(f"src/native_{page}.cpp", cmake)
 
     @unittest.skipUnless(compiler(), "no C++ compiler")
     def test_compiles(self):
-        for game, page in ((g, p) for g in ("ie1", "ie1en", "ie1es", "ie1it", "ie2fr", "ie2en", "ie2es", "ie2it", "ie1jp") for p in PAGES):
+        for game, page in ((g, p) for g in ("ie1", "ie1en", "ie1es", "ie1it", "ie2fr", "ie2en", "ie2es", "ie2it", "ie1jp") for p in PAGES + THEMED_ONLY):
             with self.subTest(game=game, page=page):
                 done = subprocess.run([compiler(), *FLAGS, "-fsyntax-only", f'-DNTR_GAME_HEADER="game_{game}.h"',
                                        str(SRC / f"native_{page}.cpp")], capture_output=True, text=True)

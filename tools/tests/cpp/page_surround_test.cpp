@@ -78,6 +78,20 @@ static void edges() {
     const PageEdges half = e;
     e.clean();
     CHECK(e.right == half.right && e.left == half.left);
+    // An edge faded to almost black, its last dots here and there: black. One dark colour, or a dark edge with something
+    // in the light, stays.
+    e = page(192, 0x081010, 0x000000);
+    for (size_t y = 0; y < 192; y += 3) e.left[y] = 0x080810;
+    e.clean();
+    CHECK(e.left == page(192, 0, 0).left);
+    e = page(192, 0x081010, 0x081010);
+    e.clean();
+    CHECK(e.left == page(192, 0x081010, 0).left);
+    e = page(192, 0x081010, 0x081010);
+    for (size_t y = 60; y < 150; y++) e.left[y] = e.right[y] = 0x3078B8;
+    const PageEdges lit = e;
+    e.clean();
+    CHECK(e.left == lit.left && e.right == lit.right);
     PageEdges none;
     none.clean();
     CHECK(none.left.empty());

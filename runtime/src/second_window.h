@@ -19,13 +19,16 @@ struct Rect {
 inline int primary_screen(bool swap_screens) { return swap_screens ? 0 : 1; }
 inline int secondary_screen(bool swap_screens) { return swap_screens ? 1 : 0; }
 
-// Largest rectangle of `aspect` (width / height) centered inside `box`.
+// Largest rectangle of `aspect` (width / height) centered inside `box`. 42 columns on each side make a picture a hair
+// narrower than 16:9 (340 x 192), so a full screen kept a black line of 4 pixels at its left and right: under half a
+// percent, the picture fills the box.
 inline Rect fit_aspect(const Rect& box, float aspect) {
     float w = box.w, h = box.w / aspect;
     if (h > box.h) {
         h = box.h;
         w = h * aspect;
     }
+    if (w >= box.w * 0.995f && h >= box.h * 0.995f) return box;
     return {box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h};
 }
 

@@ -1814,6 +1814,7 @@ uint64_t g_tex_cache_misses = 0;
 uint64_t g_tex_cache_evictions = 0;
 bool g_tex_cache_hd_drawing = false;
 bool g_tex_cache_plain = false;  // its entries are only the texels (prepare_textures at the DS's resolution)
+bool g_textures_changed = false;  // the last list of polygons had a texture with other texels than in the list before
 
 uint64_t texture_key(const Polygon& p) {
     return uint64_t(p.teximage & 0x3FF0FFFF) << 32 | (tex_format(p.teximage) == 7 ? 0 : p.palette);
@@ -2532,6 +2533,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands,
     struct Job {
         DecodedTexEntry* entry;
         bool hash_only;
+        bool first = false;  // nothing to compare its texels with
     };
     std::vector<Job> jobs;
     std::vector<std::pair<uint64_t, DecodedTexEntry*>> frame_entries;
@@ -2578,20 +2580,30 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands,
         entry.redraw_checked = false;
         entry.clean.reset(), entry.clean_checked = false, entry.clean_since = 0;
         entry.words_checked = false;  // often the same texels again: the game wrote elsewhere in that memory
+        const bool first = entry.texels.empty();
         entry.texels.resize(size_t(tex_width(p.teximage)) * tex_height(p.teximage));
         entry.letters = TextureLetters{};
-        jobs.push_back({&entry, false});
+        jobs.push_back({&entry, false, first});
         frame_entries.push_back({key, &entry});
         p.decoded = entry.texels.data();
     }
 
     if (!jobs.empty()) {
         const int tex_bands = std::min<int>(max_bands, int(jobs.size()));
+        std::atomic<bool> changed{!plain};
         pool.run(tex_bands, [&](int band) {
             for (size_t i = size_t(band); i < jobs.size(); i += size_t(tex_bands)) {
                 DecodedTexEntry& entry = *jobs[i].entry;
                 const int32_t w = tex_width(entry.teximage), h = tex_height(entry.teximage);
                 if (!jobs[i].hash_only) {
+                    if (plain) {  // often the same again: the game wrote elsewhere in that memory
+                        static thread_local std::vector<Texel> before;
+                        before.assign(entry.texels.begin(), entry.texels.end());
+                        read_texels(entry.teximage, entry.palette, entry.texels.data());
+                        if (jobs[i].first || std::memcmp(before.data(), entry.texels.data(), before.size() * sizeof(Texel)) != 0)
+                            changed.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
                     read_texels(entry.teximage, entry.palette, entry.texels.data());
                     entry.has_letters = !plain && find_letters(entry.teximage, entry.texels.data(), entry.letters);
                     if (!entry.has_letters) entry.letters = TextureLetters{};
@@ -2607,6 +2619,7 @@ void prepare_textures(std::vector<Polygon>& list, BandPool& pool, int max_bands,
             job.entry->bytes = entry_bytes(*job.entry);
             g_tex_cache_bytes += job.entry->bytes;
         }
+        if (changed) g_textures_changed = true;
     }
 
     std::unordered_map<uint64_t, const HdPicture*> pictures;  // by key
@@ -3361,6 +3374,169 @@ struct Four {
 #endif
 };
 
+#if defined(__GNUC__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && !defined(NTR_PLAIN_FOUR)
+#define GPU3D_FOUR_DRAWN 1
+// Most of a picture is made of two kinds of pixels of a textured polygon, lit, inside its sides and in front of what is
+// there: where the texture hides all, and where something shows through. Four of those at once, with the vectors of gcc
+// and clang: the operations of the general case below, in the same order. What is not surely one is left to it.
+struct FourDrawn {
+    typedef float F4 __attribute__((vector_size(16)));
+    typedef int32_t I4 __attribute__((vector_size(16)));
+    typedef uint16_t H4 __attribute__((vector_size(8)));
+    typedef uint8_t B4 __attribute__((vector_size(4)));
+    template <class V>
+    GPU3D_INLINE static V load(const void* from) {
+        V v;
+        std::memcpy(&v, from, sizeof v);
+        return v;
+    }
+    template <class V>
+    GPU3D_INLINE static void store(void* to, const V& v) { std::memcpy(to, &v, sizeof v); }
+    GPU3D_INLINE static I4 wide(H4 v) { return __builtin_convertvector(v, I4); }
+    GPU3D_INLINE static I4 wide(B4 v) { return __builtin_convertvector(v, I4); }
+    GPU3D_INLINE static I4 pick(I4 mask, I4 yes, I4 no) { return (mask & yes) | (~mask & no); }
+    GPU3D_INLINE static F4 pick(I4 mask, F4 yes, F4 no) { return F4(pick(mask, I4(yes), I4(no))); }
+    GPU3D_INLINE static F4 least(F4 a, F4 b) { return pick(b < a, b, a); }  // std::min
+    GPU3D_INLINE static int bits(I4 lanes) {
+#if defined(__SSE2__)
+        return _mm_movemask_ps(_mm_castsi128_ps(__m128i(lanes)));
+#elif defined(GPU3D_NEON)
+        alignas(16) static constexpr uint32_t kBit[4] = {1, 2, 4, 8};
+        return int(vaddvq_u32(vandq_u32(vreinterpretq_u32_s32(int32x4_t(lanes)), vld1q_u32(kBit))));
+#else
+        return (lanes[0] & 1) | (lanes[1] & 2) | (lanes[2] & 4) | (lanes[3] & 8);
+#endif
+    }
+    GPU3D_INLINE static I4 lanes_of(int bits) {
+        alignas(16) static constexpr int32_t kLanes[16][4] = {
+            {0, 0, 0, 0},  {-1, 0, 0, 0},  {0, -1, 0, 0},  {-1, -1, 0, 0},  {0, 0, -1, 0},  {-1, 0, -1, 0},  {0, -1, -1, 0},  {-1, -1, -1, 0},
+            {0, 0, 0, -1}, {-1, 0, 0, -1}, {0, -1, 0, -1}, {-1, -1, 0, -1}, {0, 0, -1, -1}, {-1, 0, -1, -1}, {0, -1, -1, -1}, {-1, -1, -1, -1}};
+        return load<I4>(kLanes[bits]);
+    }
+    GPU3D_INLINE static I4 past_a_side(const Four& four) {
+        return (load<F4>(four.b0) < 0.0f) | (load<F4>(four.b1) < 0.0f) | (load<F4>(four.b2) < 0.0f);
+    }
+    GPU3D_INLINE static I4 widen(I4 c) { return c + c - (c != 0); }  // widen6
+    GPU3D_INLINE static I4 modulate(I4 a, I4 b) {                    // modulate5 of two values under 32
+        const H4 x = __builtin_convertvector(widen(a) + 1, H4), y = __builtin_convertvector(widen(b) + 1, H4);
+        return __builtin_convertvector(H4(x * y - 1), I4) >> 7;
+    }
+
+    const TriSetup& tri;
+    const PolySetup& ps;
+    const bool two_layers, dims;
+    const int32_t solid_flags, veil_flags;
+    const uint8_t sprite;
+
+    FourDrawn(const TriSetup& t, const PolySetup& p, uint16_t window_flag, uint16_t glow_flag)
+        : tri(t), ps(p), two_layers(p.antialias && p.mode != 3), dims(p.antialias && !p.axis_aligned),
+          solid_flags(int32_t(kOpaque | window_flag | p.id | t.fog_flag)), veil_flags(int32_t(kTranslucent | glow_flag | t.fog_flag)),
+          sprite(t.poly->sprite ? 1 : 0) {}
+
+    // Whether what is behind draws nothing, but on a neighbour's edge or through an outline.
+    static bool culls(const PolySetup& p) { return !p.shadow_mask && !p.depth_equal; }
+    // Whether draw() knows such a polygon.
+    static bool takes(const PolySetup& p, bool fast_nearest) { return fast_nearest && p.mode == 0 && !p.wireframe && !p.depth_equal; }
+
+    // A bit for each pixel that may draw something: in front, or behind on an outline, or past a side of this polygon and on
+    // the edge of a neighbour (the same tests as below).
+    GPU3D_INLINE int may_draw(const Four& four, const uint32_t* depth_at, const uint16_t* flags_at) const {
+        const I4 depth = load<I4>(four.depth), there = load<I4>(depth_at), flags = wide(load<H4>(flags_at));  // depths are under 2^24
+        I4 may = depth < there;
+        if (two_layers) may |= (flags & int32_t(kBorder)) != 0;
+        if (ps.shared_edges) {
+            const I4 gap = depth - there, far = (gap > int32_t(kSharedEdgeDepth)) | (gap < -int32_t(kSharedEdgeDepth));
+            const I4 edge = ((flags & int32_t(kOpaque | kTranslucent)) == int32_t(kOpaque)) & ((flags & int32_t(kIdMask)) != int32_t(ps.id)) & ~far;
+            may = pick(past_a_side(four), edge, may);
+        }
+        return bits(may);
+    }
+
+    // Draws those of `inside` that are of the two kinds, with their texels; the bits of the others.
+    GPU3D_INLINE int draw(const Four& four, int inside, I4 tx, uint32_t* depth_at, uint16_t* flags_at, uint16_t* color_at,
+                          uint8_t* alpha_at, uint8_t* sprite_at, Coverage* cov_at, uint8_t* tid_at) const {
+        const F4 b0 = load<F4>(four.b0), b1 = load<F4>(four.b1), b2 = load<F4>(four.b2), w = load<F4>(four.w);
+        const I4 depth = load<I4>(four.depth), there = load<I4>(depth_at);
+        const auto lit = [&](int c) {
+            return __builtin_convertvector((b0 * tri.rgb_w[0][c] + b1 * tri.rgb_w[1][c] + b2 * tri.rgb_w[2][c]) * w, I4);
+        };
+        const I4 vr = lit(0), vg = lit(1), vb = lit(2);
+        const I4 known = ~past_a_side(four) & (depth < there) & (((vr | vg | vb) & ~31) == 0) & lanes_of(inside);
+        const I4 alpha = modulate((tx >> 24) & 31, I4{} + int32_t(ps.alpha));
+        I4 nothing = alpha == 0;
+        if (ps.alpha_test) nothing |= alpha <= int32_t(ps.alpha_ref);
+        const I4 flags = wide(load<H4>(flags_at)), under = wide(load<H4>(color_at)), under_alpha = wide(load<B4>(alpha_at));
+        I4 color = modulate(tx & 31, vr) | modulate((tx >> 8) & 31, vg) << 5 | modulate((tx >> 16) & 31, vb) << 10;
+        const I4 drawn = known & ~nothing, solid = drawn & (alpha == 31);
+        I4 done = known & nothing, put = solid, now_alpha = alpha, now_flags{}, now_depth = depth;
+        if (bits(solid)) {
+            now_flags = (flags & ~int32_t(kTranslucent | kAntialias | kBorder | kGlow | kWindow | kIdMask | kFog)) | solid_flags;
+            if (ps.disp3d & 0x30) now_flags |= edges(b0, b1, b2, solid, flags, under, under_alpha, there, cov_at, tid_at);
+        }
+        if (const I4 veil = drawn & ~solid; bits(veil)) {
+            const I4 tid = wide(load<B4>(tid_at));
+            const I4 again = ((flags & int32_t(kTranslucent)) != 0) & (tid == int32_t(ps.id));  // never twice over its own ID
+            const I4 outline = two_layers ? (flags & int32_t(kBorder)) != 0 : I4{};             // one pixel at a time
+            const I4 over = veil & ~outline & ~again;
+            done |= veil & (again & ~outline);
+            if (bits(over)) {
+                put |= over;
+                if (ps.blending) {
+                    const I4 mixed = over & (under_alpha > 0);
+                    const auto blend = [&](int shift) {
+                        return ((((color >> shift) & 31) * (alpha + 1) + ((under >> shift) & 31) * (31 - alpha)) >> 5) << shift;
+                    };
+                    color = pick(mixed, blend(0) | blend(5) | blend(10), color);
+                    now_alpha = pick(mixed & (under_alpha > alpha), under_alpha, now_alpha);
+                }
+                now_flags = pick(over, (flags & ~int32_t(kAntialias | kFog)) | veil_flags, now_flags);
+                if (!ps.update_depth) now_depth = pick(over, there, now_depth);
+                store(tid_at, __builtin_convertvector(pick(over, I4{} + int32_t(ps.id), tid), B4));
+            }
+        }
+        store(flags_at, __builtin_convertvector(pick(put, now_flags, flags), H4));
+        store(color_at, __builtin_convertvector(pick(put, color, under), H4));
+        store(alpha_at, __builtin_convertvector(pick(put, now_alpha, under_alpha), B4));
+        store(sprite_at, __builtin_convertvector(pick(put, I4{} + sprite, wide(load<B4>(sprite_at))), B4));
+        store(depth_at, pick(put, now_depth, there));
+        return inside & ~bits(done | put);
+    }
+
+    // The outline of a solid polygon: kBorder, kAntialias where it is partly covered, and what was under those pixels.
+    GPU3D_INLINE I4 edges(F4 b0, F4 b1, F4 b2, I4 solid, I4 flags, I4 under, I4 under_alpha, I4 there, Coverage* cov_at,
+                          const uint8_t* tid_at) const {
+        F4 ed = F4{} + 1e9f;
+        if (tri.outline[0]) ed = b0 * tri.to_pixels[0];
+        if (tri.outline[1]) ed = least(ed, b1 * tri.to_pixels[1]);
+        if (tri.outline[2]) ed = least(ed, b2 * tri.to_pixels[2]);
+        const float scale = ps.scale;
+        const I4 border = (ed < scale) & solid;
+        const int on_border = bits(border);
+        if (!on_border) return I4{};  // what the others cover is never read: only where kBorder or kAntialias is set
+        I4 edge = border & int32_t(kBorder), amount = I4{} + 31;
+        if (dims) {
+            F4 cover = 0.5f + ed / scale;
+            cover = pick(cover < 0.0f, F4{}, cover);
+            cover = pick(1.0f < cover, F4{} + 1.0f, cover);
+            amount = pick(ed < 0.5f * scale, __builtin_convertvector(cover * 31.0f + 0.5f, I4), amount);
+            edge |= (amount < 31) & int32_t(kAntialias);
+        }
+        if (ps.antialias) {
+            static_assert(sizeof(Coverage) == 8);
+            const I4 low = under | under_alpha << 16 | amount << 24;
+            const I4 id = ((flags & int32_t(kTranslucent)) != 0) & (wide(load<B4>(tid_at)) + 1);
+            const I4 high = (there & 0xFFFFFF) | id << 24;
+            for (int left = on_border; left; left &= left - 1) {
+                const int k = std::countr_zero(uint32_t(left));
+                const uint64_t both = uint32_t(low[k]) | uint64_t(uint32_t(high[k])) << 32;
+                std::memcpy(cov_at + k, &both, sizeof both);
+            }
+        }
+        return edge;
+    }
+};
+#endif
+
 // Rasterizes one precomputed fan triangle exclusively within the horizontal band [y_start, y_end).
 // Every pixel write targets rows in [y_start, y_end), so bands never share rows or need atomics.
 void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
@@ -3403,8 +3579,12 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
     const bool fast_repeat = fast_nearest && repeat_s && repeat_t && !flip_s && !flip_t;
 
     // What is behind draws nothing, unless it marks a volume, goes on a neighbour's edge or shows through an outline.
-    const bool hides = !ps.shadow_mask && !ps.shared_edges && !ps.depth_equal;
-    const bool outlines = ps.antialias && ps.mode != 3;
+    [[maybe_unused]] const bool hides = !ps.shadow_mask && !ps.shared_edges && !ps.depth_equal;
+    [[maybe_unused]] const bool outlines = ps.antialias && ps.mode != 3;
+#ifdef GPU3D_FOUR_DRAWN
+    const FourDrawn together(tri, ps, window_flag, glow_flag);
+    const bool culled = FourDrawn::culls(ps), drawn_together = FourDrawn::takes(ps, fast_nearest);
+#endif
 
     uint32_t* const depth_base = g_depth.data();
     uint16_t* const flags_base = g_flags.data();
@@ -3449,10 +3629,28 @@ void rasterize_triangle_band(const TriSetup& tri, int y_start, int y_end) {
             int inside = four.edges(tri, at, row_part0, row_part1, row_part2) & ((1 << std::min(xb - at + 1, 4)) - 1);
             if (!inside) continue;
             four.depths(tri, w_depth);
+#ifdef GPU3D_FOUR_DRAWN
+            if (culled && at + 3 < width) inside &= together.may_draw(four, depth_row + at, flags_row + at);
+#else
             if (hides && at + 3 < width && !(outlines && ((flags_row[at] | flags_row[at + 1] | flags_row[at + 2] | flags_row[at + 3]) & kBorder)))
                 inside &= four.in_front(depth_row + at);
+#endif
             if (!inside) continue;
             four.places(tri, w_depth, textured);
+#ifdef GPU3D_FOUR_DRAWN
+            if (drawn_together && at + 3 < width) {
+                const auto texel = [&](int k) {
+                    bool dummy = false;
+                    const size_t texel_at = fast_repeat ? (size_t(four.ti[k] & tex_h_mask) << tex_w_shift) | size_t(four.si[k] & tex_w_mask)
+                                                        : (size_t(wrap_coord(four.ti[k], tex_h, repeat_t, flip_t, dummy)) << tex_w_shift) |
+                                                              size_t(wrap_coord(four.si[k], tex_w, repeat_s, flip_s, dummy));
+                    return FourDrawn::load<int32_t>(decoded + texel_at);
+                };
+                const FourDrawn::I4 texels = {texel(0), texel(1), texel(2), texel(3)};
+                inside = together.draw(four, inside, texels, depth_row + at, flags_row + at, color_row + at, alpha_row + at, sprite_row + at,
+                                    cov_row + at, tid_row + at);
+            }
+#endif
             for (; inside; inside &= inside - 1) {
                 const int k = std::countr_zero(uint32_t(inside)), x = at + k;
                 const float b0 = four.b0[k], b1 = four.b1[k], b2 = four.b2[k];
@@ -3873,9 +4071,9 @@ bool glows(const Polygon& p) {
         if (it == g_tex_cache.end()) return false;
         DecodedTexEntry& t = it->second;
         if (t.mean_of != t.serial) {
-            float sum[3] = {}, all = 0;
-            for (const Texel& x : t.texels) all += x.a, sum[0] += float(x.r * x.a), sum[1] += float(x.g * x.a), sum[2] += float(x.b * x.a);
-            for (int k = 0; k < 3; k++) t.mean[k] = all > 0 ? sum[k] / all / 31 : 0;
+            float sum[3] = {}, all = 0, seen = 0;
+            for (const Texel& x : t.texels) all += x.a, seen += x.a > 0, sum[0] += float(x.r * x.a), sum[1] += float(x.g * x.a), sum[2] += float(x.b * x.a);
+            for (int k = 0; k < 3; k++) t.mean[k] = all > seen * 31 * 0.25f ? sum[k] / all / 31 : 0;  // fainter: the foam of a lake
             t.mean_of = t.serial;
         }
         for (int k = 0; k < 3; k++) c[k] *= t.mean[k];
@@ -4300,7 +4498,52 @@ const bool g_share_small = [] {
 }();
 constexpr size_t kMinSharedSmall = 64;  // polygons
 
-void render_frame(int margin) {
+// The 3D that did not change. The games send their 3D again at every frame, and most of the time it is the same one:
+// someone who stands still, a match that waits for an order, the second of the two frames a picture lasts. At the DS's
+// size, when all that makes a picture is what made the one on screen, that one stays (docs/graphics/PERFORMANCE.md).
+// NTR_KEEP_3D=0: always drawn; 2, for tests: drawn all the same, and compared.
+const int g_keep_asked = [] {
+    const char* asked = std::getenv("NTR_KEEP_3D");
+    return asked && asked[0] ? std::atoi(asked) : 1;
+}();
+bool g_front_keepable = false;  // g_front and g_depth are of g_front_list, drawn with g_front_registers
+bool g_kept_checked = false;  // with 2: the picture being drawn should be the one on screen
+uint64_t g_kept_right = 0, g_kept_wrong = 0;  // right: kept, or with 2 found right
+
+// What render_frame and the passes after it read besides the polygons: DISP3DCNT, then the edge colors, the clear
+// values, the fog and the toon table.
+struct DrawRegisters {
+    uint32_t disp3d = 0;
+    uint8_t rest[0x3C0 - 0x330] = {};
+    static DrawRegisters now() {
+        DrawRegisters r;
+        r.disp3d = draw_reg16(0x60);
+        std::memcpy(r.rest, draw_io(0x330), sizeof r.rest);
+        return r;
+    }
+    bool operator==(const DrawRegisters&) const = default;
+};
+DrawRegisters g_front_registers;
+
+bool same_polygon(const Polygon& a, const Polygon& b) {
+    return a.count == b.count && a.attr == b.attr && a.teximage == b.teximage && a.palette == b.palette &&
+           a.translucent == b.translucent && a.w_depth == b.w_depth && !a.host_tex && !b.host_tex && a.decoded == b.decoded &&
+           (a.decoded || !tex_format(a.teximage)) && !a.letters && !b.letters && !a.hd_texels && !b.hd_texels &&
+           a.glow == b.glow && a.window == b.window && a.sprite == b.sprite && a.lifted == b.lifted && a.piece == b.piece &&
+           a.y_top == b.y_top && a.y_bottom == b.y_bottom && std::memcmp(a.vert, b.vert, size_t(a.count) * sizeof(Vertex)) == 0;
+}
+
+// Whether gx.frozen, ready to be drawn, would give the picture on screen again.
+bool same_as_front(const DrawRegisters& registers) {
+    return g_front_keepable && g_scale == 1 && g_scale_wanted == 1 && g_scale_shown == 1 && g_margin == g_margin_shown &&
+           g_margin == g_front_list_margin && !g_textures_changed && registers == g_front_registers &&
+           std::equal(gx.frozen.begin(), gx.frozen.end(), g_front_list.begin(), g_front_list.end(), same_polygon);
+}
+
+// Draws gx.frozen into g_back. With `may_keep`, false when the picture on screen is already that one: nothing is drawn.
+bool render_frame(int margin, bool may_keep = false) {
+    const bool keepable = std::exchange(g_front_keepable, false);
+    g_textures_changed = false;
     g_scale = scale_to_draw();
     g_margin = margin;
     fit_buffers();
@@ -4342,8 +4585,20 @@ void render_frame(int margin) {
         draw_words(gx.frozen, pool, max_bands);
         if (g_redraw_sprites && g_scale >= kTextureCacheScale) redraw_sprites(gx.frozen, pool, max_bands);
         if (g_clean_textures && g_scale >= kTextureCacheScale) clean_textures(gx.frozen);
-        build_triangles(gx.frozen, disp3d, alpha_ref);
     }
+    if (may_keep && g_keep_asked) {
+        const DrawRegisters registers = DrawRegisters::now();
+        g_front_keepable = keepable;
+        const bool same = same_as_front(registers);
+        g_front_keepable = true;
+        g_front_registers = registers;
+        if (same && g_keep_asked != 2) {
+            g_kept_right++;
+            return false;
+        }
+        g_kept_checked = same;
+    }
+    if (!gx.frozen.empty()) build_triangles(gx.frozen, disp3d, alpha_ref);
 
     const bool share_small = g_share_small && g_scale == 1 && max_bands > 1 && gx.frozen.size() >= kMinSharedSmall;
     const bool shared = g_scale >= 2 || share_small;
@@ -4455,6 +4710,14 @@ void render_frame(int margin) {
         if (!(clear_flags & kFog)) post_disp3d &= ~0x80u;
     }
     finish(post_disp3d);
+    if (std::exchange(g_kept_checked, false)) {
+        const bool right = g_back.color == g_front.color && g_back.alpha == g_front.alpha && g_back.sprite == g_front.sprite;
+        (right ? g_kept_right : g_kept_wrong)++;
+        if (!right || g_kept_right % 1000 == 0)
+            NTR_LOG("[3d] kept %s: %llu right, %llu wrong\n", right ? "right" : "not what is drawn",
+                    (unsigned long long)g_kept_right, (unsigned long long)g_kept_wrong);
+    }
+    return true;
 }
 
 // ============================================================================================
@@ -5222,6 +5485,7 @@ uint32_t gpu3d_read(uint32_t addr, uint32_t stored) {
 // few hundred KB). The frame is kept whole when it is native size or its list is not known.
 void gpu3d_state(StateIo& io) {
     if (io.loading()) {
+        g_front_keepable = false;
         tween_restart();  // in-between frames resume from the next 3D frame
         clear_tex_cache();
         g_lifted.clear(), g_tween_lifted.clear();  // of the game before
@@ -5653,7 +5917,7 @@ void gpu3d_init() {
     g_tween.slow_logs = 0;
     g_tween_shown = false;
     g_front_list.clear();
-    g_front_list_valid = false;
+    g_front_list_valid = g_front_keepable = false;
     if (g_depth.empty()) {
         fit_buffers();
         g_front = g_back;
@@ -5668,7 +5932,7 @@ void gpu3d_init() {
 // size: that list is drawn again, enlarged (g_light_list). The game already read the native copy.
 void redraw_light_front() {
     if (!g_light_front || host_light_frame() || host_fast_forward()) return;
-    g_light_front = false;
+    g_light_front = g_front_keepable = false;
     if (backend_draws()) {  // chosen since: the kept list becomes its first frame
         const Rounded rounded(g_light_list, g_round_front, g_light_margin);
         if (!backend_scene(g_light_list, g_light_margin, 0)) return;
@@ -5708,6 +5972,7 @@ bool gpu3d_compare_due() { return g_gpu3d_compare && (g_tween_shown ? g_tween.co
 // textures as they are now, and only drawn when a picture is asked for (so a light frame and the
 // frames fast forward skips cost no drawing, and there is nothing to draw again).
 static bool backend_frame_start() {
+    g_front_keepable = false;
     {
         const Rounded rounded(gx.frozen, g_round_frozen, g_frozen_margin);
         if (!backend_scene(gx.frozen, g_frozen_margin, 0)) return false;
@@ -5801,13 +6066,19 @@ static void draw_front_picture(bool due) {
     g_nothing_beside = g_frozen_margin > 0 && nothing_beside(gx.frozen, g_menu_only);
     if (backend_draws() && backend_frame_start()) return;
     const uint64_t since = SDL_GetTicksNS();
+    bool drawn;
     {
         const Rounded rounded(gx.frozen, g_round_frozen, g_frozen_margin);
-        render_frame(g_frozen_margin);
+        drawn = render_frame(g_frozen_margin, true);
     }
     std::swap(g_round_front, g_round_frozen);
     g_round_frozen.clear();
     gpu_add_scaled_work(SDL_GetTicksNS() - since, true);
+    if (!drawn) {  // the picture, its depths and the native copy are the same
+        std::swap(g_front_list, gx.frozen);
+        gx.frozen.clear();
+        return;
+    }
     // Drawn at native size for a light frame while a larger 3D is wanted: kept for the next frame.
     g_light_front = g_scale < g_scale_wanted && host_light_frame() && !host_fast_forward();
     if (g_light_front) {
@@ -6162,6 +6433,7 @@ const uint32_t* gpu3d_depth_row(uint32_t row) {
 void gpu3d_set_threads(int threads) { g_threads_override = threads > 0 ? std::clamp(threads, 1, 16) : 0; }
 
 int gpu3d_active_threads() { return g_last_active_bands; }
+uint64_t gpu3d_pictures_kept() { return g_kept_right; }
 
 void gpu3d_invalidate_textures() {
     clear_tex_cache();

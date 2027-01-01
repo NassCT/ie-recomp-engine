@@ -249,6 +249,9 @@ struct Big {
     }
     ImU32 row_ink(bool chosen, bool on) const { return !on ? chosen ? faded(look.on_ink, 0.6f) : look.off : chosen ? look.on_ink : look.ink; }
 
+    // What shows through the holes of a sign on that line.
+    ImU32 row_ground(bool chosen) const { return orange ? look.row : chosen ? look.chosen : look.border; }
+
     // A small menu and a question, as kit_menu and kit_question.
     void menu(const char* title, const char* const* items, int n, int chosen, int first_area, const bool* can, float cx, float cy) const {
         const float w = 300, h = 58 + 56 * float(n), x = cx - w / 2, y = cy - h / 2;

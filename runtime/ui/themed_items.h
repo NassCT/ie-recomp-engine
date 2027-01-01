@@ -40,7 +40,7 @@ void big_item(const Big& b, const char* sign, const std::string& name, const std
     if (here && !cursor && !b.orange) b.frame(x, y, w, h, 3, b.look.accent, 4);
     const ImU32 ink = b.row_ink(here && cursor, true), quiet = b.orange || (here && cursor) ? ink : b.look.soft;
     const float cy = y + h / 2 - (b.orange ? 2 : 0), css = b.orange ? 24 : 22;
-    b.mark(sign, x + 28, cy, h * 0.6f, b.orange || (here && cursor) ? ink : b.look.accent, b.orange ? b.look.row : b.look.border);
+    b.mark(sign, x + 28, cy, h * 0.6f, b.orange || (here && cursor) ? ink : b.look.accent, b.row_ground(here && cursor));
     const float cw = count.empty() ? 0 : b.wide(css, count.c_str(), Say::Bold), dw = does.empty() ? 0 : b.wide(css, does.c_str());
     float right = x + w - 16;
     if (cw > 0) b.say(right - cw, cy, css, ink, count, cw + 2, 0, Say::Bold), right -= std::max(cw, 34.0f) + 16;

@@ -41,7 +41,8 @@ the players are the same records as in IE2: 2 254 of the 2 400 have the same id,
 321 of the 331 techniques have the same id and name.
 
 The match rules have the same values as IE2's, objectives of the 4 against 4 matches included (`rules` of the JSON:
-`objectives`, `flags`, `first_half`, `text`; `apply` changes `first_half` and `objectives`, as in IE2), and the formations
+`objectives`, `flags`, `first_half`, `text`; `apply` changes `first_half` and `objectives`, as in IE2; do not give
+`hold` or `steal` to an 11-a-side match of the story: a level score leaves a black screen, see IE2-DATA.md), and the formations
 the same places and points (`formations[].places`; `apply` moves the points, as in IE2; not tried in IE1's matches). The matches' `opponent_filter`
 (`games.dat` 0x0D) is exported and applied the same way; its meaning comes from IE2's code, IE1's was not read.
 

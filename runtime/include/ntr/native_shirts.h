@@ -20,6 +20,7 @@ struct ShirtsLine {
 };
 
 struct ShirtsView {
+    PageTheme theme = PageTheme::None;
     bool ready = false;
     float dark = 0;
     std::vector<ShirtsLine> lines;

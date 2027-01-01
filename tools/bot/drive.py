@@ -185,6 +185,7 @@ class Game:
             ie2_match.STAR = next((int(w[5:]) for w in a[2:] if w.startswith("star=")), None)  # "star=N": the striker's slot
             ie2_match.IDLE = "idle" in a[2:]
             if not hasattr(self, "bot"):
+                ie2_match.use_ie2()  # another game of this process may have left its own addresses
                 Bot = ie2_match.Bot
                 if "ie2en" in a[2:]:  # the European cartridges of IE2 (BEEP, BEBP): their memory is 0x620 lower
                     ie2_match.use_ie2en()

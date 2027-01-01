@@ -28,3 +28,4 @@ Thumbs.db
 
 # Mods zipped by tools/mod.py pack (official mods ship as patches in mods/<name>/)
 mods/*.zip
+tools/source_check/src/

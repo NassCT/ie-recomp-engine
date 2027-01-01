@@ -16,7 +16,10 @@ PAGES = {"equipment": ("themed_equipment.h", "kEquip", {"kEquipBest", "kEquipYes
          "formation": ("themed_formation.h", "kForm", set()), "shop": ("themed_shop.h", "kShop", set()),
          "save": ("themed_save.h", "kSave", set()), "blog": ("themed_infos.h", "kBlog", set()),
          "records": ("themed_infos.h", "kRecords", set()), "help": ("themed_help.h", "kHelp", set()),
-         "index": ("themed_index.h", "kIndex", set()), "binder": ("themed_index.h", "kBinder", set())}
+         "index": ("themed_index.h", "kIndex", set()), "binder": ("themed_index.h", "kBinder", set()),
+         "shirts": ("themed_shirts.h", "kShirts", set()),
+         "tally": ("themed_tally.h", "kTally", set())}
+OVER_THE_SCENE = {"shirts"}  # the cartridge's scene goes on under it: not in the list of those that take a scene's place
 SHARED = {"kFormPick", "kFormOver", "kFormDrag", "kFormDrop", "kFormLetGo"}  # form_drag, one function for both
 
 
@@ -30,12 +33,27 @@ class ThemedPagesTest(unittest.TestCase):
         ui = text(UI / "ui.cpp")
         for page, (header, _, _) in PAGES.items():
             with self.subTest(page):
-                self.assertIn(f"&k{page.capitalize()}Page", listed)
+                if page not in OVER_THE_SCENE:
+                    self.assertIn(f"&k{page.capitalize()}Page", listed)
                 self.assertIn("v.theme = theme_on();", text(ROOT / f"runtime/src/native_{page}.cpp"))
                 self.assertIn("PageTheme theme = PageTheme::None;", text(ROOT / f"runtime/include/ntr/native_{page}.h"))
                 self.assertIn(f"if (v.theme != PageTheme::None) return themed_{page}_page(", text(UI / f"{page}_page.h"))
                 self.assertIn(f"themed_{page}_page(", text(UI / header))
                 self.assertIn(f'#include "{header}"', ui)
+
+    def test_the_record_of_the_wireless_games(self):
+        """It has no page without the themes: there the menu says it all, and its DS screen stays for what else opens it."""
+        listed = re.search(r"kThemed\[\] = \{([^}]*)\}", text(ROOT / "runtime/src/native_game.cpp")).group(1)
+        source = text(ROOT / "runtime/src/native_results.cpp")
+        self.assertIn("&kResultsPage", listed)
+        self.assertIn("return theme_on() != PageTheme::None && second_scene_now() == kMenuTop;", source)
+        self.assertIn("v.theme = theme_on();", source)
+        self.assertIn("int results_page(", text(UI / "themed_tally.h"))
+
+    def test_screens_asked_for_alone(self):
+        """The game asks for these on one screen only and leaves the other as it is: a page of two would wait for ever."""
+        for page in ("tally", "results"):
+            self.assertIn("frame, forget, off, true};", text(ROOT / f"runtime/src/native_{page}.cpp"))
 
     def test_same_areas_as_the_page_it_stands_for(self):
         for page, (header, start, without) in PAGES.items():

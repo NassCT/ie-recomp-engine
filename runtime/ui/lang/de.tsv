@@ -8,7 +8,6 @@ Team level %d · %d players	Team-Level %d · %d Spieler
 Paused	Pausiert
 Could not save the screenshot	Screenshot konnte nicht gespeichert werden
 Screenshot: 	Screenshot: 
- (empty)	 (leer)
  [<< rewinding]	 [<< Zurückspulen]
  [>> fast forward]	 [>> Vorspulen]
  [A turbo]	 [Auto-A]
@@ -965,6 +964,7 @@ Which one goes, for %s?	Welche weicht %s?
 Teach %s to %s?	%s lehren? (%s)
 Forget %s and learn %s?	%s vergessen und %s erlernen?
 Slot %d saved	Platz %d gespeichert
+Slot %d	Platz %d
 Slot %d is empty	Platz %d ist leer
 Slot %d: damaged file	Platz %d: beschädigte Datei
 Slot %d: from another build of the game	Platz %d: aus einer anderen Version des Spiels
@@ -1412,3 +1412,12 @@ Restart the game for this change. Quick saves made with the train and without it
 In your save of %s, the station is still closed: go on with the story there.	In deinem Spielstand von %s ist der Bahnhof noch geschlossen: Spiele dort die Geschichte weiter.
 You came by train: it runs until you close both games.	Du bist mit dem Zug gekommen: Er fährt, bis du beide Spiele schließt.
 The train cannot run with the mods in use.	Der Zug kann mit den verwendeten Mods nicht fahren.
+Completed!	Geschafft!
+Good!	Gut!
+Talk	Reden
+Switch	Wechsel
+Ball	Ball
+Near	Nah
+Far	Fern
+Info	Info
+Tech.	Tech.

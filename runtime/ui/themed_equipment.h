@@ -19,7 +19,7 @@ float big_changes(const Big& b, const int (&change)[kEquipStats], float right, f
         if (right - x + each > room) break;
         const ImU32 col = on || b.orange ? change[i] > 0 ? rgba(190, 255, 170) : rgba(255, 214, 206) : change[i] > 0 ? b.look.more : b.look.less;
         b.say(x - number, cy, b.orange ? 24 : 21, col, text, number + 2, 0, Say::Bold);
-        big_stat(b, i, x - each + sign / 2 - 2, cy, 20, on || b.orange ? IM_COL32_WHITE : b.look.soft, b.orange ? b.look.row : b.look.border);
+        big_stat(b, i, x - each + sign / 2 - 2, cy, 20, on || b.orange ? IM_COL32_WHITE : b.look.soft, b.row_ground(on));
         x -= each + 12;
     }
     return right - x;
@@ -31,7 +31,7 @@ void themed_equip_line(const Big& b, const EquipItem& item, float x, float y, fl
     b.row(x, y, w, h, chosen, true, hover);
     const float cy = y + h / 2 - (b.orange ? 2 : 0), css = b.orange ? 24 : 22, right = x + w - 18;
     const ImU32 ink = b.row_ink(chosen, true);
-    b.mark(page_item_icon(item.kind), x + 30, cy, h * 0.58f, b.orange || chosen ? ink : b.look.accent, b.orange ? b.look.row : b.look.border);
+    b.mark(page_item_icon(item.kind), x + 30, cy, h * 0.58f, b.orange || chosen ? ink : b.look.accent, b.row_ground(chosen));
     char text[16] = "";
     if (item.count > 1) std::snprintf(text, sizeof text, "x%d", item.count);
     const float times = *text ? b.wide(css, text, Say::Bold) + 10 : 0;

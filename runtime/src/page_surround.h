@@ -67,6 +67,8 @@ struct PageEdges {
         const std::vector<uint32_t> was_left = left, was_right = right;
         clean(right, was_right, was_left);
         clean(left, was_left, was_right);
+        darken(left);
+        darken(right);
     }
 
     // Whether both columns are made of a few plain stretches (the cards before a match, the board of a formation) rather
@@ -75,6 +77,19 @@ struct PageEdges {
 
 private:
     static constexpr int kFewChanges = 16;
+    static constexpr int kNight = 24;  // of 255
+
+    // An edge faded to almost black (the lit oval before a match) is only the last dots of the fade, another on nearly
+    // each row: black beside it, not faint lines. A single dark colour is carried on as it is.
+    static void darken(std::vector<uint32_t>& column) {
+        bool same = true;
+        for (const uint32_t c : column) {
+            if (int(c >> 16 & 255) > kNight || int(c >> 8 & 255) > kNight || int(c & 255) > kNight) return;
+            same = same && c == column[0];
+        }
+        if (!same)
+            for (uint32_t& c : column) c = 0;
+    }
 
     static int changes(const std::vector<uint32_t>& column) {
         int n = 0;

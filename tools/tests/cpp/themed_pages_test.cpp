@@ -20,8 +20,11 @@
 #include <ntr/native_help.h>
 #include <ntr/native_index.h>
 #include <ntr/native_records.h>
+#include <ntr/native_results.h>
 #include <ntr/native_save.h>
+#include <ntr/native_shirts.h>
 #include <ntr/native_shop.h>
+#include <ntr/native_tally.h>
 #include <ntr/native_techniques.h>
 #include <ntr/ui.h>
 #include <imgui.h>
@@ -184,6 +187,14 @@ BlogView blog(bool long_text) {
     return v;
 }
 
+ShirtsView shirts(int count, int line, bool keeper) {
+    ShirtsView v;
+    v.ready = true, v.line = line, v.player = "Jean-Pierre Lapointe", v.keeper = keeper;
+    for (int i = 0; i < count; i++) v.lines.push_back({i % 3 ? "Maillot Raimon" : "Maillot des Services secrets", i == 1});
+    v.about = "Le jaune d'Inazuma. Symbole\nde lumière et d'espoir.";
+    return v;
+}
+
 RecordsView records(int n) {
     RecordsView v;
     v.ready = true, v.hours = 102, v.minutes = 9, v.friendlies = 41, v.challenges = 120, v.recruited = 210, v.members = 99, v.index = 43, v.shirts = 100;
@@ -218,6 +229,23 @@ BinderView binder(int tab, bool known, int people) {
     v.chosen = v.shown[3], v.chosen.known = known;
     v.about = "Un tir en vrille entouré de flammes, que deux attaquants frappent en même temps après un saut spectaculaire.";
     for (int i = 0; i < people; i++) v.people.push_back(player(i));
+    return v;
+}
+
+// `teams`: of the chosen one; the last who arranges matches was not met, the one before is done with.
+TallyView tally(int teams, int met) {
+    static const char* const names[] = {"Inazuma KFT", "Nouvelle Royal Academy", "Services secrets", "Zeus", "Meilleurs du pays B"};
+    TallyView v;
+    v.ready = true, v.chosen = 1;
+    for (int i = 0; i < kTallyHosts; i++) v.hosts[i] = {i < met, player(i + 6), i == met - 1 ? 19 : 4 * i, 19};
+    for (int i = 0; i < teams; i++) v.teams.push_back({i % 7 != 3, names[i % 5], player(i), i % 3, i % 3 ? 1 + i % 3 : 0});
+    return v;
+}
+
+ResultsView results(int level, bool crested) {
+    ResultsView v;
+    v.ready = true, v.name = "Perf. Multi.";
+    v.team = {true, crested ? "Inazuma Eleven United" : "Raimon", "Les invincibles de la légende", level, 999, player(1), crested, true};
     return v;
 }
 
@@ -303,6 +331,11 @@ std::vector<Drawn> pages() {
     all.push_back(page("blog-long", posts, blog(true), ui::blog_page));
     all.push_back(page("records", {kRecordsBack}, records(10), ui::records_page));
     all.push_back(page("records-new", {kRecordsBack}, records(0), ui::records_page));
+    const std::set<int> tries = {kShirtsBack, kShirtsWear, kShirtsKeeper, kShirtsPlayerBefore, kShirtsPlayerNext};
+    std::set<int> many = span(tries, kShirtsLine + 9, 10);
+    many.erase(kShirtsLine + 18);  // the chosen one
+    all.push_back(page("shirts", many, shirts(40, 18, false), ui::shirts_page));
+    all.push_back(page("shirts-one", tries, shirts(1, 0, true), ui::shirts_page));
     std::set<int> subjects = span({kHelpBack, kHelpNext, kHelpTab, kHelpTab + 1}, kHelpSubject, kHelpSubjects);
     subjects.erase(kHelpSubject + 2);
     all.push_back(page("help", subjects, help(true, true), ui::help_page));
@@ -326,6 +359,14 @@ std::vector<Drawn> pages() {
     known.erase(kBinderMore);
     all.push_back(page("binder-unknown", known, binder(1, false, 0), ui::binder_page));
     all.push_back(page("binder-skills", known, binder(4, true, 3), ui::binder_page));
+    std::set<int> hosts = span({kTallyBack}, kTallyHost, 4);
+    hosts.erase(kTallyHost + 1);  // the chosen one
+    all.push_back(page("tally", hosts, tally(23, 4), ui::tally_page));
+    all.push_back(page("tally-few", hosts, tally(4, 4), ui::tally_page));
+    all.push_back(page("tally-most", hosts, tally(33, 4), ui::tally_page));
+    all.push_back(page("tally-new", {kTallyBack}, tally(0, 0), ui::tally_page));
+    all.push_back(page("results", {kResultsBack}, results(27, false), ui::results_page));
+    all.push_back(page("results-expert", {kResultsBack}, results(60, true), ui::results_page));
     return all;
 }
 

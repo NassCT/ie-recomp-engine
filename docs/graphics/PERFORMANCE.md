@@ -73,6 +73,27 @@ What is left first: the triangles (`rasterize_triangle_band`, 41 %). On Android 
 size too, from 64 polygons on (`NTR_3D_SHARE_SMALL=1` elsewhere): two matches of IE1 on a PC, tools included, 36.4 s
 became 30.1 s, for 10 % more processor in all.
 
+## The 3D that did not change (NTR_KEEP_3D, 2027-01-01)
+
+The games send their 3D again at every frame, the same one most of the time: 74 % of the pictures of a match of IE2, all of
+them while someone stands still. At the DS's size, without a graphics card, `render_frame` compares what makes the picture
+(the polygons, the registers 0x330 to 0x3BF and DISP3DCNT, whether a texture has other texels than before) with what made the
+one on screen, and leaves that one when nothing differs. On by default; `NTR_KEEP_3D=0` draws every time, `NTR_KEEP_3D=2` is the
+check: all is drawn, and what would have been kept is compared (`[3d] kept` in the log). Above the DS's size nothing is kept.
+
+With it, `FourDrawn` (the lit, textured pixels, solid or seen through, four at once to the end, with the vectors of gcc and
+clang; what is behind is left out pixel by pixel) and a table for the steps of the ADPCM sounds. Processor time a frame at x1,
+one thread, phone settings, tools included, median of three, gcc on a 2.1 GHz PC; not measured on a phone:
+
+| | Before | After |
+|---|---|---|
+| IE1, match | 1.80 ms | 1.53 ms |
+| IE1, walking | 2.79 ms | 2.37 ms |
+| IE2, match | 1.61 ms | 1.33 ms |
+| IE2, walking | 3.13 ms | 2.77 ms |
+
+clang, which makes the phones' code, gains more from `FourDrawn`: walking in IE2, 3.31 to 2.81 ms with it alone.
+
 ## The 2D that did not change (NTR_NATIVE_2D, 2026-12-31)
 
 At native size, half of the processor's time goes to the 2D, which draws every line of both screens at every frame.

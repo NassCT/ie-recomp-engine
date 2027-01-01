@@ -35,6 +35,7 @@ struct FieldMenuTeam {
     std::string name, title;
     int level = 0, wins = 0;
     TeamPlayer crest;    // its picture alone
+    bool crested = false;  // it has one: the story's team may not
     bool opens = false;  // the line still opens the DS screen, which says the same
 };
 

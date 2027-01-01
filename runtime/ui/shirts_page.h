@@ -1,7 +1,10 @@
 // The shirts of the friendly matches as one page (native_shirts.h), in the look of theme.h: the list on the left, the
 // player who tries them on, drawn in 3D by the game, on the right. Included by ui.cpp only, after page_parts.h.
 
+int themed_shirts_page(Config& config, const ShirtsView& v, const PageMouse& mouse);  // themed_shirts.h
+
 int shirts_page(Config& config, SDL_Renderer*, const ShirtsView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_shirts_page(config, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1;

@@ -94,12 +94,13 @@ void frame(const Game& game, const PageInput& in) {
 
 }  // namespace
 
-const Page native::kTallyPage = {kScene, wanted, frame, forget, off};
+const Page native::kTallyPage = {kScene, wanted, frame, forget, off, true};  // the map keeps the other screen
 
 bool native_tally_view(TallyView& v) {
     if (kIe1 || !page_shown(kScene)) return false;
     v = {};
     v.dark = 1;
+    v.theme = theme_on();
     const Kept p = load_kept<Kept>();
     if (p.mark != kMark) return true;
     v.ready = true;

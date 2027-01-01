@@ -446,6 +446,7 @@ public:
             if ((s.w = project(glass_of(l), s.p.x, s.p.y)) > 0) glasses_.push_back(s);
         }
         if (look_.wetness() > 0) {
+            clouds_ = mirrored_clouds();
             coarse_.resize(size_t(gw_) * size_t(gh_));
             // The columns of the picture with a character in them: only those are looked through by stood_over.
             folk_.assign(size_t(pic_.width), 0);
@@ -533,7 +534,7 @@ public:
                     return airs.at(x, y, [&](const Air& a) { return a.kind == kind && std::fabs(a.w - w) <= w * 0.004f; }, [&] {
                         Air a{w, kind, 0, {}, {}, {}};
                         if (look_.fog > 0 && w > 0) a.thick = thick(p, w);
-                        if (lamps && w > 0) a.around = lamplight(p, nullptr), a.on = faces ? lamplight(p, faces) : a.around;
+                        if (lamps && w > 0) a.on = lamplight(p, faces), a.around = !faces ? a.on : look_.fog > 0 ? lamplight(p, nullptr) : Rgb{};  // around: for the mist
                         if (lamps) a.halo = halo(x, y, w);
                         return a;
                     });
@@ -612,6 +613,8 @@ public:
         four(tint.ground.r, tint.ground.g, tint.ground.b, look_.blizzard), four(tint.folk.r, tint.folk.g, tint.folk.b, look_.leaves);
         four(tint.on_snow.r, tint.on_snow.g, tint.on_snow.b, shadows()), four(air.r, air.g, air.b, look_.dawn);
         four(low_.plot().x, low_.plot().z, low_floor_, lying_mist() ? 1 : 0);
+        const Rgb clouds = mirrored_clouds();
+        four(clouds.r, clouds.g, clouds.b, 0);
         if (lying_mist()) s.mist = low_.dense();
         for (size_t k = 0; k < kMostLamps; k++) {
             const bool there = burning() > 0 && k < look_.lamps.size();
@@ -677,27 +680,32 @@ private:
     }
     // The street lamps: how much they burn, what one gives to a place, and the air that shines around their glass.
     float burning() const { return volume && !match_ && !look_.lamps.empty() ? std::max(look_.night, look_.dusk * 0.5f) : 0; }
-    static constexpr float kLampReach = 75;
+    static constexpr float kLampReach = 95;
     static V3 glass_of(const Lamp& l) { return {l.x * 10, l.y * 10, l.z * 10}; }
     Rgb lamplight(const V3& p, const V3* n) const {
         float sum = 0;
         for (const Lamp& l : look_.lamps) {
             const V3 way = glass_of(l) - p;
-            const float far = light::length(way);
-            if (far >= kLampReach) continue;
-            const float left = 1 - far / kLampReach;
-            sum += left * left * (n ? 0.3f + 0.7f * std::max(0.0f, (n->x * way.x + n->y * way.y + n->z * way.z) / std::max(1.0f, far)) : 0.8f);
+            const float far2 = way.x * way.x + way.y * way.y + way.z * way.z;
+            if (far2 >= kLampReach * kLampReach) continue;
+            const float far = std::sqrt(far2);
+            const float left = (1 - far / kLampReach) / (1 + far * far * (1.0f / 900));
+            sum += left * (n ? 0.25f + 0.75f * std::max(0.0f, (n->x * way.x + n->y * way.y + n->z * way.z) / std::max(1.0f, far)) : 0.8f);
         }
-        return Rgb{1.0f, 0.80f, 0.48f} * (std::min(1.6f, sum * 2) * burning());
+        if (sum <= 0) return {};
+        return Rgb{1.0f, 0.80f, 0.48f} * (1.35f * (1 - std::exp(-2.6f * sum)) * burning());
     }
     Rgb halo(int x, int y, float w) const {
         float sum = 0;
         for (const Seen& l : glasses_) {
-            const float far = std::hypot(float(x) + 0.5f - l.p.x, float(y) + 0.5f - l.p.y) * l.w / zoom_;
-            if (far >= 40) continue;
+            const float dx = float(x) + 0.5f - l.p.x, dy = float(y) + 0.5f - l.p.y, size = l.w / zoom_;
+            const float far2 = (dx * dx + dy * dy) * size * size;
+            if (far2 >= 40 * 40) continue;
+            const float far = std::sqrt(far2);
             const float before = w <= 0 ? 1.0f : step_up(-14, 4, (w - l.w) / unit_), edge = 1 - far / 40;
-            sum += before * (0.9f * std::exp(-far * far / 9) + edge * edge * (0.10f + 0.22f * std::max(look_.fog, look_.wetness() * 0.6f)));
+            sum += before * (0.9f * std::exp(-far2 / 9) + edge * edge * (0.10f + 0.22f * std::max(look_.fog, look_.wetness() * 0.6f)));
         }
+        if (sum <= 0) return {};
         return Rgb{1.0f, 0.82f, 0.52f} * (std::min(1.0f, sum) * burning());
     }
 
@@ -884,6 +892,7 @@ private:
     std::vector<uint8_t> folk_;
     std::vector<Seen> seen_, glasses_;  // of the pixels; of the street lamps, on the picture
     std::vector<std::pair<float, float>> coarse_;  // distance and height, one for a pixel of the DS: small enough to look into at random
+    Rgb clouds_{};  // what the water shows of the sky
     float place(int x, int y, V3& out) const {
         const Seen& s = seen_[size_t(y) * size_t(pic_.width) + size_t(x)];
         out = s.p;
@@ -1158,7 +1167,7 @@ private:
         Rgb around, on, halo;
     };
     struct Mirrors {
-        Squares<Rgb> faint, puddle;
+        Squares<std::pair<Rgb, float>> faint, puddle;  // what is mirrored, and how flat the sight of it is
     };
     Rgb wet(const Rgb& c, const V3& p, const V3& n, float w, int x, int y, Mirrors& mirrors) const {
         const float flat = step_up(0.8f, 0.96f, n.y);
@@ -1166,63 +1175,90 @@ private:
         if (flat <= 0) return soaked;
         const Pattern& cloud = Pattern::get();
         const float hollow = cloud.at(p.x * 0.30f + 90, p.z * 0.30f + 17);
-        const float puddle = flat * step_up(0.6f, 0.65f, hollow) * (match_ ? 0.6f : 1.0f) * step_up(0, 0.8f, look_.wetness());
-        const float shine = 0.12f * flat * std::min(1.0f, look_.wetness() * 2) + 0.5f * puddle;
-        const V3 sight = light::unit(p - eye_);
-        const float lean = 1 - std::fabs(sight.y), mirror = std::min(0.85f, shine * (0.55f + 0.9f * lean));
-        const auto mirrored = [&] {
-        // Rings of the drops: a slope that moves.
-        const float a = cloud.at(p.x * 1.7f + time_ * 0.11f, p.z * 1.7f - time_ * 0.07f) - 0.5f, b = cloud.at(p.x * 1.7f - time_ * 0.09f, p.z * 1.7f + time_ * 0.1f) - 0.5f;
-        if (Rgb who; puddle > 0.1f && stood_over(x, y, p, a, who)) return who;
-        return seen_along(p, {sight.x + a * 0.10f, -sight.y, sight.z + b * 0.10f}, w);
+        const float grass = match_ ? 0 : step_up(0.03f, 0.14f, c.g - std::max(c.r, c.b));  // it drinks the water
+        const float puddle = flat * step_up(0.56f, 0.68f, hollow) * (match_ ? 0.6f : 1 - grass * 0.55f) * step_up(0, 0.8f, look_.wetness());
+        const float shine = 0.22f * flat * std::min(1.0f, look_.wetness() * 2) + 0.5f * puddle;
+        const auto mirrored = [&]() -> std::pair<Rgb, float> {
+            const V3 sight = light::unit(p - eye_);
+            const auto [a, b] = waves(p);
+            const Rgb beyond = seen_along(p, {sight.x + a * 0.02f, -sight.y, sight.z + b * 0.02f}, w);
+            Rgb who;
+            const float much = stood_over(x, y, p, a, who);
+            return {much > 0 ? mix(beyond, who, much) : beyond, 1 - std::fabs(sight.y)};
         };
-        return mix(soaked, (puddle > 0.1f ? mirrors.puddle : mirrors.faint).at(x, y, [](const Rgb&) { return true; }, mirrored), mirror);
+        const auto& [seen, lean] = (puddle > 0.1f ? mirrors.puddle : mirrors.faint).at(x, y, [](const auto&) { return true; }, mirrored);
+        return mix(soaked, seen, std::min(0.85f, shine * (0.55f + 0.9f * lean)));
     }
-    // The character who stands at the edge of this place of a puddle, upside down: the picture as far above the feet.
-    bool stood_over(int x, int y, const V3& p, float ripple, Rgb& out) const {
-        if (match_) return false;
-        const int s = pic_.scale, across = std::clamp(x + int(ripple * 3 * float(s)), 0, pic_.width - 1);
-        if (!folk_[size_t(across)]) return false;
-        for (int k = 1; k <= 24; k++) {
+    // The character who stands at the edge of this place of the wet ground, upside down: the picture as far above the feet.
+    // How much of it there is: less and less further from the feet.
+    float stood_over(int x, int y, const V3& p, float ripple, Rgb& out) const {
+        if (match_) return 0;
+        const int s = pic_.scale, across = std::clamp(x + int(ripple * 0.8f * float(s)), 0, pic_.width - 1);
+        if (!folk_[size_t(across)]) return 0;
+        for (int k = 1; k < 25; k++) {
             const int feet = y - k * s, there = y - (2 * k + 1) * s;
-            if (there < 0) return false;
+            if (there < 0) return 0;
             if (!pic_.sprite[size_t(feet) * size_t(pic_.width) + size_t(across)]) continue;
             V3 q;
             const size_t at = size_t(there) * size_t(pic_.width) + size_t(across);
-            if (place(across, feet, q) <= 0 || std::fabs(q.y - p.y) > 5 || !pic_.sprite[at]) return false;
+            if (place(across, feet, q) <= 0 || std::fabs(q.y - p.y) > 5 || !pic_.sprite[at]) return 0;
             out = unpack(copy_[at]);
-            return true;
+            return 1 - float(k) / 25;
         }
-        return false;
+        return 0;
+    }
+    // The slope of the water, that moves: long and smooth waves, or what is mirrored would be torn to pieces.
+    std::array<float, 2> waves(const V3& p) const {
+        const float t = time_;
+        return {0.6f * std::sin(p.x * 0.42f + p.z * 0.63f + t * 0.055f) + 0.4f * std::sin(p.z * 0.95f - p.x * 0.31f - t * 0.083f),
+                0.6f * std::sin(p.x * 0.58f - p.z * 0.37f + t * 0.060f) + 0.4f * std::sin(p.x * 0.83f + p.z * 0.51f - t * 0.071f)};
+    }
+    // The clouds in the water. Darker where the game painted the night or the dusk itself: no tint of ours comes over them there.
+    Rgb mirrored_clouds() const {
+        return Rgb{0.60f, 0.67f, 0.76f} * (1 - look_.night * 0.35f) * mix(mix({1, 1, 1}, {1.0f, 0.82f, 0.70f}, look_.own_dusk), {0.34f, 0.42f, 0.52f}, look_.own_night);
     }
     // What a puddle shows: the picture where the way up from it meets something, else the clouds.
     Rgb seen_along(const V3& from, const V3& way, float w) const {
-        const Rgb clouds{0.60f, 0.67f, 0.76f};
+        const Rgb& clouds = clouds_;
         float length = 1.0f + w / unit_ * 0.004f;
-        for (int k = 0; k < 14; k++, length *= 1.28f) {
-            const V3 q = from + way * length;
+        // project() of a point of the way: what changes along it is worked out once.
+        float start[4], step[4];
+        for (int k = 0; k < 4; k++) {
+            start[k] = from.x * to_clip_[k] + from.y * to_clip_[4 + k] + from.z * to_clip_[8 + k] + to_clip_[12 + k];
+            step[k] = way.x * to_clip_[k] + way.y * to_clip_[4 + k] + way.z * to_clip_[8 + k];
+        }
+        const float half_w = float(pic_.width) * 0.5f, half_h = float(pic_.height) * 0.5f, across = float(pic_.height) / 1.5f;
+        const auto point = [&](float at, float& x, float& y) {
+            const float cw = start[3] + step[3] * at;
+            if (cw < 2 * unit_) return 0.0f;
+            const float k = 1 / cw;
+            x = half_w + (start[0] + step[0] * at) * k * across, y = (1 - (start[1] + step[1] * at) * k) * half_h;
+            return cw;
+        };
+        const float cell = 1 / float(pic_.scale), edge_x = float(pic_.width), edge_y = float(pic_.height);
+        for (int k = 0; k < 22; k++, length *= 1.17f) {
             float x, y;
-            const float qw = project(q, x, y);
-            if (qw <= 0) break;
-            int ix = floor_int(x), iy = floor_int(y);
-            if (ix < 0 || iy < 0 || ix >= pic_.width || iy >= pic_.height) break;
-            const auto& [tw, high] = coarse_[size_t(iy / pic_.scale) * size_t(gw_) + size_t(ix / pic_.scale)];
+            const float qw = point(length, x, y);
+            if (qw <= 0 || !(x >= 0 && y >= 0 && x < edge_x && y < edge_y)) break;
+            const auto& [tw, high] = coarse_[size_t(std::min(int(y * cell), gh_ - 1)) * size_t(gw_) + size_t(std::min(int(x * cell), gw_ - 1))];
             if (tw <= 0) continue;
             if (qw > tw && qw - tw < (2.5f + length * 0.5f) * unit_) {
                 if (high < from.y + 0.6f) continue;
                 // Between the last point before it and this one.
-                float before = length / 1.28f, after = length;
-                for (int turn = 0; turn < 4; turn++) {
+                int ix = int(x), iy = int(y);
+                float before = length / 1.17f, after = length, behind = qw - tw;
+                for (int turn = 0; turn < 5; turn++) {
                     const float middle = (before + after) * 0.5f;
                     float mx = 0, my = 0;
-                    const float mw = project(from + way * middle, mx, my);
+                    const float mw = point(middle, mx, my);
                     const int jx = std::clamp(floor_int(mx), 0, pic_.width - 1), jy = std::clamp(floor_int(my), 0, pic_.height - 1);
                     const float hw = far_at(jx, jy);
-                    if (hw > 0 && mw > hw) after = middle, ix = jx, iy = jy;
+                    if (hw > 0 && mw > hw) after = middle, ix = jx, iy = jy, behind = mw - hw;
                     else before = middle;
                 }
+                if (behind > (0.7f + after * 0.03f) * unit_) continue;  // it goes by behind it, without meeting it
                 if (!match_ && pic_.sprite[size_t(iy) * size_t(pic_.width) + size_t(ix)]) continue;  // leans back as the view does: stood_over
-                return unpack(copy_[size_t(iy) * size_t(pic_.width) + size_t(ix)]);
+                return mix(unpack(copy_[size_t(iy) * size_t(pic_.width) + size_t(ix)]), clouds, std::min(0.7f, after / 60));
             }
         }
         return clouds;
@@ -1304,19 +1340,19 @@ private:
         if (under(above) < 0) return false;
         const int px = int(x), py = int(y);
         V3 n;
-        if (pic_.sprite[size_t(py) * size_t(pic_.width) + size_t(px)] || place(px, py, l.p) <= 0 || light::length(l.p - q) > 1.5f || !facing(px, py, l.p, n) || n.y < 0.6f) return false;
+        if (pic_.sprite[size_t(py) * size_t(pic_.width) + size_t(px)] || place(px, py, l.p) <= 0 || light::length(l.p - q) > 1.5f || !facing(px, py, l.p, n) || n.y < 0.8f) return false;
         l.age = turn - float(floor_int(turn)), l.which = which;
-        const float pool = step_up(0.6f, 0.65f, Pattern::get().at(l.p.x * 0.30f + 90, l.p.z * 0.30f + 17)), r = 0.3f + l.age * (0.8f + 0.9f * pool);  // as in wet()
+        const float pool = step_up(0.56f, 0.68f, Pattern::get().at(l.p.x * 0.30f + 90, l.p.z * 0.30f + 17)), r = 0.25f + l.age * (0.6f + 0.8f * pool);  // as in wet()
         float ax = 0, ay = 0, bx = 0, by = 0;
         l.x = x, l.y = y;
         if (project(l.p + V3{r, 0, 0}, ax, ay) <= 0 || project(l.p + V3{0, 0, r}, bx, by) <= 0) return false;
-        l.across = std::fabs(ax - x), l.down = std::max(1.0f, std::fabs(by - y)), l.solid = (1 - l.age) * (0.25f + 0.4f * pool);
+        l.across = std::fabs(ax - x), l.down = std::max(1.0f, std::fabs(by - y)), l.solid = (1 - l.age) * (0.2f + 0.3f * pool);
         return l.across >= 1 && l.across < float(pic_.width) * 0.05f;
     }
     // A ring that opens, and three drops that jump out of it.
     void land(const Landing& l, int from, int to) {
         const Rgb color = air_light(int(l.x), int(l.y)) + (burning() > 0 ? lamplight(l.p, nullptr) : Rgb{});
-        const float wide = std::max(1.0f, float(pic_.scale) * 0.6f);
+        const float wide = std::max(1.0f, float(pic_.scale) * 0.4f);
         for (int y = std::max(from, int(l.y - l.down - 1)), y1 = std::min(to - 1, int(l.y + l.down) + 1); y <= y1; y++) {
             for (int x = std::max(0, int(l.x - l.across - 1)), x1 = std::min(pic_.width - 1, int(l.x + l.across) + 1); x <= x1; x++) {
                 const float dx = (float(x) + 0.5f - l.x) / l.across, dy = (float(y) + 0.5f - l.y) / l.down, off = std::hypot(dx, dy);
@@ -1333,7 +1369,7 @@ private:
             float x = 0, y = 0;
             const float w = project(l.p + V3{std::cos(way) * far, t * (1 - t) * (5 + 3 * chance(l.which + 23 + k)), std::sin(way) * far}, x, y);
             if (w <= 0 || !(x >= 0 && y >= 0 && x < float(pic_.width) && y < float(pic_.height))) continue;
-            const int size = std::max(1, int(0.22f * zoom_ / w)), x0 = int(x), y0 = int(y);
+            const int size = std::clamp(int(0.22f * zoom_ / w), 1, (pic_.scale + 1) / 2), x0 = int(x), y0 = int(y);
             if (hidden(x0, y0, w - 0.5f * unit_)) continue;
             for (int j = std::max(from, y0); j < std::min({to, y0 + size, pic_.height}); j++)
                 for (int i = x0; i < std::min(x0 + size, pic_.width); i++) blend(i, j, color, 0.75f * (1 - t * 0.6f));

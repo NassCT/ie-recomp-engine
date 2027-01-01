@@ -28,7 +28,6 @@ Paused	Wstrzymane
  — Online	 — Online
 Could not save the screenshot	Nie udało się zapisać zrzutu ekranu
 Screenshot: 	Zrzut ekranu: 
- (empty)	 (puste)
  [<< rewinding]	 [<< cofanie]
  [>> fast forward]	 [>> przewijanie do przodu]
  [A turbo]	 [Turbo]
@@ -1028,6 +1027,7 @@ Which one goes, for %s?	Który ma ustąpić miejsca dla %s?
 Teach %s to %s?	Nauczyć ruchu %s gracza %s?
 Forget %s and learn %s?	Zapomnieć %s i nauczyć się %s?
 Slot %d saved	Slot %d zapisany
+Slot %d	Slot %d
 Slot %d is empty	Slot %d jest pusty
 Slot %d: damaged file	Slot %d: uszkodzony plik
 Slot %d: from another build of the game	Slot %d: z innej kompilacji gry
@@ -1272,6 +1272,8 @@ Friendly matches won	Wygrane mecze towarzyskie
 Not met yet	Jeszcze niespotkane
 Nobody has asked you for a friendly match yet.	Nikt jeszcze nie zaproponował ci rozegrania meczu towarzyskiego.
 Beaten: %d of %d	Pokonani: %d z %d
+Completed!	Ukończono!
+Good!	Dobrze!
 Solo	Solo
 Copy the solo team	Skopiuj drużynę solową
 Quality	Jakość

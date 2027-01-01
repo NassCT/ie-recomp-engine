@@ -7,7 +7,6 @@ Team level %d · %d players	Niveau d'équipe %d · %d joueurs
 Paused	En pause
 Could not save the screenshot	Impossible d'enregistrer la capture d'écran
 Screenshot: 	Capture d'écran : 
- (empty)	 (vide)
  [<< rewinding]	 [<< retour en arrière]
  [>> fast forward]	 [>> accélération]
  [A turbo]	 [A automatique]
@@ -964,6 +963,7 @@ Which one goes, for %s?	Laquelle laisse sa place à %s ?
 Teach %s to %s?	Apprendre %s à %s ?
 Forget %s and learn %s?	Oublier %s et apprendre %s ?
 Slot %d saved	Emplacement %d sauvegardé
+Slot %d	Emplacement %d
 Slot %d is empty	L’emplacement %d est vide
 Slot %d: damaged file	Emplacement %d : fichier abîmé
 Slot %d: from another build of the game	Emplacement %d : d’une autre version du jeu
@@ -1411,3 +1411,12 @@ Restart the game for this change. Quick saves made with the train and without it
 In your save of %s, the station is still closed: go on with the story there.	Dans ta sauvegarde de %s, la gare est encore fermée : avance dans son histoire.
 You came by train: it runs until you close both games.	Le train est en service : il roule jusqu'à ce que tu fermes les deux jeux.
 The train cannot run with the mods in use.	Le train ne peut pas rouler avec les mods utilisés.
+Completed!	Terminé !
+Good!	Bien !
+Talk	Parler
+Switch	Changer
+Ball	Ballon
+Near	Près
+Far	Loin
+Info	Infos
+Tech.	Tech.

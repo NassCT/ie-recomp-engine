@@ -199,6 +199,10 @@ class FieldsTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ie2_data.apply_rules(gamerule, [{"id": 2, "first_half": 600}])
         self.assertEqual(bytes(gamerule[0:4]), bytes([8, 3, 1, 1]))  # the refused edits changed nothing
+        for hold_ends, flags in ((True, 0x23), (False, 0x3F)):  # a side that holds: no extra time nor shoot-out, but in IE1
+            gamerule[6] = 0x3F
+            ie2_data.apply_rules(gamerule, [{"id": 0, "objectives": [{"kind": "hold", "count": 0}, {"kind": "lead", "count": 9}]}], hold_ends)
+            self.assertEqual(gamerule[6], flags)
 
     def test_formations(self):
         """fmt.pkb: each place's role and its 14 (x, y) points are exported; apply moves the points of the places

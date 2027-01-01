@@ -33,6 +33,7 @@
 #include <ntr/native_index.h>
 #include <ntr/native_blog.h>
 #include <ntr/native_records.h>
+#include <ntr/native_results.h>
 #include <ntr/native_tally.h>
 #include <ntr/native_help.h>
 #include <ntr/native_emblem.h>
@@ -222,7 +223,7 @@ void achievement_popup(const std::string& name, int others, SDL_Renderer* render
 // The timer in a corner of an overlay frame (0 top left, 1 top right, 2 bottom left, 3 bottom
 // right): the run's in-game time coloured against the personal best, the last split and its
 // delta, « Assisted » when rewind, fast forward, savestates or cheats were used.
-void speedrun_overlay(const SpeedrunTimer& timer, int corner);
+void speedrun_overlay(const SpeedrunTimer& timer, int corner, bool page = false);
 // The pause menu's Speedrun page: the run's splits with their deltas and LiveSplit colours, the
 // personal best's next ones, the rules. True when « New run » was chosen.
 bool speedrun_page(const SpeedrunTimer& timer, const std::string& splits_file, const std::string& reset_hint);
@@ -292,6 +293,7 @@ int help_page(Config& config, SDL_Renderer* renderer, const HelpView& view, cons
 int emblem_page(Config& config, SDL_Renderer* renderer, const EmblemView& view, const PageMouse& mouse);  // the crest of the multiplayer's team (native_emblem.h)
 int records_page(Config& config, SDL_Renderer* renderer, const RecordsView& view, const PageMouse& mouse);  // IE2's records (native_records.h)
 int tally_page(Config& config, SDL_Renderer* renderer, const TallyView& view, const PageMouse& mouse);  // IE2's friendly matches won (native_tally.h)
+int results_page(Config& config, SDL_Renderer* renderer, const ResultsView& view, const PageMouse& mouse);  // the record of the wireless games (native_results.h)
 int binder_page(Config& config, SDL_Renderer* renderer, const BinderView& view, const PageMouse& mouse);  // IE2's index of techniques (native_binder.h)
 int bracket_page(Config& config, SDL_Renderer* renderer, const BracketView& view, const PageMouse& mouse);  // IE1's tournament (native_bracket.h)
 int save_page(Config& config, SDL_Renderer* renderer, const SaveView& view, const PageMouse& mouse);  // "Sauvegarde" (native_save.h)
@@ -520,6 +522,8 @@ struct TouchButton {
     bool held = false;
     int face = 0;       // Face: 0 A, 1 B, 2 X, 3 Y (their colours)
     uint32_t ways = 0;  // Dpad: the directions held, kTouchRight | kTouchLeft | kTouchUp | kTouchDown
+    const char* word = nullptr;  // what it does on this screen, in English (touch_words.h); null: nothing said
+    float word_shown = 0;        // 0 to 1, while it comes or goes
 };
 constexpr uint32_t kTouchRight = 1, kTouchLeft = 2, kTouchUp = 4, kTouchDown = 8;
 // Draws the controls in the launcher's style over the game picture, between

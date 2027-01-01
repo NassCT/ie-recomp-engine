@@ -844,6 +844,62 @@ void test_vram_mutation_bit_identical() {
     g_test_vram[int(VramArea::Texture)].generation++;
 }
 
+// The same scene twice, then with one thing changed at a time: the hash of each picture (NTR_KEEP_3D).
+int still_pictures() {
+    uint64_t last = 0;
+    const auto show = [&](const char* what, bool changed, int margin = 0) {
+        setup_2d_engine_a_3d();
+        submit_complex_scene(24, 0);
+        gpu3d_frame_start();
+        const int w = kScreenWidth + 2 * margin;
+        uint64_t hash = 0xCBF29CE484222325ull;
+        for (int y = 0; y < kScreenHeight; y++) {
+            hash = fnv1a_bytes(gpu3d_hi_row_color(y), size_t(w) * sizeof(uint16_t), hash);
+            hash = fnv1a_bytes(gpu3d_hi_row_alpha(y), size_t(w), hash);
+            hash = fnv1a_bytes(gpu3d_hi_row_sprite(y), size_t(w), hash);
+            hash = fnv1a_bytes(gpu3d_depth_row(y), size_t(w) * sizeof(uint32_t), hash);
+            hash = fnv1a_bytes(gpu3d_line_color(y), size_t(kScreenWidth) * sizeof(uint16_t), hash);
+            hash = fnv1a_bytes(gpu3d_line_alpha(y), size_t(kScreenWidth), hash);
+        }
+        std::printf("%s %016llx\n", what, (unsigned long long)hash);
+        expect((hash != last) == changed, what);
+        last = hash;
+    };
+    gpu3d_set_scale(1);
+    gpu3d_set_widescreen(0);
+    gpu3d_set_smooth_textures(false);
+    gpu3d_set_threads(1);
+    setup_3d_registers(true);
+    show("first", true);
+    show("again", false);
+    const struct { const char* what; uint32_t at, count; uint16_t value; } registers[] = {
+        {"clear color", 0x350, 1, 0x7C01}, {"clear depth", 0x354, 1, 0x3000}, {"edge colors", 0x330, 8, 0x03FF},
+        {"fog color", 0x358, 1, 0x001F},   {"fog offset", 0x35C, 1, 0x0000},  {"fog table", 0x360, 16, 0x1010},
+        {"toon table", 0x380, 32, 0x7FFF}, {"display", 0x60, 1, 0x000D}};
+    for (const auto& r : registers) {
+        for (uint32_t i = 0; i < r.count; i++) write_io16(r.at + i * 2, r.value);
+        show(r.what, true);
+        show("again", false);
+    }
+    memory().vram[32 * 8 * 2 + 20] ^= 31;  // a texel
+    g_test_vram[int(VramArea::Texture)].generation++;
+    show("texture", true);
+    g_test_vram[int(VramArea::Texture)].generation++;  // written elsewhere
+    show("again", false);
+    gpu3d_set_widescreen(kWideMargin);
+    show("wide", true, kWideMargin);
+    show("again", false, kWideMargin);
+    gpu3d_set_scale(2);
+    gpu3d_set_widescreen(0);
+    submit_complex_scene(24, 0);
+    gpu3d_frame_start();
+    gpu3d_set_scale(1);
+    show("back from twice the size", true);
+    show("again", false);
+    std::fprintf(stderr, "kept %llu\n", (unsigned long long)gpu3d_pictures_kept());
+    return g_failures != 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -863,6 +919,8 @@ int main(int argc, char** argv) {
                     s.active_threads, band_pool().bands());
         return 0;
     }
+
+    if (argc > 1 && std::strcmp(argv[1], "--still") == 0) return still_pictures();
 
     test_bit_identical_modes();
     test_sprite_mask_1x_and_hires();

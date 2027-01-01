@@ -40,6 +40,7 @@ cbuffer Params : register(b0, space2) {
     float4 on_snow;   // of the snow (and the shadows of the clouds),
     float4 air;       // of what falls (and how much of the dusk is a morning)
     float4 low;       // the mist on the ground (ground_mist.h): its corner, in cells; the ground's height; 1: there is some
+    float4 clouds;    // in the puddles of a town
     float4 lamps[10];  // the street lamps (sky_lamps.h): their glass; how much they burn, 0: no more of them
     float4 marks[24];  // what the techniques left on the pitch, three each (ground_marks.h); how many: bits 8 on of sizes.w
 };
@@ -224,10 +225,10 @@ float3 lamplight(float3 p, float4 n) {
     float sum = 0;
     for (int k = 0; k < 10 && lamps[k].w > 0; k++) {
         const float3 way = lamps[k].xyz - p;
-        const float far = length(way), left = max(0.0, 1.0 - far / 75.0);
-        sum += left * left * (n.w != 0 ? 0.3 + 0.7 * max(0.0, dot(n.xyz, way) / max(1.0, far)) : 0.8);
+        const float far = length(way), left = max(0.0, 1.0 - far / 95.0) / (1.0 + far * far / 900.0);
+        sum += left * (n.w != 0 ? 0.25 + 0.75 * max(0.0, dot(n.xyz, way) / max(1.0, far)) : 0.8);
     }
-    return float3(1.0, 0.80, 0.48) * (min(1.6, sum * 2.0) * lamps[0].w);
+    return float3(1.0, 0.80, 0.48) * (1.35 * (1.0 - exp(-2.6 * sum)) * lamps[0].w);
 }
 float3 halo(int x, int y, float w) {
     float sum = 0;
@@ -393,7 +394,7 @@ float3 seen_along(float3 from, float3 way, float w) {
     const float unit = now.y;
     const int s = int(size.w);
     float far = 1.0 + w / unit * 0.004;
-    for (int k = 0; k < 14; k++, far *= 1.28) {
+    for (int k = 0; k < 22; k++, far *= 1.17) {
         const float3 q = project(from + way * far);
         if (q.z <= 0) break;
         int2 at = int2(floor(q.xy));
@@ -402,8 +403,8 @@ float3 seen_along(float3 from, float3 way, float w) {
         const float4 there = place(middle_.x, middle_.y);
         if (there.w <= 0 || q.z <= there.w || q.z - there.w >= (2.5 + far * 0.5) * unit || there.y < from.y + 0.6) continue;
         // Between the last point before it and this one.
-        float before = far / 1.28, after = far;
-        for (int turn = 0; turn < 4; turn++) {
+        float before = far / 1.17, after = far, behind = q.z - there.w;
+        for (int turn = 0; turn < 5; turn++) {
             const float middle = (before + after) * 0.5;
             const float3 m = project(from + way * middle);
             const int2 j = clamp(int2(floor(m.xy)), 0, int2(size.xy) - 1);
@@ -411,42 +412,51 @@ float3 seen_along(float3 from, float3 way, float w) {
             if (hw > 0 && m.z > hw) {
                 after = middle;
                 at = j;
+                behind = m.z - hw;
             } else {
                 before = middle;
             }
         }
+        if (behind > (0.7 + after * 0.03) * unit) continue;  // it goes by behind it, without meeting it
         if (!is(kMatch) && is_sprite(drawn_at(at.x, at.y))) continue;  // leans back as the view does: stood_over
-        return color_at(at.x, at.y);
+        return lerp(color_at(at.x, at.y), clouds.rgb, min(0.7, after / 60.0));
     }
-    return float3(0.60, 0.67, 0.76);
+    return clouds.rgb;
 }
-// The character who stands at the edge of this place of a puddle, upside down: the picture as far above the feet.
-bool stood_over(int x, int y, float3 p, float ripple, out float3 who) {
+// The character who stands at the edge of this place of the wet ground, upside down: the picture as far above the feet.
+float stood_over(int x, int y, float3 p, float ripple, out float3 who) {
     who = 0;
-    if (is(kMatch)) return false;
-    const int s = int(size.w), across_ = clamp(x + int(ripple * 3.0 * float(s)), 0, int(size.x) - 1);
-    for (int k = 1; k <= 24; k++) {
+    if (is(kMatch)) return 0;
+    const int s = int(size.w), across_ = clamp(x + int(ripple * 0.8 * float(s)), 0, int(size.x) - 1);
+    for (int k = 1; k < 25; k++) {
         const int feet = y - k * s, there = y - (2 * k + 1) * s;
-        if (there < 0) return false;
+        if (there < 0) return 0;
         if (!is_sprite(drawn_at(across_, feet))) continue;
         const float4 q = place(across_, feet);
-        if (q.w <= 0 || abs(q.y - p.y) > 5.0 || !is_sprite(drawn_at(across_, there))) return false;
+        if (q.w <= 0 || abs(q.y - p.y) > 5.0 || !is_sprite(drawn_at(across_, there))) return 0;
         who = color_at(across_, there);
-        return true;
+        return 1.0 - float(k) / 25.0;
     }
-    return false;
+    return 0;
+}
+float2 waves(float3 p) {
+    const float t = now.x;
+    return float2(0.6 * sin(p.x * 0.42 + p.z * 0.63 + t * 0.055) + 0.4 * sin(p.z * 0.95 - p.x * 0.31 - t * 0.083),
+                  0.6 * sin(p.x * 0.58 - p.z * 0.37 + t * 0.060) + 0.4 * sin(p.x * 0.83 + p.z * 0.51 - t * 0.071));
 }
 float3 wet(float3 c, float4 p, float3 n, int x, int y) {
     const float flat = step_up(0.8, 0.96, n.y);
     const float3 soaked = lerp(c, c * c * 0.35 + c * 0.55, look.w * (0.45 + 0.55 * flat));
     if (flat <= 0) return soaked;
-    const float puddle = flat * step_up(0.6, 0.65, cloud(p.x * 0.30 + 90.0, p.z * 0.30 + 17.0)) * (is(kMatch) ? 0.6 : 1.0) * step_up(0, 0.8, look.w);
+    const float grass = step_up(0.03, 0.14, c.g - max(c.r, c.b));  // it drinks the water
+    const float puddle = flat * step_up(0.56, 0.68, cloud(p.x * 0.30 + 90.0, p.z * 0.30 + 17.0)) * (is(kMatch) ? 0.6 : 1.0 - grass * 0.55) * step_up(0, 0.8, look.w);
     const float3 sight = normalize(p.xyz - eye.xyz);
-    const float mirror = min(0.85, (0.12 * flat * min(1.0, look.w * 2.0) + 0.5 * puddle) * (0.55 + 0.9 * (1.0 - abs(sight.y))));
-    const float a = cloud(p.x * 1.7 + now.x * 0.11, p.z * 1.7 - now.x * 0.07) - 0.5, b = cloud(p.x * 1.7 - now.x * 0.09, p.z * 1.7 + now.x * 0.1) - 0.5;
-    float3 who;
-    if (puddle > 0.1 && stood_over(x, y, p.xyz, a, who)) return lerp(soaked, who, mirror);
-    return lerp(soaked, seen_along(p.xyz, float3(sight.x + a * 0.10, -sight.y, sight.z + b * 0.10), p.w), mirror);
+    const float mirror = min(0.85, (0.22 * flat * min(1.0, look.w * 2.0) + 0.5 * puddle) * (0.55 + 0.9 * (1.0 - abs(sight.y))));
+    const float2 slope = waves(p.xyz);
+    float3 seen_ = seen_along(p.xyz, float3(sight.x + slope.x * 0.02, -sight.y, sight.z + slope.y * 0.02), p.w), who;
+    const float much = stood_over(x, y, p.xyz, slope.x, who);
+    if (much > 0) seen_ = lerp(seen_, who, much);
+    return lerp(soaked, seen_, mirror);
 }
 
 // --- what falls ---
@@ -539,9 +549,9 @@ void land(uint k) {
     const float4 p = place(px, py);
     if (is_sprite(drawn_at(px, py)) || p.w <= 0 || length(p.xyz - q) > 1.5) return;
     const float4 n = facing(px, py, p);
-    if (n.w == 0 || n.y < 0.6) return;
-    const float age = frac(turn), pool = step_up(0.6, 0.65, cloud(p.x * 0.30 + 90.0, p.z * 0.30 + 17.0));
-    const float r = 0.3 + age * (0.8 + 0.9 * pool), wide = max(1.0, float(size.w) * 0.6), solid = (1.0 - age) * (0.25 + 0.4 * pool);
+    if (n.w == 0 || n.y < 0.8) return;
+    const float age = frac(turn), pool = step_up(0.56, 0.68, cloud(p.x * 0.30 + 90.0, p.z * 0.30 + 17.0));
+    const float r = 0.25 + age * (0.6 + 0.8 * pool), wide = max(1.0, float(size.w) * 0.4), solid = (1.0 - age) * (0.2 + 0.3 * pool);
     const float3 a = project(p.xyz + float3(r, 0, 0)), b = project(p.xyz + float3(0, 0, r)), color = air.xyz + lit(px, py) + lamplight(p.xyz, 0);
     if (a.z <= 0 || b.z <= 0) return;
     const float2 half_width = float2(abs(a.x - at.x), max(1.0, abs(b.y - at.y)));
@@ -560,7 +570,7 @@ void land(uint k) {
         const float way = (chance(which + 11 + one) + float(one)) * 2.0943951, far = t * (0.7 + chance(which + 17 + one) * 0.8);
         const float3 o = project(p.xyz + float3(cos(way) * far, t * (1.0 - t) * (5.0 + 3.0 * chance(which + 23 + one)), sin(way) * far));
         if (o.z <= 0 || !seen(float3(o.xy, o.z - 0.5 * now.y))) continue;
-        const int side = max(1, int(0.22 * eye.w / o.z));
+        const int side = clamp(int(0.22 * eye.w / o.z), 1, (int(size.w) + 1) / 2);
         for (int j = 0; j < side; j++)
             for (int i = 0; i < side; i++)
                 if (inside(int(o.x) + i, int(o.y) + j)) put(int(o.x) + i, int(o.y) + j, color, 0.75 * (1.0 - t * 0.6));

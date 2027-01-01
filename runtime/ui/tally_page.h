@@ -14,7 +14,10 @@ void tally_rank(ImDrawList* dl, int rank, ImVec2 c, float half) {
 
 }  // namespace
 
+int themed_tally_page(Config& config, SDL_Renderer* renderer, const TallyView& v, const PageMouse& mouse);  // themed_tally.h
+
 int tally_page(Config& config, SDL_Renderer* renderer, const TallyView& v, const PageMouse& mouse) {
+    if (v.theme != PageTheme::None) return themed_tally_page(config, renderer, v, mouse);
     KitFrame f(config, mouse);
     ImDrawList* dl = f.dl;
     const float fit = f.fit, x0 = f.x0, x1 = f.x1, top = 92 * fit, bottom = f.H - 62 * fit;

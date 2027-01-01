@@ -258,6 +258,8 @@ OBJECTIVES = {1: "goals",  # the 11-a-side matches and the training match: the m
               7: "hold",   # still standing when time runs out: the other side of "Défendez le but jusqu'au bout!"
               8: "steal"}  # take the ball <count> times: "Interceptez le ballon!", the other side of "Conservez le ballon!"
 OBJECTIVE_KINDS = {name: kind for kind, name in OBJECTIVES.items()}
+HOLD = 7
+AFTER_TIME = 0x04 | 0x08 | 0x10  # gamerule.dat 0x06: extra time (its two halves), then the shoot-out
 RULE_TEXT = 0x20  # gamerule.dat: the objective's text in the 4 against 4 rules, to the end of the record
 
 
@@ -284,10 +286,13 @@ def rules(gamerule: bytes) -> list[dict]:
     return out
 
 
-def apply_rules(gamerule: bytearray, items: list[dict]):
+def apply_rules(gamerule: bytearray, items: list[dict], hold_ends: bool = True):
     """The first half (60 to 65 535) and the objectives: for the player's side and the opponent's, a kind of
     OBJECTIVES (or its number) and a count from 0 to 99; the text (0x20) is not changed: a mod that changes the
-    objective of a 4 against 4 rule changes its text with tools/ie2_text.py."""
+    objective of a 4 against 4 rule changes its text with tools/ie2_text.py. When one side only has to hold out, the
+    match ends with its time, as in the game's own rules of this kind: with the flags of a story match (0x3F) it went
+    on to extra time and the shoot-out, which decided it (seen in the game). `hold_ends` False (IE1) keeps the
+    flags: the story of IE1 reads the score, and an 11-a-side match that ends level leaves a black screen."""
     for r in items:
         if not 0 <= r["id"] < len(gamerule) // RULE_SIZE:
             raise SystemExit(f"error: no rule {r['id']}")
@@ -312,6 +317,8 @@ def apply_rules(gamerule: bytearray, items: list[dict]):
                     raise SystemExit(f"error: rule {r['id']}: an objective's count is 0 to 99")
                 gamerule[at + 2 * side] = kind
                 struct.pack_into("<b", gamerule, at + 2 * side + 1, count)
+            if hold_ends and (gamerule[at] == HOLD) != (gamerule[at + 2] == HOLD):
+                gamerule[at + 6] &= ~AFTER_TIME & 0xFF
 
 
 def items(item: bytes) -> list[dict]:

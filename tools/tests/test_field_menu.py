@@ -27,7 +27,7 @@ class FieldMenuTest(unittest.TestCase):
         self.assertIn("src/field_menu.cpp", (ROOT / "runtime" / "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertIn("field_menu_install_hooks();", (SRC / "mods.cpp").read_text(encoding="utf-8"))
         frame = body(HOST, "void apply_dialogue_box(")
-        self.assertIn("field_menu_frame(ours || themed, whole && !themed, jumped, !themed);", frame)
+        self.assertIn("field_menu_frame(ours || themed, whole, jumped, !themed);", frame)
         # [video] theme: not on the phone's layout, in two windows, online, nor in a replay
         self.assertIn("const bool themed = whole && theme_setting() != PageTheme::None && !g_app.headless && g_video.renderer && !g_replay.active;", frame)
 
