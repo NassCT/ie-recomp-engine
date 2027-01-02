@@ -70,3 +70,9 @@ and the flag of the objective have priority 2 (`gpu2d_map_words`). The words com
 
 - The other languages: the code is elsewhere in memory (`NTR_BP_SHIFT`), and nobody tried it with those cartridges.
 - The phone layout, the second window, online, the replay of a recorded session, and a run without a window.
+
+## Pictures of the story, in the themes
+
+The story shows whole pictures of the cartridge over the field, drawn with the 3D engine (`pic3d/script`: lessons, chapter titles). In the themes
+they stay in the middle of the window and the small map fades away while one is there (`story_picture_here`, `host.cpp`): an event runs,
+no menu is open and nothing is drawn beside the 4:3 part. Seen: the three pages of the start of IE2, the lessons of IE1's first match.

@@ -76,8 +76,15 @@ def their_keeper(pos):
     return max((i for i in pos if i >= 16), key=lambda i: abs(pos[i][1] - pos[0][1]), default=None)
 
 
+def small_pitch(pos, ball):
+    """The kick-off of a match of four a side: the ball in the middle of the small pitch, a keeper at each end of it."""
+    return abs(ball[0] / 4096 - 255) < 2 and abs(ball[1] / 4096 - 224) < 2 and ball[2] == 0 and 0 in pos and 16 in pos \
+        and all(abs(pos[i][0] - 256) < 8 for i in (0, 16)) and 200 < abs(pos[0][1] - pos[16][1]) < 400
+
+
 class Layout:
     def __init__(self):
+        self.small = set()  # the slots of a match of four a side
         self.first, self.moved, self.goal, self.code, self.prev = None, set(), None, None, {}
 
     def snap(self, io):
@@ -89,6 +96,15 @@ class Layout:
             x, y = struct.unpack_from('<2i', raw, i * 0x40)
             # (a slot the match does not use may hold anything: only what is on the field)
             if (x or y) and all(-ON_FIELD < v / 4096 < 2 * ON_FIELD for v in (x, y)): pos[i] = (x / 4096, y / 4096)
+        b = struct.unpack('<3i', io.read(BALL, 12))
+        if self.small and 0 in pos and 16 in pos and abs(pos[0][1] - pos[16][1]) > 450:  # it was the match before
+            self.small, self.first, self.moved, self.goal = set(), None, set(), None
+        if self.small or small_pitch(pos, b):  # four a side: the other slots still hold the match before
+            if not self.small:
+                self.first, self.moved, self.goal = None, set(), None
+                near = sorted(pos, key=lambda i: math.hypot(pos[i][0] - b[0] / 4096, pos[i][1] - b[1] / 4096))
+                self.small = {0, 16} | {i for side in (0, 1) for i in [i for i in near if i // 16 == side and i % 16][:3]}
+            pos = {i: p for i, p in pos.items() if i in self.small}
         prev, self.prev = self.prev, pos
         if self.first is not None and any(i in pos and i in prev and math.hypot(pos[i][0] - prev[i][0], pos[i][1] - prev[i][1]) > KEEPER_JUMP
                                           for i in (0, 16)):
@@ -108,7 +124,8 @@ class Layout:
             ie2_match.FIELD = (self.cx - half, self.cx + half, self.top + 20, self.bottom - 20)
             ie2_match.SHOT_RANGE = 150 if half == 260 else int(os.environ.get("IE1_SHOT", "100"))  # a mini-match: shoot from inside the box
         if self.moved and len(self.moved) >= 4:
-            act = {i: p for i, p in pos.items() if i in self.moved or i in (0, 16)}
+            on_ball = ie2_match.holder({i: p for i, p in pos.items() if i < 16}, [v / 4096 for v in b])  # (who kicks off may not have moved)
+            act = {i: p for i, p in pos.items() if i in self.moved or i in (0, 16, on_ball)}
         elif self.goal:
             act = {i: p for i, p in pos.items() if self.top <= p[1] <= self.bottom}
         else:
@@ -116,7 +133,6 @@ class Layout:
         R[:] = [i for i in act if i < 16]; G[:] = [i for i in act if i >= 16]
         if self.goal: ie2_match.GOAL = self.goal
         cy, cx = struct.unpack('<2i', io.read(CAMERA, 8))
-        b = struct.unpack('<3i', io.read(BALL, 12))
         return act, (cx, cy), (b[0] / 4096, b[1] / 4096, b[2] / 4096)
 
 

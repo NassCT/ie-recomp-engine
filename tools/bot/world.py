@@ -85,7 +85,7 @@ TRAVEL = {"okinawa marytimes": (187, 42, "mr15b01"), "okinawa city": (74, 137, "
          "hokkaido peak": (46, 109, "mr10b05"), "hokkaido city": (183, 137, "mr10b03"), "kyoto cloister": (44, 58, "mr11b01"),
          "kyoto city": (165, 137, "mr11b03"), "osaka land": (133, 77, "mr13b01"), "osaka city": (168, 154, "mr13b04"),
          "nara deertv": (50, 60, "mr09b05"), "nara park": (183, 92, "mr09b01"), "nara city": (150, 146, "mr09b03"),
-         "fuji forest": (105, 185, "mr16b01"), "tokyo station": (80, 50, "mr02b07"), "tokyo royal": (192, 30, "mr03b01"),
+         "fuji forest": (105, 185, "mr16b01"), "fuji complex": (125, 68, "mr16i07"), "tokyo station": (80, 50, "mr02b07"), "tokyo royal": (192, 30, "mr03b01"),
          "tokyo homes": (52, 80, "mr02b05"), "tokyo hospital": (96, 74, "mr01b07"), "tokyo raimon": (128, 88, "mr07b03"),
          "tokyo tower": (228, 150, "mr02b02"), "tokyo river": (27, 179, "mr02b04"), "tokyo umbrella": (80, 186, "mr08b03"),
          "tokyo shops": (172, 107, "mr02b08"), "ehime quay": (173, 61, "mr12b06"), "ehime city": (51, 161, "mr12b03"),
@@ -448,6 +448,8 @@ class Walker:
         outside = {m for m, v in self.world.maps.items() if any(a["use"][0] == ie_world.TRAVEL for a in v["areas"])}
         there = [k for k, (_, _, m) in self.places().items() if m == end or way(self.world.maps, m, end)]
         there.sort(key=lambda k: len(way(self.world.maps, self.places()[k][2], end)))
+        if not there:  # the same place leads to another of its variants at other points of the story (mr07b03, mr07b01)
+            there = [k for k, (_, _, m) in self.places().items() if m[:4] == end[:4]]
         for place in there:  # (one may still be shut at this point of the story: the map then stays where it was)
             if self.goto(outside):
                 self.town(place)  # (whatever it says: another variant of that map may lead there too)

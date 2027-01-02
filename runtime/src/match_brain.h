@@ -27,6 +27,7 @@ struct BrainMove {
 struct BrainShot {
     static constexpr int kSteps = 6;
     float range = 0;            // pixels from the goal; 0: not asked, he is far from it
+    float drain = 0;            // the part of his TP the keeper is likely to spend on it
     float chance[kSteps] = {};  // of beating the keeper from a sixth of the range, two sixths, ... all of it
     float at(float distance) const;
 };

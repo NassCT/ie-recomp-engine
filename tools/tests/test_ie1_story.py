@@ -59,6 +59,17 @@ class ScriptTest(unittest.TestCase):
         self.assertFalse(story.in_area(found, [13, 0]))
         self.assertTrue(story.in_area({"area": (8, 126)}, [8, 126, 0, 1]))
 
+    def test_any_of_several_who_stand_together(self):
+        """The four men at the tower (6155): one scene, asked from the first to the last of their numbers."""
+        s = script(event(100, 4116, [MAP, AT(6155), (0x7006, [(0, 1159), (4, 92)]), (0x7006, [(4, 92), (0, 1162)])], SCENE))
+        self.assertEqual(s.active(variables(6155))[0]["talk"], 1159)
+        s = script(event(100, 4116, [MAP, AT(50500), (0x700E, [(4, 120), (4, 121)])], SCENE)
+                   | {120: (0x7003, [(4, 92), (0, 1718)]), 121: (0x7003, [(4, 92), (0, 2288)])})
+        found = s.active(variables(50500))[0]
+        self.assertEqual((found["others"], found["talk"]), ([1718], 2288))
+        s = script(event(100, 4116, [MAP, AT(51200), (0x7003, [(4, 93), (0, 28)])], SCENE) | {93: (0x405F, [])})
+        self.assertEqual(s.active(variables(51200))[0]["group"], 28)
+
     def test_only_the_block_that_would_be_played_counts(self):
         """if variable 65546 == 1 { a scene } else { another }, and a text alone moves nothing on."""
         body = [(0x6008, [(0, 140)]), (0x6001, [(0, 1)]), (0x4047, [(0, 2), (0, 92000001)]), (0x6002, [(0, 1)]),

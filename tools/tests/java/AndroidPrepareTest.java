@@ -151,14 +151,14 @@ public final class AndroidPrepareTest {
 
         check(PhonePreparer.jobsFor(3900L << 20, 8) == 1, "4 GB: one file at a time");
         check(PhonePreparer.jobsFor(5500L << 20, 8) == 2, "6 GB: two");
-        check(PhonePreparer.jobsForPreparation(8000L << 20, 3000L << 20, 8, false, false, true) == 2,
-                "IE3: two only on a cool phone with headroom");
-        check(PhonePreparer.jobsForPreparation(8000L << 20, 3000L << 20, 8, false, true, true) == 1,
+        check(PhonePreparer.jobsForPreparation(8000L << 20, 3000L << 20, 8, false, false) == 2,
+                "two only on a cool phone with headroom");
+        check(PhonePreparer.jobsForPreparation(8000L << 20, 3000L << 20, 8, false, true) == 1,
                 "warm phone: one file at a time");
-        check(PhonePreparer.jobsForPreparation(8000L << 20, 1500L << 20, 8, false, false, true) == 1,
+        check(PhonePreparer.jobsForPreparation(8000L << 20, 1500L << 20, 8, false, false) == 1,
                 "busy phone: one file at a time");
-        check(PhonePreparer.jobsForPreparation(5500L << 20, 3000L << 20, 8, false, false, true) == 1,
-                "IE3 on a 6 GB phone: one file at a time");
+        check(PhonePreparer.jobsForPreparation(5500L << 20, 3000L << 20, 8, false, false) == 2,
+                "a 6 GB phone: two");
         try {
             preparer.workOf("../x");
             check(false, "a game's name is not a path");

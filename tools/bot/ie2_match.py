@@ -54,7 +54,7 @@ PLAYERS_PTR = 0x020E9378
 # end of the overlay's .text). The object is looked for in the SCENE_SCAN bytes after the manager; it stays there
 # (and the bot keeps touching the screen now and then) until the match intro replaces it.
 STYLUS = (0x0219B920, 0x0216C3A8, 0x02169240, 0x0216C1C8)  # IE2, French cartridges: ov071
-SCENE_SCAN = 0x8000
+SCENE_SCAN = 0x20000  # (IE1, the first match of a new game: 0x12380 after the manager)
 # Set pieces ("Toucher l'endroit où envoyer le ballon !": the kick-off, corners, free kicks): the match's play screen
 # is the scene manager's current object (manager + 0x80) and its class is in ov001's .data. Its word +8 is the
 # match state (4: the ball is in play or about to be; 0 before the kick-off, 0xb duels, 0x3c the names shown before
@@ -251,7 +251,7 @@ def screen_state(path):
     g = px(im, 20, 12)
     w = white_span(im, 0, 14)
     pt_bar = px(im, 60, 19) == (214, 255, 189) or px(im, 100, 20) == (214, 255, 189)  # a technique scene
-    floor = min(g) > 130 and max(g) < 240 and max(g) - min(g) < 40  # the grey floor of an indoor mini-match (IE1's computer room)
+    floor = min(g) > 115 and max(g) < 240 and max(g) - min(g) < 50  # a grey floor: a mini-match in IE1's computer room, in the hospital's yard
     if 40 < n < 200 and not pt_bar and w and abs(w[0] + w[1] - 256) < 24 and (g[1] > g[0] + 40 or (g[0] > 150 and g[1] > 90 and g[2] < 120) or floor) \
             and px(im, 128, 100) != (255, 255, 255):
         return 'kick', im  # one centred line of text over the field (not a score header, a fade, a technique scene)  # "Toucher l'endroit où envoyer le ballon !"
@@ -435,6 +435,10 @@ class Bot:
             self.field(f, pos, cam, h, u == 'kick'); return "-", -1, -1
         if (DEFEND or os.path.exists(f"{io.dir}/defend")) and u == 'play' and R and G and h not in R and not (IDLE or os.path.exists(f"{io.dir}/idle")):
             self.defend(f, pos, cam, ball); return "-", -1, -1
+        if u == 'kick' and self.frozen > 120:  # nobody seems to have the ball (the hospital's yard, IE1): anywhere, in turn
+            self.frozen, self.blind = 0, getattr(self, 'blind', -1) + 1
+            x, y = ((128, 90), (210, 60), (50, 60), (128, 40))[self.blind % 4]
+            self.tap_s(x, y); self.say(f"{f} kick, blind, to {x},{y}"); return "-", -1, -1
         if u == 'greyed':
             self.notech = f + 400; self.tap_s(128, 176); self.plan += [None] * 30  # the next page, or Tir / Lob back:
             self.say(f"{f} techniques greyed, commands"); return "-", -1, -1        # the middle button brings Tir / Lob back

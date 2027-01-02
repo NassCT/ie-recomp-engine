@@ -284,11 +284,17 @@ class Ie1WidescreenConfigTest(unittest.TestCase):
 @unittest.skipUnless(_compiler(), "no C++ compiler")
 class WidescreenCppTest(unittest.TestCase):
     def test_widescreen_helpers(self):
+        self.cpp("widescreen_1610_test")
+
+    def test_backdrop(self):
+        self.cpp("wide_backdrop_test")
+
+    def cpp(self, name: str) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / ("widescreen_1610_test.exe" if os.name == "nt" else "widescreen_1610_test")
+            exe = Path(tmp) / (name + (".exe" if os.name == "nt" else ""))
             build = subprocess.run(
                 [_compiler(), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "runtime" / "src",
-                 ROOT / "tools" / "tests" / "cpp" / "widescreen_1610_test.cpp", "-o", exe],
+                 ROOT / "tools" / "tests" / "cpp" / f"{name}.cpp", "-o", exe],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([exe], capture_output=True, text=True, timeout=120)

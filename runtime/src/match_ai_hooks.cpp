@@ -314,6 +314,7 @@ struct ShotOdds {
     float weights[3] = {0.5f, 0.5f, 0.0f};
     int n = 0, range = 0;  // the range the game gives him, pixels
     float given = 0, saved = 0;
+    float drain = 0;  // BrainShot::drain
     // The chance (0-1) of a goal from this far, with his best command.
     float at(float distance) const {
         float best = 0;
@@ -335,14 +336,16 @@ ShotOdds shot_odds(Cpu& c, uint32_t match, uint32_t shooter) {
     if (!keeper) return s;
     s.range = game_shot_range(c, match, shooter);
     uint32_t list[4];
+    float cost = 0;
     for (int i = 0; i < 2; i++) s.save[i] = power_of(c, match, keeper, basics(kSave, false)[i], kSave, shooter);
     for (int i = 0, n = techniques(c, match, keeper, shooter, kSave, list); i < n; i++) {
         const MatchPower p = power_of(c, match, keeper, list[i], kSave, shooter);
-        if (i == 0 || p.low + 0.5f * p.range > s.save[2].low + 0.5f * s.save[2].range) s.save[2] = p;
+        if (i == 0 || p.low + 0.5f * p.range > s.save[2].low + 0.5f * s.save[2].range) s.save[2] = p, cost = float(rd16(command_record(match, list[i]) + 4));
         s.weights[0] = s.weights[1] = 0.3f;
         s.weights[2] = 0.4f;
     }
     match_brain_answers(int16_t(rd16(keeper + NTR_MATCH_ROSTER_SLOT)) >= 16, kSave, s.weights);
+    s.drain = s.weights[2] * std::min(1.0f, cost / std::max(1.0f, float(int16_t(rd16(keeper + 0x96)))));
     auto consider = [&](uint32_t id) {
         s.far[s.n] = far_shot(match, id);
         s.shot[s.n++] = power_of(c, match, shooter, id, kShoot, keeper);
@@ -383,6 +386,7 @@ void shots_of_team(Cpu& c, uint32_t match, uint32_t me, BrainShot shots[32]) {
         const ShotOdds odds = shot_odds(c, match, e);
         BrainShot& s = shots[slot];
         s.range = range;
+        s.drain = odds.drain;
         for (int k = 0; k < BrainShot::kSteps; k++) s.chance[k] = odds.at(range * float(k + 1) / float(BrainShot::kSteps));
     }
 }

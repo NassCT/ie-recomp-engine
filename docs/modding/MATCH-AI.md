@@ -556,14 +556,34 @@ Match by match, Legend has 0.59 +/- 0.29 more expected goals ahead than Expert a
 on IE1, at even teams, it is not shown to be harder to beat. Its near-certain shots go in about half of the time. Part of it is
 the keeper: he takes his technique nearly each time he has one, and the chance weighs it at 0.4. With 0.85 the expected goals
 fit (IE1: 18.6 for 16 goals in 20 matches, +0.60 +/- 0.20) but nothing more is won, and IE2 looks worse (3-0 in 10 matches, 8-1 in 11
-with 0.4): not kept.
+with 0.4): not kept alone.
+
+**Shots that tire the keeper** (2027-01-01). Once the chance is right the brain shoots less, and the keeper keeps his TP. So a
+shot is now also worth the part of his TP it is likely to cost him (half of it at the start of the match, nothing at the end:
+`drain=0.5`), his technique is expected (`technique=0.85`), and waiting for a better shot counts less (`later=0.6`). Rivals
+against our team at Expert, whole matches, IE1 chapters 5 to 9 (seeds 2 to 9) and IE2 chapters 4 to 8 (seeds 2 to 5):
+
+| Rivals | Matches | Goals | Shots | Expected goals | Goals ahead a match |
+|---|---|---|---|---|---|
+| IE1, Expert | 40 | 26-13 | 103-69 | 48.4-24.1 | +0.33 +/- 0.17 |
+| IE1, Legend before | 40 | 28-11 | 95-43 | 56.8-18.6 | +0.42 +/- 0.17 |
+| IE1, Legend now | 40 | 36-9 | 109-42 | 41.6-9.3 | +0.68 +/- 0.18 |
+| IE2, Legend before | 12 | 7-1 | 29-9 | 15.9-2.0 | +0.50 +/- 0.19 |
+| IE2, Legend now | 13 | 13-1 | 41-15 | 14.5-2.0 | +0.92 +/- 0.37 |
+
+IE2's other 7 and 8 matches (of 20 each) stopped before the end and are left out. A shot with little chance is now taken
+more often early in a match, when it costs the keeper a technique: that is meant, and measured above as a whole.
+
+(Expected goals are not comparable between "before" and "now": the keeper's technique counts more.) On the same IE1 matches Legend
+is now 0.35 +/- 0.17 goals ahead of Expert, about two standard errors: likely better, not proven. On IE2 it is no worse
+(+0.17 +/- 0.24). It was tried by the bot only.
 
 **Normal is the original game** (2026-12-31): one match of IE2 (chapter 5) and one of IE1 (chapter 7) were played with the same
 inputs by this build in *Normal* and by a build whose `match_ai_frame` and `match_ai_install_hooks` return at once. The whole main
 RAM (4 MB) was the same at each of the 61 checks, one every 300 frames, goals included. In *Expert* the same check differs from
 the first one, so it does see a change.
 
-Left to do: more goals on IE1, a trial by hand, the menu, the Japanese IE1. On IE3 (the 3DS engine) only the runs of the team are ported.
+Left to do: a trial by hand, the menu, the Japanese IE1. On IE3 (the 3DS engine) only the runs of the team are ported.
 
 ## IE1
 

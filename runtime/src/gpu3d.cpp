@@ -83,6 +83,7 @@
 #include "runtime.h"
 #include "word_picture.h"
 #include "widescreen.h"
+#include "wide_backdrop.h"
 
 #if defined(__GNUC__)
 #define GPU3D_INLINE [[gnu::always_inline]] inline
@@ -4064,7 +4065,8 @@ bool drawn_straight(const Polygon& p) {
 // A light the game lays over the scene (the blue ball that marks a spot, its beam): seen through, bright and blue. No snow
 // lies on it. Shadows are dark, dust and blades of grass are not blue.
 bool glows(const Polygon& p) {
-    if (!g_sky_look.any() || !p.translucent || p.count < 3) return false;
+    // Not in a match: the halo of a technique is now and then that blue, and the day showed through it for a picture.
+    if (!g_sky_look.any() || g_sky_match || !p.translucent || p.count < 3) return false;
     float c[3] = {};
     for (int v = 0; v < p.count; v++)
         for (int k = 0; k < 3; k++) c[k] += p.vert[v].rgb[k] / 31.0f / float(p.count);
@@ -4461,9 +4463,18 @@ bool over_scene(const Polygon& p) {
     return std::any_of(g_sky_from->projs.begin(), g_sky_from->projs.end(), [&](const auto& m) { return !m[3] && !m[7] && !m[11] && at(float(m[15])); });
 }
 
+// The halo of a technique, seen through and facing the camera, is no sprite: now and then it happens to be drawn straight
+// (drawn_straight), and for a picture it kept the day, the night being light on the characters. So for all that is seen
+// through in the scene of a match, whose players are models. Before anything is rasterized.
+void halos_are_no_sprites() {
+    for (const TriSetup& t : g_tris)
+        if (t.poly->sprite && t.poly->translucent && !over_scene(*t.poly)) const_cast<Polygon*>(t.poly)->sprite = false;
+}
+
 // What is drawn flat over the scene comes last, once the scene is finished. Returns how many triangles the scene has.
 uint32_t part_scene() {
     if (!(g_sky_match && g_sky.field_of(*g_sky_from))) g_sky.no_field();
+    if (g_sky_match && !g_sky.field()) halos_are_no_sprites();
     return uint32_t(std::stable_partition(g_tris.begin(), g_tris.end(), [](const TriSetup& t) { return !over_scene(*t.poly); }) - g_tris.begin());
 }
 
@@ -4599,6 +4610,7 @@ bool render_frame(int margin, bool may_keep = false) {
         }
         attach_host_textures(gx.frozen);
         widen_veils(gx.frozen, margin);
+        if (!g_page_shown && !g_nothing_beside) widen_backdrop(gx.frozen, margin, kScreenWidth, kScreenHeight);
         for (Polygon& p : gx.frozen) p.sprite = looks_like_sprite(p), p.glow = glows(p), p.window = window(p);
         lift_polygons(gx.frozen, margin);  // before the sprites are redrawn: only a mod's picture is not the game's
         lift_letters(gx.frozen, margin);
@@ -4928,6 +4940,7 @@ Gpu3dScene build_scene(std::vector<Polygon>& list, int margin, int out_scale, in
         prepare_textures(list, pool, g_threads_override > 0 ? std::min(g_threads_override, pool.bands()) : pool.bands());
         attach_host_textures(list);
         widen_veils(list, margin);
+        if (!g_page_shown && !g_nothing_beside) widen_backdrop(list, margin, kScreenWidth, kScreenHeight);
         for (Polygon& p : list) p.sprite = looks_like_sprite(p), p.glow = glows(p), p.window = window(p);
         lift_polygons(list, margin);
         lift_letters(list, margin);

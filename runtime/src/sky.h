@@ -545,6 +545,8 @@ public:
         const int half = chance(uint32_t(from) + 900001u) < eased(0) ? pic_.scale : (pic_.scale + 1) / 2;
         const bool glows = dark > 0 && !match_;
         const Rgb mist = this->mist();
+        const Far beyond = far();
+        const bool shadowed = shadows() > 0;
         const float sun = sunlight();
         const bool lamps = burning() > 0;
         // Whether the way the surfaces face is looked at, apart from the windows'.
@@ -581,7 +583,7 @@ public:
                     if (glows) out = out + c * along(wide_row, x) * 0.9f;
                     if (lamps && w > 0) out = out + c * air(nullptr).on;
                 } else if (w <= 0) {
-                    out = far_away(c);
+                    out = far_away(c, beyond);
                 } else {
                     const bool lit = pic_.lit(at), glass = dark > 0 && !lit && pic_.glass(at);
                     const Side none{};
@@ -602,8 +604,11 @@ public:
                     if (faces && !lit && sun > 0) c = c * sunlit(n, sun);
                     Rgb fire;
                     if (match_ && look_.marks.count && faces && !lit && on_pitch(c0, p, n, thin(x, y, w))) c = marked(c, p, fire, lies);
-                    out = c * (lit ? glow : mix(ground, on_snow, lies) * under_clouds(p)) + fire;
-                    if (match_) out = mix(out, far_away(c), std::max(step_up(300, 700, w), step_up(120, 200, w) * step_up(0.12f, 0.3f, blue)));
+                    out = c * (lit ? glow : (lies > 0 ? mix(ground, on_snow, lies) : ground) * (shadowed ? under_clouds(p) : 1.0f)) + fire;
+                    if (match_ && w > 120) {  // nearer, nothing is far away
+                        const float much = std::max(step_up(300, 700, w), step_up(120, 200, w) * step_up(0.12f, 0.3f, blue));
+                        if (much > 0) out = mix(out, far_away(c, beyond), much);
+                    }
                     if (glows) out = out * (1 - std::min(1.0f, luma(own) * 1.5f)) + c * along(wide_row, x) + own;
                     if (faces) facing_way = &n;
                     if (lamps) out = out + c * air(facing_way).on * (1 - 0.6f * lies);  // snow gives back most of it: not a white hole
@@ -1100,12 +1105,22 @@ private:
     }
 
     // The sky and what is beyond the town.
-    Rgb far_away(const Rgb& c) const {
+    // What is the same for every pixel of it: worked out once for a band.
+    struct Far {
+        float grey, dusk, night, storm, fog;
+        Rgb evening, flash, mist;
+    };
+    Far far() const {
+        return {std::max({look_.wetness(), look_.lying() * 0.6f, shadows() * 0.6f}) * 0.75f, look_.dusk * 0.75f, look_.night * 0.92f, 1 - look_.storm * 0.25f, look_.fog * 0.8f,
+                mix(Rgb{1.05f, 0.62f, 0.42f}, Rgb{0.98f, 0.74f, 0.78f}, look_.dawn), Rgb{0.45f, 0.48f, 0.58f} * flash(), mist()};
+    }
+    static Rgb far_away(const Rgb& c, const Far& f) {
         const float lum = luma(c);
-        Rgb out = mix(c, Rgb{0.72f, 0.77f, 0.84f} * (0.55f + lum * 0.5f), std::max({look_.wetness(), look_.lying() * 0.6f, shadows() * 0.6f}) * 0.75f);
-        out = mix(out, mix(Rgb{1.05f, 0.62f, 0.42f}, Rgb{0.98f, 0.74f, 0.78f}, look_.dawn) * (0.35f + lum * 0.7f), look_.dusk * 0.75f);
-        out = mix(out, Rgb{0.05f, 0.07f, 0.2f} + Rgb{0.1f, 0.13f, 0.26f} * lum, look_.night * 0.92f);
-        return mix(out * (1 - look_.storm * 0.25f) + Rgb{0.45f, 0.48f, 0.58f} * flash(), mist(), look_.fog * 0.8f);
+        Rgb out = mix(c, Rgb{0.72f, 0.77f, 0.84f} * (0.55f + lum * 0.5f), f.grey);
+        if (f.dusk > 0) out = mix(out, f.evening * (0.35f + lum * 0.7f), f.dusk);
+        if (f.night > 0) out = mix(out, Rgb{0.05f, 0.07f, 0.2f} + Rgb{0.1f, 0.13f, 0.26f} * lum, f.night);
+        out = out * f.storm + f.flash;
+        return f.fog > 0 ? mix(out, f.mist, f.fog) : out;
     }
 
     Rgb snowed(const Rgb& c, const V3& p, const V3& n, const Tracks& tracks_, bool lined, float& lies) const {

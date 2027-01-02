@@ -4822,6 +4822,13 @@ void draw_map_beside(const SDL_FRect& r, const SDL_FRect& area) {
     SDL_SetRenderDrawBlendMode(ren, blend);
 }
 
+// In the themes, a picture the story shows over the field (a lesson, a chapter's title) has the window for itself: the town's
+// small map goes, and the picture stays in the middle.
+bool story_picture_here() {
+    game::Shown shown;
+    return theme_setting() != PageTheme::None && !g_match.shown && page_in_wide_window(std::max(0, g_video.margin[1])) && game_shown(shown) && shown.scene && !shown.menu;
+}
+
 // What a 4:3 page leaves of the large screen's area, beside it and around it (it moves and shrinks for the small screen,
 // overlay_main_rect): the page's edges carried on (page_surround.h). `r` is the whole picture, side columns included.
 void draw_page_bands(int which, const SDL_FRect& r, float ox, float oy, float k) {
@@ -5089,7 +5096,8 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
         g_video.overlay_spot != kCustomSpot && same_text(default_spot, kOverlaySpots[g_video.overlay_spot].name);
     if (g_page.panel && !g_page.menu) g_small.restart();  // it comes back at its place
     small_screen::Seen seen;
-    seen.empty = !g_in.dragging_small && ((pixels && count && small_screen::one_colour(pixels, count)) || native_gallery_here());
+    const bool picture = story_picture_here();
+    seen.empty = !g_in.dragging_small && (picture || (pixels && count && small_screen::one_colour(pixels, count)) || native_gallery_here());
     if (game::Shown shown; game_shown(shown)) {
         int iw, ih;
         logical_size(iw, ih);
@@ -5127,7 +5135,7 @@ void small_screen_tick(const uint32_t* pixels, size_t count) {
         if (button_play_commands(commands.x0, commands.y0, commands.x1, commands.y1) && under(commands)) seen.covers = true;
     }
     g_small.frame(dt, seen, automatic);
-    if (!g_in.touching) g_beside = g_match.shown ? 0 : g_small.shown();
+    if (!g_in.touching) g_beside = g_match.shown || picture ? 0 : g_small.shown();
 }
 
 // ===========================================================================================

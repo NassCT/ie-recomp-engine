@@ -208,13 +208,11 @@ public final class PhonePreparer {
         return memoryBytes > 9 * GIB / 2 && processors > 2 ? 2 : 1;
     }
 
-    /** Avoid a second LLVM worker on a busy/hot phone. IE3 uses more memory
-     * for the translated sources and function index, so require headroom even
-     * on a phone advertised as having plenty of RAM. */
+    /** Avoid a second LLVM worker on a busy or hot phone. The same for the three games: measured on a
+     *  PC with the phone's options, a file of IE3 takes 110 MiB at most, one of IE1 or IE2 190. */
     public static int jobsForPreparation(long totalMemory, long availableMemory, int processors,
-            boolean lowMemory, boolean thermallyConstrained, boolean is3ds) {
+            boolean lowMemory, boolean thermallyConstrained) {
         if (lowMemory || thermallyConstrained || availableMemory < 2 * GIB) return 1;
-        if (is3ds && totalMemory < 6 * GIB) return 1;
         return jobsFor(totalMemory, processors);
     }
 

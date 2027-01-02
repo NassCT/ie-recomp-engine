@@ -529,6 +529,8 @@ void match_brain_answers(bool theirs, int role, float weights[3]) {
     const float(&a)[3] = g_learned.seen[theirs ? 1 : 0].answers[role];
     const float sum = a[0] + a[1] + a[2] + 3.0f;
     const bool technique = weights[2] > 0;
+    // A keeper takes his technique nearly each time he has one.
+    if (technique && role == 3) weights[2] = KNOB(technique, 0.85f), weights[0] = weights[1] = (1 - weights[2]) / 2;
     float total = 0;
     for (int i = 0; i < 3; i++) {
         weights[i] = i == 2 && !technique ? 0 : (a[i] + 3.0f * weights[i]) / sum;
@@ -557,11 +559,12 @@ void match_brain_shot(int slot) {
 
 void match_brain_state(StateIo& io) { io.value(g_learned); }
 
+// The chance of a goal, and what the shot leaves behind: TP the keeper will miss for those still to come.
 float BrainShot::at(float distance) const {
     if (range <= 0 || distance > range) return 0;
     const float step = std::max(0.0f, distance / range * float(kSteps) - 1.0f);
     const int i = std::min(int(step), kSteps - 2);
-    return chance[i] + (chance[i + 1] - chance[i]) * std::min(1.0f, step - float(i));
+    return chance[i] + (chance[i + 1] - chance[i]) * std::min(1.0f, step - float(i)) + KNOB(drain, 0.5f) * drain * time_left();
 }
 
 BrainMove match_brain_decide(uint32_t entry, const BrainShot* shots) {
@@ -579,7 +582,7 @@ BrainMove match_brain_decide(uint32_t entry, const BrainShot* shots) {
     // The same shot from nearer, if nobody stops him on the way: a shot is much stronger near the goal.
     float later = 0;
     if (const float t = std::min(press, 60.0f) - KNOB(ready, 6); t > 0) {
-        later = KNOB(later, 0.8f) * mine.at(std::max(30.0f, to_goal - kDribble * t));
+        later = KNOB(later, 0.6f) * mine.at(std::max(30.0f, to_goal - kDribble * t));
     }
     Pass best;
     for (int i = 0; i < f.n; i++) {
@@ -589,7 +592,7 @@ BrainMove match_brain_decide(uint32_t entry, const BrainShot* shots) {
         if (!p.playable()) continue;
         // What he can do with it: shoot from there if he has the time, or give it on.
         const float shot_there = finish(f, p, shots);
-        later = std::max(later, KNOB(later, 0.8f) * shot_there);
+        later = std::max(later, KNOB(later, 0.6f) * shot_there);
         p.value += KNOB(finish, 0.6f) * shot_there + KNOB(next, 0.5f) * next_pass(f, *h, p, shots);
         if (p.value > best.value) best = p;
     }

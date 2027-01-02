@@ -151,7 +151,7 @@ class Ie1BotTest(unittest.TestCase):
     def test_kickoff_field_goal_and_camera(self):
         pos, cam, ball = ie2_match.snap(Mem(KICKOFF, (255, 224, 0), (127, 95)))
         self.assertEqual(sorted(ie2_match.R), [0, 1, 2, 10])  # 5 is below our keeper: not on this field
-        self.assertEqual(sorted(ie2_match.G), [16, 17, 18, 19, 20])  # 20 is inside it: kept until players move
+        self.assertEqual(sorted(ie2_match.G), [16, 17, 18, 19])  # 20 is inside it, but farther from the ball
         self.assertEqual(cam, (127, 95))
         self.assertEqual(ball, (255, 224, 0))
         self.assertEqual(ie2_match.GOAL, (256, 33 - 14))  # in front of the opponents' keeper, up the screen
@@ -191,6 +191,15 @@ class Ie1BotTest(unittest.TestCase):
         self.assertEqual(ie2_match.GOAL, (256, 33 - 14))
         self.assertEqual(sorted(ie2_match.R), [0, 1, 2, 10])
         self.assertEqual(ie2_match.holder(pos, ball), 10)
+
+    def test_four_a_side_after_a_whole_match(self):
+        # the hospital's yard, chapter 3: the slots of the match before hold 11 a side, and had moved
+        before = {i: (160 + 20 * i, 320 + 20 * i) for i in (4, 5, 6, 7, 8, 9, 20, 21, 22, 23)} | {3: (326, 207)}
+        now = {k: v for k, v in KICKOFF.items() if k != 10} | {2: (255, 224)}
+        ie2_match.snap(Mem(before | {0: (308, 712), 16: (307, 45)}, (291, 439, 0), (95, 127)))
+        ie2_match.snap(Mem({k: (x + 9, y) for k, (x, y) in before.items()} | now | {3: (326, 207)}, (255, 224, 0), (127, 95)))
+        self.assertEqual((sorted(ie2_match.R), sorted(ie2_match.G)), ([0, 1, 2, 3], [16, 17, 18, 19]))
+        self.assertEqual(ie2_match.GOAL, (256, 33 - 14))
 
     def test_their_keeper_is_the_deepest_opponent(self):
         # 11 a side, their keeper in slot 26 (slot 16 a defender): the goal is in front of 26

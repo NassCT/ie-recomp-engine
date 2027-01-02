@@ -146,6 +146,26 @@ the script is at the top of the file: who must be in the team when the game asks
 fit one set of saves only). Allow ten minutes to an hour per chapter. The training centre of chapter 4 is one room, then
 the section is counted as passed by writing in the game's memory. It is a road to a place, not proof that a match can be won.
 
+## The whole story, from a new game
+
+```sh
+python3 tools/bot/whole.py ie1 --work ~/story1                                # French IE1, from "New game"
+python3 tools/bot/whole.py ie2 --work ~/story2                                # French IE2 Firestorm
+python3 tools/bot/whole.py ie1 --work ~/story1b --from ~/story1/state-ch03    # goes on from the start of chapter 3
+```
+
+The same player without any save of ours, with the team the story gives. At the start of each chapter it saves from the
+menu, loads that save in a second game, compares the two places, and keeps a savestate. In IE1 it buys one thing at the
+school's shop in each chapter. When a match had to be won and was lost, the bot plays it again with
+its score written in the memory of the game, and the journal (`journal.txt` in the work folder) says "forced". A match the
+story wants lost (Royal Academy, the first of the aliens) is played as it comes. Nothing is switched on: it is the game as it ships.
+
+What the script of the chapter does not say, the tool knows by rules, not by steps: the rooms of the training centres (a
+door opens once the chest is open or the robot is beaten), the machines that ask for a player or a level, the page where
+players change places when the game wants somebody on the pitch or on the bench, the name of the team, the travel map.
+After the last match it goes through the credits and the end save, and stops with "the end". Both games have been played this
+way to the credits; `try n: the bot is lost` in the journal is the match bot standing still, never a match lost.
+
 ## Rules for story matches
 
 When the bot plays a story match: try 1 is played by the bot as is; try 2 with a fix; only then may the score be

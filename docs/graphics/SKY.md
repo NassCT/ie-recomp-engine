@@ -89,7 +89,7 @@ At a door, the games name the next place some twenty frames before the picture o
 
 The place of a pixel comes from its depth through the inverse of the projection, as for the soft shadows (SMOOTH-3D.md): the games put the camera in it. The way its surface faces comes from its neighbors. On the graphics card, `sky.comp.hlsl` does the same in passes over the finished scene (`Sky::describe` gives it what it needs, `draw_sky` in `gpu3d_native.cpp` runs them): what falls is drawn flake by flake, the rest pixel by pixel. The two pictures are the same to the eye, not to the bit, so `NTR_GPU_COMPARE` and the 3D test leave the effect out. **A change to one goes in the other.**
 
-A light of the game seen through, bright and blue (the ball on the ground that marks a spot, its beam), has no snow nor puddle on it and keeps most of its brightness at night (`glows` in `gpu3d.cpp`). A picture that is hardly there, seen through by more than three quarters, is not one: it is the foam of the tower lake of IE2, which would stay bright at night.
+A light of the game seen through, bright and blue (the ball on the ground that marks a spot, its beam), has no snow nor puddle on it and keeps most of its brightness at night (`glows` in `gpu3d.cpp`). Not in a match: the halo of a technique turned that blue for a picture or two, and the day showed through it. Nor is that halo a sprite there, even when it happens to be drawn straight (`halos_are_no_sprites`). A picture that is hardly there, seen through by more than three quarters, is not one: it is the foam of the tower lake of IE2, which would stay bright at night.
 
 The units are those of the characters: some 14 high in a duel, a tenth of that in a town.
 

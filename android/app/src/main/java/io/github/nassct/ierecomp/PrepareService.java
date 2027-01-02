@@ -132,7 +132,7 @@ public final class PrepareService extends Service {
                     ((PowerManager) getSystemService(POWER_SERVICE)).getCurrentThermalStatus()
                             >= PowerManager.THERMAL_STATUS_MODERATE;
             int jobs = PhonePreparer.jobsForPreparation(memory.totalMem, memory.availMem,
-                    Runtime.getRuntime().availableProcessors(), memory.lowMemory, hot, PrepareKit.IE3_PACK.equals(game));
+                    Runtime.getRuntime().availableProcessors(), memory.lowMemory, hot);
             try (java.io.InputStream head = getContentResolver().openInputStream(cartridge)) {
                 if (head != null) {
                     ModuleBridge.openStore(this).forgetCompiledWith(PrepareKit.codeOf(head), ModuleBridge.openKit(this));
