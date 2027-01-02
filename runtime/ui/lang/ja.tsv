@@ -1290,7 +1290,7 @@ Theme	テーマ
 The look of the launcher, of this menu and of the modern menus.	ランチャー、このメニュー、モダンなメニューの見た目です。
 Game menus	ゲームのメニュー
 Modern menus	モダン
-DS original: the console's own screens. Modern: the menu, its pages, the shops and the save, in your theme. The other screens stay the DS's.	DSオリジナル：本体の画面です。モダン：メニューとその各ページ、ショップ、セーブを、選んだテーマで表示します。ほかの画面はDSのままです。
+DS original: the console's own screens. Modern: the menus, their pages and the dialogues, in your theme.	DSオリジナル：本体の画面です。モダン：メニューとその各ページ、会話を、選んだテーマで表示します。
  is not in the mod	 はMODの中にありません
  is larger than 16 MiB	 は16 MiBを超えています
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 は files/、data/、overlays/、hd/、music/ の外にあります (無視)
@@ -1339,7 +1339,7 @@ Dynamic	変化
 Sunset	ゆうやけ
 Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	外と試合中です。そのまま：ゲームのてんきのままで、何も変わりません。変化：10分ごとに変わります。3D解像度×2以上が必要で、このメニューを閉じると見られます。
 Follow the season	きせつに合わせる
-For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	変化するてんき用です。ゆきはふゆだけ、さくらははるだけになります。オフ：いつでも、すべてのてんきが出ます。
+For the dynamic weather: snow in winter only, cherry blossom in spring only, falling leaves in autumn only. Off: all of them, all year.	変化するてんき用です。ゆきはふゆだけ、さくらははるだけ、おちばはあきだけになります。オフ：いつでも、すべてのてんきが出ます。
 Cherry blossom	さくら
 Needs rewind (Game page)	巻き戻しが必要です（「ゲーム」のページ）
 Not in this game yet.	このゲームにはまだありません。

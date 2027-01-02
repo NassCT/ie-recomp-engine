@@ -2046,7 +2046,7 @@ void theme_rows() {
     }
     choice_row(L("Theme"), L("The look of the launcher, of this menu and of the modern menus."),
                "video", "theme", {"inazuma", "arcade", "victory_dark", "victory_light"}, {"Inazuma", "Arcade", "Victory Dark", "Victory Light"}, false, 0);
-    choice_row(L("Game menus"), L("DS original: the console's own screens. Modern: the menu, its pages, the shops and the save, in your theme. The other screens stay the DS's."),
+    choice_row(L("Game menus"), L("DS original: the console's own screens. Modern: the menus, their pages and the dialogues, in your theme."),
                "video", "game_menus", {"original", "modern"}, {L("DS original"), L("Modern menus")}, false, 0);
 }
 
@@ -3372,20 +3372,16 @@ void choose_language(const std::function<int(const std::vector<std::string>&, in
 // Outdoors and in the matches: the hour and the weather drawn over the game's.
 void atmosphere_rows() {
     section(L("ATMOSPHERE"));
-    std::vector<const char*> hours = {"game", "cycle", "evening", "night", "clock"};
-    std::vector<std::string> hour_names = {L("Default"), L("Dynamic"), L("Sunset"), L("Night"), L("Your PC's clock")};
-    std::vector<const char*> weathers = {"game", "changing", "petals", "snow", "rain", "storm", "fog"};
-    std::vector<std::string> weather_names = {L("Default"), L("Dynamic"), L("Cherry blossom"), L("Snow"), L("Rain"), L("Storm"), L("Fog")};
-    if (g_session.options.trials) {
-        hours.push_back("dawn"), hour_names.push_back(L("Dawn"));
-        weathers.insert(weathers.end(), {"blizzard", "leaves", "clouds"});
-        weather_names.insert(weather_names.end(), {L("Blizzard"), L("Autumn leaves"), L("Passing clouds")});
-    }
+    const std::vector<const char*> hours = {"game", "cycle", "dawn", "evening", "night", "clock"};
+    const std::vector<std::string> hour_names = {L("Default"), L("Dynamic"), L("Dawn"), L("Sunset"), L("Night"), L("Your PC's clock")};
+    const std::vector<const char*> weathers = {"game", "changing", "petals", "leaves", "clouds", "snow", "blizzard", "rain", "storm", "fog"};
+    const std::vector<std::string> weather_names = {L("Default"), L("Dynamic"), L("Cherry blossom"), L("Autumn leaves"), L("Passing clouds"),
+                                                    L("Snow"), L("Blizzard"), L("Rain"), L("Storm"), L("Fog")};
     choice_row(L("Time of day"), L("Outdoors and in the matches. Default: the game's own hour, nothing changes. Dynamic: a whole day goes by in 24 minutes. Needs 3D resolution ×2, seen once this menu is closed."),
                "video", "sky_time", hours, hour_names);
     choice_row(L("Weather"), L("Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed."),
                "video", "sky_weather", weathers, weather_names);
-    toggle_row(L("Follow the season"), L("For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year."),
+    toggle_row(L("Follow the season"), L("For the dynamic weather: snow in winter only, cherry blossom in spring only, falling leaves in autumn only. Off: all of them, all year."),
                "video", "sky_seasons", get("video", "sky_weather") != "changing");
     if (!g_session.options.trials) return;
     choice_row(L("Lighting"), L("Soft shadows where things touch, and the sun on the walls outdoors. From 3D resolution ×2 on. Seen once this menu is closed."),

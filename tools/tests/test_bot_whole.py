@@ -69,6 +69,21 @@ class CompositionTest(unittest.TestCase):
         self.assertEqual(keys[9:], ["L"] + ["UP"] * 2 + ["A", "A"] + ["RIGHT", "R"] + ["UP"] * 6 + ["A", "A"])
         self.assertEqual(whole.composition([1, 11, 10, 2, 9], [3], {10, 3})[:3], ["DOWN"] * 3)  # not Axel's
 
+    def test_on_the_page_of_the_port(self):
+        mine = list(range(1, 12))
+        self.assertEqual(whole.grid(mine, [20, 30], {30}), ["RIGHT", "RIGHT", "A", "RIGHT", "RIGHT", "DOWN", "A"])
+        self.assertEqual(whole.grid(mine, [20], {10}), ["RIGHT", "RIGHT", "A", "DOWN", "DOWN", "LEFT", "A"])
+        self.assertEqual(whole.grid(mine, [20], {3}), [])
+
+    def test_the_keyboard_of_the_port_in_any_theme(self):
+        image = Image.new("RGB", (1280, 720), (250, 250, 250))
+        self.assertFalse(whole.keyboard_shown(image))
+        for i in range(9):
+            for j in range(4):
+                image.paste((210, 218, 228), (176 + 78 * i, 226 + 78 * j, 246 + 78 * i, 296 + 78 * j))
+        self.assertTrue(whole.keyboard_shown(image))
+        self.assertFalse(whole.keyboard_shown(Image.new("RGB", (256, 384))))
+
     def test_then_the_team_is_filled(self):
         mine, others = [1, 11, 10, 2, 9, 4, 6, 7, 12], [5, 3, 1092, 8]
         self.assertEqual(whole.composition(mine, others, {10}), ["RIGHT", "R", "DOWN", "A", "A", "RIGHT"] + ["UP"] * 5 + ["A", "A"])

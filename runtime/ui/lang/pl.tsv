@@ -1373,7 +1373,7 @@ Theme	Motyw
 The look of the launcher, of this menu and of the modern menus.	Wygląd launchera, tego menu oraz nowoczesnego menu.
 Game menus	Menu gry
 Modern menus	Nowoczesne menu
-DS original: the console's own screens. Modern: the menu, its pages, the shops and the save, in your theme. The other screens stay the DS's.	Oryginał DS: ekrany właściwe dla konsoli. Nowoczesne: menu, jego strony, sklepy i zapis, w wybranym motywie. Pozostałe ekrany pozostają takie same jak w DS.
+DS original: the console's own screens. Modern: the menus, their pages and the dialogues, in your theme.	Oryginalne z DS: własne ekrany konsoli. Nowoczesne: menu, ich strony i dialogi, w twoim motywie.
 Time of day	Pora dnia
 Outdoors and in the matches, from 3D resolution ×2 on. Seen once this menu is closed.	Na zewnątrz i podczas meczy, od rozdzielczości 3D ×2 w górę. Widoczne po zamknięciu tego menu.
 Your PC's clock	Zegar komputera
@@ -1481,7 +1481,7 @@ Passing clouds
 Outdoors and in the matches. Default: the game's own hour, nothing changes. Dynamic: a whole day goes by in 24 minutes. Needs 3D resolution ×2, seen once this menu is closed.	
 Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	
 Follow the season	
-For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	
+For the dynamic weather: snow in winter only, cherry blossom in spring only, falling leaves in autumn only. Off: all of them, all year.	
 MATCH	
 COMFORT	
 LANGUAGE	

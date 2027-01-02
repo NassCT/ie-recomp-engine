@@ -17,7 +17,7 @@ struct SkyChoice {
     enum class Hour { Game, Clock, Cycle, Evening, Night, Dawn } hour = Hour::Game;  // Clock: the PC's; Cycle: a day in 24 minutes
     enum class Weather { Game, Changing, Snow, Rain, Storm, Fog, Petals, Blizzard, Leaves, Clouds } weather = Weather::Game;
     bool seasons = false;  // Changing: only what the month has
-    bool trials = false;   // Changing: the weathers under trial too, and none as strong as the last one
+    bool trials = false;   // Changing: the blizzard, leaves and clouds too (always asked), and none as strong as the last one
     bool ground = false;  // the techniques mark the pitch (ground_marks.h)
     bool sun = false;     // lighting = full
     bool on() const { return hour != Hour::Game || weather != Weather::Game || ground || sun; }
@@ -57,7 +57,7 @@ inline SkyChoice sky_choice_of(std::string_view text) {
 }
 
 // The weather of one turn. By the season: drawn, the clear sky two times in five. Else each round of turns has all of them
-// once, in an order drawn again each time, and never the same twice in a row. `trials`: those under trial too.
+// once, in an order drawn again each time, and never the same twice in a row. `trials`: the blizzard, leaves and clouds too.
 inline SkyChoice::Weather weather_of(int64_t turn, int month, bool seasons, bool trials = false) {
     using Weather = SkyChoice::Weather;
     if (seasons) {

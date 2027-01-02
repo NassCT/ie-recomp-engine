@@ -351,6 +351,8 @@ class Player:
                 still, places = still + 1 if now and now == places else 0, now
                 if still >= 40:  # the bot of the matches is lost (a player to place whom it does not find)
                     break
+                if still >= 4 and not after and self.bench(flag, still):
+                    continue
                 if still >= 4 and not after and (w.world.game == "ie1" or self.formation() or still % 12 == 0):  # the formation at half-time, which the bot of the matches does not know
                     if w.world.game == "ie2" and self.formation():
                         if not self.free():
@@ -391,6 +393,10 @@ class Player:
         if not self.page_up:
             return []
         return [(x, y) for x, y in BENCH if at(x, y) == at(x, y + 4) == at(x - 3, y + 2)]
+
+    def bench(self, flag: int, still: int) -> bool:
+        """The same on a page of the port."""
+        return False
 
     def change(self, flag: int) -> None:
         """What else the game asks for on that page at half-time."""

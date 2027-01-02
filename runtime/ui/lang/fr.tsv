@@ -1289,7 +1289,7 @@ Theme	Thème
 The look of the launcher, of this menu and of the modern menus.	L'allure du launcher, de ce menu et des menus modernes.
 Game menus	Menus du jeu
 Modern menus	Modernes
-DS original: the console's own screens. Modern: the menu, its pages, the shops and the save, in your theme. The other screens stay the DS's.	DS d'origine : les écrans de la console. Modernes : le menu, ses pages, les boutiques et la sauvegarde, dans ton thème. Les autres écrans restent ceux de la DS.
+DS original: the console's own screens. Modern: the menus, their pages and the dialogues, in your theme.	DS d'origine : les écrans de la console. Modernes : les menus, leurs pages et les dialogues, dans ton thème.
  is not in the mod	 n'est pas dans le mod
  is larger than 16 MiB	 dépasse 16 Mio
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 est en dehors de files/, data/, overlays/, hd/ et music/ (ignoré)
@@ -1338,7 +1338,7 @@ Dynamic	Dynamique
 Sunset	Coucher du soleil
 Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	Dehors et pendant les matchs. Par défaut : la météo prévue par le jeu, rien ne change. Dynamique : elle change toutes les dix minutes. Demande la 3D en ×2, visible une fois ce menu fermé.
 Follow the season	Suivre la saison
-For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	Pour la météo dynamique : la neige seulement en hiver, les fleurs de cerisier seulement au printemps. Désactivé : toutes, toute l'année.
+For the dynamic weather: snow in winter only, cherry blossom in spring only, falling leaves in autumn only. Off: all of them, all year.	Pour la météo dynamique : la neige seulement en hiver, les fleurs de cerisier seulement au printemps, les feuilles seulement en automne. Désactivé : toutes, toute l'année.
 Cherry blossom	Fleurs de cerisier
 Needs rewind (Game page)	Le retour en arrière doit être allumé (page Jeu)
 Not in this game yet.	Pas encore dans ce jeu.

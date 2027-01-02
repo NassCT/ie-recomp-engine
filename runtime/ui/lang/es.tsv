@@ -848,7 +848,7 @@ No player matches.	Ningún jugador coincide.
 Sort and filter	Ordenar y filtrar
 Drag a player onto another to swap them.	Arrastra un jugador sobre otro para intercambiarlos.
 Defense	Defensa
-Midfield	Centro del campo
+Midfield	Medio
 Attack	Ataque
 Bench	Banquillo
 Menu	Menú
@@ -1290,7 +1290,7 @@ Theme	Tema
 The look of the launcher, of this menu and of the modern menus.	El aspecto del launcher, de este menú y de los menús modernos.
 Game menus	Menús del juego
 Modern menus	Modernos
-DS original: the console's own screens. Modern: the menu, its pages, the shops and the save, in your theme. The other screens stay the DS's.	DS original: las pantallas de la consola. Modernos: el menú, sus páginas, las tiendas y el guardado, con tu tema. Las demás pantallas siguen siendo las de la DS.
+DS original: the console's own screens. Modern: the menus, their pages and the dialogues, in your theme.	DS original: las pantallas de la consola. Modernos: los menús, sus páginas y los diálogos, con tu tema.
  is not in the mod	 no está en el mod
  is larger than 16 MiB	 supera los 16 MiB
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 está fuera de files/, data/, overlays/, hd/ y music/ (ignorado)
@@ -1339,7 +1339,7 @@ Dynamic	Dinámico
 Sunset	Puesta de sol
 Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	Al aire libre y en los partidos. Predeterminado: el tiempo previsto por el juego, no cambia nada. Dinámico: cambia cada diez minutos. Necesita el 3D en ×2, se ve al cerrar este menú.
 Follow the season	Seguir la estación
-For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	Para el tiempo dinámico: la nieve solo en invierno, las flores de cerezo solo en primavera. Desactivado: todos, todo el año.
+For the dynamic weather: snow in winter only, cherry blossom in spring only, falling leaves in autumn only. Off: all of them, all year.	Para el tiempo dinámico: la nieve solo en invierno, las flores de cerezo solo en primavera, las hojas solo en otoño. Desactivado: todos, todo el año.
 Cherry blossom	Flores de cerezo
 Needs rewind (Game page)	Hace falta el rebobinado (página Juego)
 Not in this game yet.	Todavía no está en este juego.

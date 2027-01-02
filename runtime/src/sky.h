@@ -301,7 +301,7 @@ public:
     // what the processor paints only.
     static constexpr int kEases = 2;
     float ease = 0;
-    bool volume = false;  // the trial: mist on the ground, rain that splashes, street lamps
+    bool volume = false;  // mist on the ground, rain that splashes, street lamps
     void forget_mist() { low_known_ = false, low_.forget(); }
 
     void walk_field(const smooth::Frame& frame, uint64_t clock) {

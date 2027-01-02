@@ -1290,7 +1290,7 @@ Theme	Design
 The look of the launcher, of this menu and of the modern menus.	Das Aussehen des Launchers, dieses Menüs und der modernen Menüs.
 Game menus	Spielmenüs
 Modern menus	Modern
-DS original: the console's own screens. Modern: the menu, its pages, the shops and the save, in your theme. The other screens stay the DS's.	Original-DS: die Bildschirme der Konsole. Modern: das Menü, seine Seiten, die Läden und das Speichern, in deinem Design. Die anderen Bildschirme bleiben die des DS.
+DS original: the console's own screens. Modern: the menus, their pages and the dialogues, in your theme.	Original-DS: die Bildschirme der Konsole. Modern: die Menüs, ihre Seiten und die Dialoge, in deinem Design.
  is not in the mod	 ist nicht in der Mod
  is larger than 16 MiB	 ist größer als 16 MiB
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 liegt außerhalb von files/, data/, overlays/, hd/ und music/ (ignoriert)
@@ -1339,7 +1339,7 @@ Dynamic	Dynamisch
 Sunset	Sonnenuntergang
 Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	Draußen und in den Spielen. Standard: das Wetter des Spiels, nichts ändert sich. Dynamisch: Es wechselt alle zehn Minuten. Braucht 3D in ×2, zu sehen, sobald dieses Menü zu ist.
 Follow the season	Der Jahreszeit folgen
-For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	Für das dynamische Wetter: Schnee nur im Winter, Kirschblüten nur im Frühling. Aus: alles, das ganze Jahr.
+For the dynamic weather: snow in winter only, cherry blossom in spring only, falling leaves in autumn only. Off: all of them, all year.	Für das dynamische Wetter: Schnee nur im Winter, Kirschblüten nur im Frühling, Herbstlaub nur im Herbst. Aus: alles, das ganze Jahr.
 Cherry blossom	Kirschblüten
 Needs rewind (Game page)	Braucht das Zurückspulen (Seite Spiel)
 Not in this game yet.	In diesem Spiel noch nicht vorhanden.

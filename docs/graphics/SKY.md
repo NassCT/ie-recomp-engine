@@ -4,15 +4,15 @@ Evening, night, snow, rain, storm, fog and petals, in the outdoor places and in 
 
 | `[video]` | Values |
 |---|---|
-| `sky_time` | `game` (as in the game), `clock` (the PC's: evening from 17:30, night from 20:00 to 6:00, dawn until 8:00), `cycle` (the same day in 24 minutes: a second is a minute), `evening`, `night` |
-| `sky_weather` | `game`, `changing`, `snow`, `rain`, `storm`, `fog`, `petals` |
+| `sky_time` | `game` (as in the game), `clock` (the PC's: evening from 17:30, night from 20:00 to 6:00, dawn until 8:00), `cycle` (the same day in 24 minutes: a second is a minute), `dawn`, `evening`, `night` |
+| `sky_weather` | `game`, `changing`, `snow`, `rain`, `storm`, `blizzard`, `fog`, `petals`, `leaves`, `clouds` |
 | `sky_seasons` | `false`, `true`: with `changing`, only what the month has |
 | `lighting` | `game`, `soft` (the soft shadows of SMOOTH-3D.md, indoors too), `full` (these and the sun, outdoors and in the matches) |
 | `ground_marks` | `true`, `false`: what the techniques leave on the pitch (below) |
 
 `NTR_SKY=night+snow` takes their place, for tests (the values above, `season`, `ground` and `sun`); `NTR_SKY_AT=1800000000` is the date, in seconds since 1970; it goes on with the frames.
 
-**Under trial, in the menu only with `NTR_TRIALS=1`** (seen in both games, not validated by Nass): `sky_time = dawn`, `sky_weather = blizzard`, `leaves` or `clouds`; without it, a `config.ini` that has one plays as `game`. `NTR_SKY` takes them in every case. `NTR_TRIALS=1` also puts them among the weathers of `changing`.
+All of them are in the menu since 2027-01-02, and among the weathers of `changing`. `lighting` and `ground_marks` stay under trial (`NTR_TRIALS=1`).
 
 It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when it can, even when `renderer = software` (`renderer_asked` in `host.cpp`; not on Android; `NTR_RENDERER=software` still wins). When it cannot, or does not keep up, the processor does it, much more slowly. The log has a `[sky]` line each time the hour, the weather, whether this place has them, the size or who draws the 3D changes. The game knows nothing of it: nothing is written in its memory, and what it can read back (the picture at native size, a display capture) is the DS's.
 
@@ -24,23 +24,23 @@ It needs `resolution_3d` 2 or more, and the graphics card then draws the 3D when
 - **Storm**: the rain, leaning and thicker, a darker light, and a lightning every few seconds: a soft light over the scene that fades, never a white screen.
 - **Fog**: thicker with the distance, in banks that drift; the lit windows color it at night.
 - **Petals**: they fall slowly, and some lie on the ground.
-- **Blizzard** (trial): the snow, its flakes drawn out by the wind, and veils of snow that go by. Half the veils in a match, for the techniques to be seen.
-- **Leaves** (trial): of autumn, that turn as they fall, and in heaps on the ground.
-- **Clouds** (trial): a gray light, and the shadows of the clouds that go over the ground by day.
-- **Dawn** (trial): a pink and cool light. With `NTR_TRIALS=1`, it is also the one of the mornings of `clock` and `cycle`.
-- **Changing** (`changing_weather` in `sky_look.h`): each ten minutes of the PC's clock have a weather: all of them once an hour, a clear sky included, in an order that changes. With `sky_seasons`: none two times in five, snow from December to February only, petals from March to May. The last ten seconds go over to the next one. Every weather goes over to any other in ten seconds, and so do the hour and the light, by themselves or chosen in the menu (`ease_look`): what falls stops first, in six, the ground dries or melts after it; in another place they are there at once. From rain to storm, each drop leans at its own moment.
+- **Blizzard**: the snow, its flakes drawn out by the wind, and veils of snow that go by. Half the veils in a match, for the techniques to be seen.
+- **Leaves**: of autumn, that turn as they fall, and in heaps on the ground.
+- **Clouds**: a gray light, and the shadows of the clouds that go over the ground by day.
+- **Dawn**: a pink and cool light. It is also the one of the mornings of `clock` and `cycle`.
+- **Changing** (`changing_weather` in `sky_look.h`): each ten minutes of the PC's clock have a weather: all of them once an hour, a clear sky included, in an order that changes. With `sky_seasons`: clouds one time in six, none about one in four, snow and the blizzard from December to February only, petals from March to May, leaves from September to November. The last ten seconds go over to the next one. Every weather goes over to any other in ten seconds, and so do the hour and the light, by themselves or chosen in the menu (`ease_look`): what falls stops first, in six, the ground dries or melts after it; in another place they are there at once. From rain to storm, each drop leans at its own moment.
 - **The sun** (`sunlit`): what faces left and front is warm, what faces right is in the shade, the ground does not change. In the evening it is there without `lighting = full`.
 - **Indoors**, in the labyrinths, in the menus: nothing.
 
-**The weather that knows the scenery** (a trial inside the trial: `NTR_WEATHER_VOLUME=1`, in the towns only):
+**The weather that knows the scenery** (in the towns only; `NTR_WEATHER_VOLUME=0` leaves it out, to compare):
 
 - **The mist lies on the ground** (`ground_mist.h`): a square of 64 by 64 steps of the place seen from above, where a fluid pushed by the wind goes around the walls, the cars and the trees; who walks pushes it aside. What stands there is read from the polygons of the frame. The picture then sums it along the view, so roofs and heads come out of it.
 - **The drops splash**: 900 of them come straight down to the first thing the picture shows, a roof or the street: a ring, larger in a puddle, and three small drops.
 - **The street lamps** (`sky_lamps.h`): their light on the ground, the walls, the people, the mist and the drops, and the air that shines around the glass. Their places were read in the models of the 162 outdoor places of both games: `mr02b02` and `mr02b07`, and in IE2 `mr10b01`, `mr13b03` and `mr18b02`. All five were looked at in the game.
 
-On wet ground, a character has a reflection taken from the picture above the feet (`stood_over`), with or without the trial: the panels of the characters lean back as the view does, and a mirrored ray met them all at the height of the hair, a dark square. It is clearest in the puddles and fades away from the feet.
+On wet ground, a character has a reflection taken from the picture above the feet (`stood_over`), with or without it: the panels of the characters lean back as the view does, and a mirrored ray met them all at the height of the hair, a dark square. It is clearest in the puddles and fades away from the feet.
 
-The other reflections (`seen_along`, rain with or without the trial) follow the mirrored ray in the picture. A point well behind what the picture shows is not a hit: without that, pieces of a sign or of an awning hung loose under the real one. A far reflection goes over to the colour of the clouds, and the ripples (`waves`) are a few slow sines: a fine noise cut the picture into bands. The edge of a puddle is soft.
+The other reflections (`seen_along`, rain with or without it) follow the mirrored ray in the picture. A point well behind what the picture shows is not a hit: without that, pieces of a sign or of an awning hung loose under the real one. A far reflection goes over to the colour of the clouds, and the ripples (`waves`) are a few slow sines: a fine noise cut the picture into bands. The edge of a puddle is soft.
 
 ## What the games already have
 
@@ -133,9 +133,9 @@ At 60 frames a second there are 16.7 ms: ×2 fits there, ×4 needs a faster PC (
 
 Measured before the reflections and the light were shared between neighboring pixels. Since then, in town at ×4, painting the picture went from some 55 ms to 29 ms in the rain, and from 47 ms to 35 ms on a snowy night (time of that pass alone, on the same busy server).
 
-The trial that knows the scenery, by the processor at x3 at night, in the street of the lamps (`mr02b07`, IE1): 91 ms of processor for a frame instead of 70 in the rain, 83 instead of 65 in the mist, all threads together, on a slow machine of 4 cores. Not measured on a real graphics card.
+The weather that knows the scenery, by the processor at x3 at night, in the street of the lamps (`mr02b07`, IE1): 91 ms of processor for a frame instead of 70 in the rain, 83 instead of 65 in the mist, all threads together, on a slow machine of 4 cores. Not measured on a real graphics card.
 
-Later, in the same street in the rain with the trial: of the processor time that painting takes, about half is for the wet ground, and half of that for following what is mirrored. Working out the way of a mirrored ray once took a tenth off the painting. Where the scenery trial is on or off now changes the whole frame by less than a tenth.
+Later, in the same street in the rain with it: of the processor time that painting takes, about half is for the wet ground, and half of that for following what is mirrored. Working out the way of a mirrored ray once took a tenth off the painting. Where the scenery trial is on or off now changes the whole frame by less than a tenth.
 
 **A modest machine** (1 January 2027, two cores of the same server, ×2, no graphics card; real time of a frame of the game with everything in it, 16.7 ms being full speed):
 

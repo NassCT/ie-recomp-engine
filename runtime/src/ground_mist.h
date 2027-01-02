@@ -1,4 +1,4 @@
-// The mist that lies on the ground of the towns (sky.h; a trial, NTR_WEATHER_VOLUME=1): it goes around walls and people,
+// The mist that lies on the ground of the towns (sky.h): it goes around walls and people,
 // and who walks through it leaves a gap. The same as in the 3DS engine (weather_volume.h there), on its scale: a player
 // is 1.5 high here, 14 in the units of the DS games' models (kToMist).
 #pragma once

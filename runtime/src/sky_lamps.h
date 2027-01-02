@@ -1,4 +1,4 @@
-// Where the street lamps of the towns are, for the light they give at night (sky.h; a trial, NTR_WEATHER_VOLUME=1): their
+// Where the street lamps of the towns are, for the light they give at night (sky.h): their
 // glass, in the lengths of the places' models. Read on the shapes that carry the pictures of lamps, in the models of all
 // the outdoor places of IE1 and IE2; the other places have none.
 #pragma once

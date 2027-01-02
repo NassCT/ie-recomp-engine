@@ -126,6 +126,7 @@ class ScreenTest(unittest.TestCase):
         with mock.patch.object(ie2_match, "R", [0, 3, 7]):
             self.assertEqual(bot.nearest_ours(pos, (300, 384), (538, 446)), (222, 48))
             self.assertIsNone(bot.nearest_ours(pos, (0, 0), (538, 446)))  # off the screen
+            self.assertEqual(bot.nearest_ours(pos, (300, 384), (538, 446), 1), bot.nearest_ours(pos | {3: (900, 900)}, (300, 384), (538, 446)))
         with mock.patch.object(ie2_match, "R", []):
             self.assertIsNone(bot.nearest_ours(pos, (300, 384), (538, 446)))
 

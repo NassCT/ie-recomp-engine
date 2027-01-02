@@ -94,7 +94,7 @@ int themed_formation_page(Config& config, SDL_Renderer* renderer, const Formatio
     x += b.say(x, bar, orange ? 24 : 26, orange || b.glass ? b.look.gold ? b.look.gold : b.look.title : IM_COL32_WHITE, v.name, 300, 0, Say::Bold) + 22;
     std::string about = v.about;
     std::replace(about.begin(), about.end(), '\n', ' ');
-    b.say(x, bar, orange ? 24 : 20, orange ? kEmberSoft : rgba(255, 255, 255, 0.85f), about, 1250 - x);
+    b.say(x, orange ? 41 : bar, orange ? 24 : 20, orange ? kEmberSoft : rgba(255, 255, 255, 0.85f), about, 1250 - x);
 
     // The pitch, the strength of the lines, the bench.
     const bool bench = v.pitch == kFormEleven;

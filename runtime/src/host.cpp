@@ -1856,12 +1856,11 @@ bool phone_shows_pages() {
 
 // [video] theme and game_menus (Display page): the look of our menus, and whether the game shows them or the DS's own. An
 // upright phone, a second window, the online game and a replay keep the game's screens. The pause menu has the theme either way.
-// One switch for the themes. false: only Inazuma and "DS original" are listed, the DS's own menus and the pause menu's own look, whatever the settings
-// file says (it is kept). The launcher has the same switch (`themesOffered` in source.ts). NTR_THEME asks for one in a test.
-constexpr bool kThemesOffered = false;
+// One switch for the themes, offered since 2027-01-02, off at the start (Inazuma, the DS's own menus). false: only these are listed, whatever the
+// settings file says (it is kept). The launcher has the same switch (`themesOffered` in source.ts). NTR_THEME asks for one in a test.
+constexpr bool kThemesOffered = true;
 bool themes_offered() {
-    static const bool asked = std::getenv("NTR_THEME") != nullptr;
-    return (kThemesOffered || asked) && native_pages_exist();
+    return kThemesOffered && native_pages_exist();
 }
 
 PageTheme theme_setting() {
@@ -9403,9 +9402,8 @@ void read_accessibility_settings() {
 
 SkyChoice sky_asked() {
     static const char* env = std::getenv("NTR_SKY");  // NTR_SKY=night+snow for tests
-    static const char* const trials = std::getenv("NTR_TRIALS");
     return sky_choice_of(env && *env ? env : g_app.config.get("video", "sky_time") + "+" + g_app.config.get("video", "sky_weather") +
-                                          (g_app.config.get_bool("video", "sky_seasons") ? "+season" : "") + (trials && *trials == '1' ? "+trials" : "") +
+                                          (g_app.config.get_bool("video", "sky_seasons") ? "+season" : "") + "+trials" +
                                           (sky_has_ground() && g_app.config.get_bool("video", "ground_marks") ? "+ground" : "") +
                                           (g_app.config.get("video", "lighting") == "full" ? "+sun" : ""));
 }

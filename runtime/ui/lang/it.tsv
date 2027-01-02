@@ -1290,7 +1290,7 @@ Theme	Tema
 The look of the launcher, of this menu and of the modern menus.	L'aspetto del launcher, di questo menu e dei menu moderni.
 Game menus	Menu del gioco
 Modern menus	Moderni
-DS original: the console's own screens. Modern: the menu, its pages, the shops and the save, in your theme. The other screens stay the DS's.	DS originale: le schermate della console. Moderni: il menu, le sue pagine, i negozi e il salvataggio, nel tuo tema. Le altre schermate restano quelle del DS.
+DS original: the console's own screens. Modern: the menus, their pages and the dialogues, in your theme.	DS originale: le schermate della console. Moderni: i menu, le loro pagine e i dialoghi, nel tuo tema.
  is not in the mod	 non è nella mod
  is larger than 16 MiB	 supera 16 MiB
  is outside files/, data/, overlays/, hd/ and music/ (ignored)	 è fuori da files/, data/, overlays/, hd/ e music/ (ignorato)
@@ -1339,7 +1339,7 @@ Dynamic	Dinamico
 Sunset	Tramonto
 Outdoors and in the matches. Default: the game's own weather, nothing changes. Dynamic: another one every ten minutes. Needs 3D resolution ×2, seen once this menu is closed.	All'aperto e nelle partite. Predefinito: il tempo previsto dal gioco, non cambia nulla. Dinamico: cambia ogni dieci minuti. Richiede il 3D a ×2, visibile una volta chiuso questo menu.
 Follow the season	Segui la stagione
-For the dynamic weather: snow in winter only, cherry blossom in spring only. Off: all of them, all year.	Per il meteo dinamico: la neve solo in inverno, i fiori di ciliegio solo in primavera. Disattivo: tutti, tutto l'anno.
+For the dynamic weather: snow in winter only, cherry blossom in spring only, falling leaves in autumn only. Off: all of them, all year.	Per il meteo dinamico: la neve solo in inverno, i fiori di ciliegio solo in primavera, le foglie solo in autunno. Disattivo: tutti, tutto l'anno.
 Cherry blossom	Fiori di ciliegio
 Needs rewind (Game page)	Serve il riavvolgimento (pagina Gioco)
 Not in this game yet.	Non ancora in questo gioco.

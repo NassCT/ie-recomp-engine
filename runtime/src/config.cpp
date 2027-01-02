@@ -151,12 +151,12 @@ theme = inazuma
 game_menus = original
 ; The hour and the weather of the outdoor places and of the matches, seen from resolution_3d 2 on; the graphics
 ; card then draws the 3D when it can, whatever renderer says. sky_time: game (as in the game), clock (your PC's), cycle
-; (a day in 24 minutes), evening or night.
+; (a day in 24 minutes), dawn, evening or night.
 sky_time = game
 ; game (as in the game), changing (another every ten minutes), snow, rain, storm (its lightning is a soft
-; flash of light), fog or petals.
+; flash of light), blizzard, fog, petals, leaves (of autumn) or clouds (that go by).
 sky_weather = game
-; With changing: only what the month has (snow in winter, petals in spring).
+; With changing: only what the month has (snow in winter, petals in spring, leaves in autumn).
 sky_seasons = false
 ; The light of the scenes: game (as in the game), soft (soft shadows where things touch) or full (these and, outdoors,
 ; the sun on the walls). From resolution_3d 2 on, by the graphics card when it can.
@@ -533,12 +533,12 @@ theme = inazuma
 game_menus = original
 ; L'heure et la météo des lieux en plein air et des matchs, visibles à partir de resolution_3d 2 ; la carte
 ; graphique dessine alors la 3D si elle le peut, quoi que dise renderer. sky_time : game (comme dans le jeu), clock (l'heure du PC), cycle
-; (une journée en 24 minutes), evening (soir) ou night (nuit).
+; (une journée en 24 minutes), dawn (aube), evening (soir) ou night (nuit).
 sky_time = game
 ; game (comme dans le jeu), changing (une autre toutes les dix minutes), snow (neige), rain (pluie), storm
-; (orage ; ses éclairs sont une lumière douce), fog (brume) ou petals (pétales).
+; (orage ; ses éclairs sont une lumière douce), blizzard, fog (brume), petals (pétales), leaves (feuilles) ou clouds (nuages).
 sky_weather = game
-; Avec changing : seulement ce que le mois permet (neige en hiver, pétales au printemps).
+; Avec changing : seulement ce que le mois permet (neige en hiver, pétales au printemps, feuilles en automne).
 sky_seasons = false
 ; La lumière des scènes : game (comme dans le jeu), soft (ombres douces là où les choses se touchent) ou full (avec, dehors,
 ; le soleil sur les murs). À partir de resolution_3d 2, par la carte graphique si elle le peut.
@@ -989,10 +989,6 @@ void hide_trials(Config& config) {
                                              {"video.ground_marks", "false"}, {"video.lighting", "game"}, {"touch.haptic", "false"},
                                              {"touch.left_handed", "false"}, {"gamepad.rumble", "off"}};
     for (const auto& [key, off] : kHidden) config.entries[key].value = off;
-    static const char* const kHiddenSky[][2] = {{"video.sky_time", "dawn"}, {"video.sky_weather", "blizzard"}, {"video.sky_weather", "leaves"},
-                                                {"video.sky_weather", "clouds"}};
-    for (const auto& [key, trial] : kHiddenSky)
-        if (config.entries[key].value == trial) config.entries[key].value = "game";
 }
 
 }  // namespace

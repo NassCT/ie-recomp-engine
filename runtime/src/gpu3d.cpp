@@ -6135,8 +6135,8 @@ static void draw_front_picture(bool due) {
     gx.render_due = false;
     if (g_frame_dump_3d) g_frame_dump_3d();
     if (g_sky_look.lying() > 0 && !g_round_frozen.frame.polys.empty()) g_sky.walk(g_round_frozen.frame, g_tween.clock, g_sky_match);
-    static const char* const knows = std::getenv("NTR_WEATHER_VOLUME");  // a trial (docs/graphics/SKY.md)
-    g_sky.volume = knows && knows[0] == '1';
+    static const char* const knows = std::getenv("NTR_WEATHER_VOLUME");  // 0: without it, to compare (docs/graphics/SKY.md)
+    g_sky.volume = !knows || knows[0] != '0';
     if (g_sky.volume && g_sky_look.fog > 0 && !g_sky_match && !g_round_frozen.frame.polys.empty()) g_sky.breathe(g_round_frozen.frame, g_tween.clock);
     g_page_shown = g_frozen_margin > 0 && page_over_scene(gx.frozen);  // its textures are the game's now
     g_nothing_beside = g_frozen_margin > 0 && nothing_beside(gx.frozen, g_menu_only);

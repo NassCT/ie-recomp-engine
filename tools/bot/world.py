@@ -91,7 +91,7 @@ TRAVEL = {"okinawa marytimes": (187, 42, "mr15b01"), "okinawa city": (74, 137, "
          "tokyo shops": (172, 107, "mr02b08"), "ehime quay": (173, 61, "mr12b06"), "ehime city": (51, 161, "mr12b03"),
          "fukuoka city": (92, 66, "mr14b02"), "fukuoka fauxshore": (164, 153, "mr14b01"),
          "caravan": (244, 180, "mr99i03")}
-TRAVEL_ENTRY, TRAVEL_ENTRIES = 0x10, 12  # the places on the port's page of these maps (native_travel.h)
+TRAVEL_ENTRY, TRAVEL_ENTRIES, TRAVEL_JAPAN = 0x10, 12, 10  # the places on the port's page of these maps (native_travel.h)
 OBJECT, OBJECTS = 0x848, 40  # bytes of an object of the map (its place first, at "pos" for object 0), how many
 # Exits of these sizes are not walked on: a script uses some of them (IE1) when one goes through the real door, which is
 # where one arrives from the other side; the others lead nowhere.
@@ -417,9 +417,11 @@ class Walker:
             return False
         rx, ry = REGIONS[region]
         scene = self.travel_scene()
-        if not scene or self.read(scene + 0x2C, 1)[0]:  # a region: B for the map of Japan, where B is "stay here"
-            self.send("k B 4 90")
-        self.touch_place(rx, ry, 120)
+        inside = scene and self.read(scene + 0x2C, 1)[0]  # a region; before the caravan there is no map of Japan
+        if not inside or self.read(scene + 0x54 + TRAVEL_JAPAN, 1)[0]:
+            if inside or not scene:  # B for the map of Japan, where B is "stay here"
+                self.send("k B 4 90")
+            self.touch_place(rx, ry, 120)
         self.touch_place(x, y, 560)
         self.flee()
         print(self.map(), self.place())

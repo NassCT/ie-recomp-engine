@@ -407,7 +407,9 @@ class Bot:
                 away = l1[1] - l1[0] > 120
                 bs = scr(cam, ball[0], ball[1])
                 ys = [(x, y) for x in range(0, 256, 2) for y in range(66, 165, 2) if px(im, x, y) == (214, 181, 16)]
-                a = self.nearest_ours(pos, cam, ball)
+                # (the same ball again: the drag took nobody and moved the view, so the next one of ours)
+                self.placed = (ball, self.placed[1] + 1) if getattr(self, 'placed', (None, 0))[0] == ball else (ball, 0)
+                a = self.nearest_ours(pos, cam, ball, 0 if away else self.placed[1])
                 if a or ys:
                     n0 = a or min(ys, key=lambda q: (q[0] - bs[0]) ** 2 + (q[1] - bs[1]) ** 2)
                     cl = [q for q in ys if abs(q[0] - n0[0]) < 10 and abs(q[1] - n0[1]) < 12]
@@ -446,12 +448,13 @@ class Bot:
             self.frozen = 0; self.plan = [('k', 'A')] * 2 + [None] * 10
         return "-", -1, -1
 
-    def nearest_ours(self, pos, cam, ball):
-        """Where our field player nearest the ball stands on the screen, as memory tells it; None when he is not on it
+    def nearest_ours(self, pos, cam, ball, skip=0):
+        """Where our field player nearest the ball (or the next ones: skip) stands on the screen, as memory tells it; None when he is not on it
         (then the yellow shirts are looked for: the one meant may be under the text, or another one seen first)."""
         ours = [i for i in R if i != 0 and i in pos]
         if not ours: return None
-        x, y = pos[min(ours, key=lambda i: math.hypot(pos[i][0] - ball[0], pos[i][1] - ball[1]))]
+        ours.sort(key=lambda i: math.hypot(pos[i][0] - ball[0], pos[i][1] - ball[1]))
+        x, y = pos[ours[skip % len(ours)]]
         x, y = scr(cam, x, y - 8)
         return (x, y) if 4 <= x <= 251 and 4 <= y <= 168 else None
 

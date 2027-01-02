@@ -233,6 +233,19 @@ class FriendlyPageTest(unittest.TestCase):
         words[scene + 4] = 6  # the map closes
         self.assertFalse(walker.travel_scene())
 
+    def test_b_closes_a_region_while_there_is_no_map_of_japan(self):
+        for japan, keys in ((0, 0), (1, 1)):
+            with self.subTest(japan=japan):
+                sent, touched, scene = [], [], 0x02310000
+                walker = walk.Walker("/nonexistent", SimpleNamespace(game="ie2", code="BEBF", maps=MAPS), lambda c: sent.append(c) or "")
+                walker.travel_map, walker.travel_scene, walker.flee = lambda: True, lambda: scene, lambda: None
+                walker.map, walker.place = lambda: "mr02b04", lambda: (0, 0, 0)
+                walker.touch_place = lambda x, y, wait: touched.append((x, y))
+                walker.read = lambda at, n: bytes([{scene + 0x2C: 7, scene + 0x54 + walk.TRAVEL_JAPAN: japan}[at]])
+                walker.travel("tokyo", 27, 179)
+                self.assertEqual(sent.count("k B 4 90"), keys)
+                self.assertEqual(touched, [walk.REGIONS["tokyo"]] * japan + [(27, 179)])
+
     def test_the_other_cartridges_memory(self):
         for code, (game, shift) in walk.SHIFTS.items():
             with self.subTest(code=code):

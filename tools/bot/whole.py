@@ -67,6 +67,46 @@ def wanted_by(records) -> set[int]:
     return {args[0][1] for _, op, args in records if op == 0x4041 and args and args[0][0] == 1}
 
 
+def keyboard_shown(image: Image.Image) -> bool:
+    """The port's keyboard in a picture of the window at 1280x720, in any theme: its keys have one colour, and not that
+    of the gaps between them."""
+    if image.size != (1280, 720):
+        return False
+    keys = {image.getpixel((182 + 78 * i, 238 + 78 * j)) for i in range(9) for j in range(4)}
+    gaps = {image.getpixel((172 + 78 * i, 238 + 78 * j)) for i in range(1, 9) for j in range(4)}
+    return len(keys) == 1 and len(gaps) == 1 and keys != gaps
+
+
+def page_shown(image: Image.Image) -> bool:
+    """A page of the port in a picture of the window: both its edges are plain from top to bottom, and not black."""
+    if image.size != (1280, 720):
+        return False
+    for x in (3, 1276):
+        edge = [image.getpixel((x, y)) for y in range(150, 651, 50)]
+        if max(map(sum, edge)) < 24 or any(abs(a - b) > 8 for up, low in zip(edge, edge[1:]) for a, b in zip(up, low)):
+            return False
+    return True
+
+
+# The same on the port's page, by the arrows, from the goalkeeper: each of them, then a place of the bench.
+BENCH_KEYS = {20500: "RIGHT UP UP A RIGHT RIGHT RIGHT A LEFT LEFT LEFT LEFT LEFT LEFT UP A RIGHT RIGHT RIGHT DOWN RIGHT A "
+                     "LEFT LEFT LEFT LEFT LEFT LEFT RIGHT RIGHT A RIGHT RIGHT DOWN A"}
+
+
+def grid(mine: list[int], others: list[int], wanted: set[int]) -> list[str]:
+    """The keys on the port's own page of the team: four a row, the reserve in a column on the right, the cursor on the
+    first. Somebody wanted changes places with one of the four; the first, locked, stays."""
+    missing = [u for u in mine[4:] + others if u in wanted]
+    if not missing or len(mine) < 4:
+        return []
+    place = next((i for i in (2, 3, 1) if mine[i] not in wanted), 2)
+    keys = ["RIGHT"] * place + ["A"]
+    if missing[0] in others:
+        return keys + ["RIGHT"] * (4 - place) + ["DOWN"] * others.index(missing[0]) + ["A"]
+    row, column = divmod(mine.index(missing[0]), 4)
+    return keys + ["DOWN"] * row + (["RIGHT"] * (column - place) or ["LEFT"] * (place - column)) + ["A"]
+
+
 def composition(mine: list[int], others: list[int], wanted: set[int]) -> list[str]:
     """The keys on the page "Composition", its cursor on the first of the team: somebody wanted takes the place of one of
     the four who is not, and the team is filled up to eleven. None when there is nothing to do."""
@@ -182,6 +222,7 @@ class Script2(ie1_story.Script):
 
 class Whole(ie1_story.Player):
     honest = 1
+    pages = 0  # of the team, opened
     asked = {}
     benched = {20500: ((32, 107), (64, 120), (96, 79)), 51200: (11,), 81270: (2329,)}  # Nathan, Jack, Kevin; Kevin
 
@@ -233,11 +274,14 @@ class Whole(ie1_story.Player):
         if not wanted:
             return super().team()
         mine, others = self.roster()
-        keys = composition(mine, others, wanted)
+        keys = (grid if ie1_story.THEMED else composition)(mine, others, wanted)
         if not keys:
             return super().team()
         self.say("team page:", *sorted(wanted), "among the four")
-        self.w.send("k B 4 100;k B 4 100;k A 4 100;k A 4 100;w 200;k A 4 300;" + ";".join(f"k {k} 4 {100 if k in 'ARL' else 60}" for k in keys))
+        # (on the port's page an A too many says that the first cannot move, and eats the keys: with it, then without)
+        self.pages += 1
+        last = "w 300;" if ie1_story.THEMED and self.pages % 2 else "k A 4 300;"
+        self.w.send("k B 4 100;k B 4 100;k A 4 100;k A 4 100;w 200;" + last + ";".join(f"k {k} 4 {100 if k in 'ARL' else 60}" for k in keys))
         self.run.shot("team")
         self.w.send("k B 4 200")
         return True
@@ -252,10 +296,24 @@ class Whole(ie1_story.Player):
         """IE1's keyboard, for the name of the team: "ear", for the game refuses one made of 1s only."""
         self.run.shot("keyboard")
         image = Image.open(self.run.dir / "shots" / "keyboard.bmp").convert("RGB")
-        if [image.getpixel(at) for at in KEYBOARD] != list(KEYBOARD.values()):
+        if not keyboard_shown(image) and [image.getpixel(at) for at in KEYBOARD if at[1] < image.height] != list(KEYBOARD.values()):
             return False
-        self.w.send("k B 6 40;" * 12 + ("k DOWN 4 30;k RIGHT 4 30;k RIGHT 4 30;k A 4 30;k RIGHT 4 30;k A 4 30;k A 4 30;k START 6 60" if ie1_story.THEMED  # "err"
+        self.w.send(f"k {'X' if ie1_story.THEMED else 'B'} 6 40;" * 12 + ("k DOWN 4 30;k RIGHT 4 30;k RIGHT 4 30;k A 4 30;k RIGHT 4 30;k A 4 30;k A 4 30;k START 6 60" if ie1_story.THEMED  # "err"
                                       else "t 86 88 4 20;t 54 104 4 20;t 102 88 4 20;t 136 166 6 60"))
+        return True
+
+    def bench(self, flag: int, still: int) -> bool:
+        """At half-time on the port's page: the players the game wants out. Every other time nothing but what follows
+        in match(), which leaves the page and opens it again, the cursor back on the goalkeeper."""
+        if not ie1_story.THEMED or flag not in BENCH_KEYS or still % 8 != 4:
+            return False
+        self.run.shot("formation")
+        if not page_shown(Image.open(self.run.dir / "shots" / "formation.bmp").convert("RGB")):
+            return False
+        self.say("formation page: the bench")
+        self.w.send(";".join(f"k {k} 4 {80 if k == 'A' else 40}" for k in BENCH_KEYS[flag].split()))
+        self.run.shot("bench")
+        self.w.send("k B 4 120")
         return True
 
     def players_up(self) -> bool:

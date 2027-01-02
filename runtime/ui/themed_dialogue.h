@@ -156,7 +156,7 @@ void themed_dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueV
             ImGui::ShadeVertsLinearColorGradientKeepAlpha(b.dl, start, b.dl->VtxBuffer.Size, quad[0], ImVec2(quad[0].x, quad[3].y), from, to);
         }
         b.dl->AddImage(ImTextureRef(face), b.at(fx, fy), b.at(fx + wide, fy + high), ImVec2(0, 0), ImVec2(1, bust));
-        left = x + end + 20;
+        left = x + end + (b.orange ? 12 : 20);
     }
 
     float named = 0;  // where the name ends
@@ -171,8 +171,9 @@ void themed_dialogue_box(Config& config, SDL_Renderer* renderer, const DialogueV
         else if (SDL_Texture* const name = dialogue_texture(renderer, *view.name_picture)) b.dl->AddImage(ImTextureRef(name), b.at(tx + 22, ty + 8), b.at(tx + 22 + std::min(letters, tw - 44), ty + 32), ImVec2(0, 0), ImVec2(cut.u, cut.v));
     }
 
-    // The rows of the game, as large as they fit beside the badge, whatever shows of them so far.
-    const float room = x + w - 92 - left, n = float(std::max<size_t>(view.rows.size(), 3)), step = std::min(46.0f, (h - 42) / n);
+    // The rows of the game, as large as they fit beside the badge, whatever shows of them so far. The arcade letters go
+    // from three pixels a dot to two: a full row of the DS keeps its size up to the badge itself.
+    const float room = x + w - (b.orange ? 66 : 92) - left, n = float(std::max<size_t>(view.rows.size(), 3)), step = std::min(46.0f, (h - 42) / n);
     float css = std::min(b.orange ? 36.0f : 34.0f, step * 0.9f);
     for (const auto& row : view.rows)
         while (css > 12 && b.wide(css, themed_talk_text(row, 0, row.size()).c_str()) > room) css -= 1;
